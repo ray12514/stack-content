@@ -318,9 +318,14 @@ when needed and restores the native environment before starting `ws`, so an
 intermediate shell cannot drop the module function. It keeps the temporary
 environment snapshot private and removes it before `ws` starts. See
 [Apptainer's permission model](https://apptainer.org/docs/user/latest/security.html).
-Successful local container integration does not prove Blueback's CCE modules,
-licenses, Lustre lock behavior or package compilation; the first on-site status
-and selected resume exercise those site conditions.
+Local validation used the real `hpc-workspace` 0.7.2-preview1 image and Apptainer
+1.5.3, with synthetic Spack/package operations. It passed CSE shell entry,
+module/environment preservation, failure → overlay preparation/application →
+selected reconcretization → resume, Codex CLI launch and native/container lock
+exclusion. GCC locks, an existing-prefix fixture, install configuration and the
+pinned tool checkout remained unchanged. This does not prove Blueback's actual
+CCE modules, licenses, Lustre locking or package compilation; the first on-site
+status and selected resume exercise those site conditions.
 
 If the workspace reports another finite operation is active, the direct check
 from its root is:
