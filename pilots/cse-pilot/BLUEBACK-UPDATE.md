@@ -10,8 +10,8 @@ install-tree padding, views and modules. Intentional live overlays are retained.
 
 | Repository | Branch for this update | Included work |
 | --- | --- | --- |
-| Stack Content | `codex/cse-fast-login` | Earlier rendering work, recovery/hardening, fast startup, live-overlay reconciliation, login-node resume |
-| Stack Planning | `codex/cse-fast-login` | Recovery/hardening, current build contract and the later leadership documentation |
+| Stack Content | `codex/cse-fast-login` | Earlier rendering work, recovery/hardening, fast startup, live-overlay reconciliation, login-node resume, Spack 1.2.2 grouped-lockfile repair |
+| Stack Planning | `codex/cse-fast-login` | Recovery/hardening, current build and grouped-lockfile contracts, and the later leadership documentation |
 | Stack Composer | `codex/recovery-hardening` | Earlier rendering branch plus the recovery and verified-delivery changes |
 | Cluster Inspector | `codex/simplified-render-plan` | Current committed profile/probe implementation |
 
@@ -43,10 +43,13 @@ bash
 
 Then paste the whole block. It locates the saved Blueback session, asks you to
 select one if there are several, and asks for its existing path if stored
-elsewhere. It checks all four checkouts for local edits before updating sources,
-then updates each branch with fast-forward-only merging. It never resets or
-stashes your work. If a later checkout or tool rebuild fails, earlier source
-checkouts may already be updated, but the workspace refresh has not run. Fix the
+elsewhere. It checks all four checkouts for tracked local edits and both tool
+checkouts for untracked source files. Local untracked site inputs in Content and
+Planning are retained; Git stops if switching branches would overwrite them,
+including ignored files. It updates each branch with fast-forward-only merging
+and never resets or stashes your work. If a later checkout or tool rebuild fails,
+earlier source checkouts may already be updated, but the workspace refresh has
+not run. Fix the
 reported issue and rerun the block. A failure stops the subshell without closing
 your login shell.
 
@@ -78,17 +81,32 @@ your login shell.
     exit 1
   }
   test -r "$BUILD_WORKSPACE/workspace-manifest.yaml"
-  test -r "$BUILD_VALUES"
-  printf 'Existing workspace: %s\nRecorded values: %s\n' "$BUILD_WORKSPACE" "$BUILD_VALUES"
+  cse_recorded_values="$BUILD_WORKSPACE/inputs/cse-trials-build-values.yaml"
+  if [ ! -r "$cse_recorded_values" ]; then
+    cse_recorded_values="$BUILD_VALUES"
+  fi
+  test -r "$cse_recorded_values"
+  printf 'Existing workspace: %s\nRecorded values: %s\n' "$BUILD_WORKSPACE" "$cse_recorded_values"
   command -v go >/dev/null || {
     printf 'Load your site Go 1.22+ toolchain and rerun; no source update was applied.\n' >&2
     exit 1
   }
-  go version
+  cse_go_version="$(go env GOVERSION)"
+  if [[ "$cse_go_version" =~ ^go([0-9]+)\.([0-9]+) ]] &&
+     (( BASH_REMATCH[1] > 1 || (BASH_REMATCH[1] == 1 && BASH_REMATCH[2] >= 22) )); then
+    printf 'Using Go: %s\n' "$cse_go_version"
+  else
+    printf 'Go 1.22+ is required; found %s. Load the site toolchain and rerun.\n' "$cse_go_version" >&2
+    exit 1
+  fi
   "$CSE_BOOTSTRAP_PYTHON" -c 'import sys; assert sys.version_info >= (3, 9), sys.version'
 
   for cse_repo in "$CONTENT" "$PLANNING" "$COMPOSER" "$INSPECTOR"; do
-    cse_dirty=$(git -C "$cse_repo" status --porcelain --untracked-files=normal)
+    cse_untracked=no
+    case "$cse_repo" in
+      "$COMPOSER"|"$INSPECTOR") cse_untracked=normal ;;
+    esac
+    cse_dirty=$(git -C "$cse_repo" status --porcelain --untracked-files="$cse_untracked")
     if [ -n "$cse_dirty" ]; then
       printf 'Local edits in %s:\n%s\nStop and retain/review these edits before updating.\n' \
         "$cse_repo" "$cse_dirty" >&2
@@ -96,7 +114,7 @@ your login shell.
     fi
   done
   cse_update_record=$(mktemp -d "$CSE_OPERATOR_SESSION_ROOT/blueback-update.XXXXXX")
-  cp -p "$BUILD_VALUES" "$cse_update_record/recorded-build-values.yaml"
+  cp -p "$cse_recorded_values" "$cse_update_record/recorded-build-values.yaml"
   printf 'Retained update inputs: %s\n' "$cse_update_record"
 
   cse_update_repo() {
@@ -104,11 +122,17 @@ your login shell.
     git -C "$cse_repo" fetch origin \
       "refs/heads/$cse_branch:refs/remotes/origin/$cse_branch"
     if git -C "$cse_repo" show-ref --verify --quiet "refs/heads/$cse_branch"; then
-      git -C "$cse_repo" checkout "$cse_branch"
+      if ! git -C "$cse_repo" merge-base --is-ancestor \
+        "refs/heads/$cse_branch" "refs/remotes/origin/$cse_branch"; then
+        printf 'Local commits on %s in %s are not on the published branch; preserve/review them before updating.\n' \
+          "$cse_branch" "$cse_repo" >&2
+        return 1
+      fi
+      git -C "$cse_repo" checkout --no-overwrite-ignore "$cse_branch"
     else
-      git -C "$cse_repo" checkout -b "$cse_branch" --track "origin/$cse_branch"
+      git -C "$cse_repo" checkout --no-overwrite-ignore -b "$cse_branch" --track "origin/$cse_branch"
     fi
-    git -C "$cse_repo" merge --ff-only "origin/$cse_branch"
+    git -C "$cse_repo" merge --ff-only --no-overwrite-ignore "origin/$cse_branch"
     git -C "$cse_repo" log -1 --format='%h %s'
   }
   cse_update_repo "$CONTENT" codex/cse-fast-login
@@ -141,11 +165,15 @@ The rebuild helper uses the saved bootstrap Python (3.9 or newer); Inspector
 requires Go 1.22 or newer. A tool-build failure leaves the workspace controls
 unchanged and must be fixed before continuing. Do not reprobe Blueback,
 regenerate the catalog or values, or reinitialize the workspace for this update.
-The update retains a copy of the original build values before switching branches
-and renders against that copy; the printed update-record directory keeps it.
+The update prefers `inputs/cse-trials-build-values.yaml` inside the existing
+workspace, falling back to the saved session's `BUILD_VALUES` path for a workspace
+without that snapshot. It retains a copy before switching branches and renders
+against that copy; the printed update-record directory keeps it.
 The `startup` scope delivers the complete current launcher/recovery runtime and
-`BUILDER-HANDOFF.md`; module-policy and presentation adoption have their own
-scopes and are not prerequisites for correcting a package build.
+`BUILDER-HANDOFF.md`. This includes the Spack 1.2.2 version-7 grouped-lockfile
+repair in both the recovery reader and the retained full verifier. The verifier's
+package policy stays intact. Module-policy and presentation adoption have their
+own scopes and are not prerequisites for correcting a package build.
 
 ## 2. Continue the CCE build
 
