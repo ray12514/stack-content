@@ -1,0 +1,73 @@
+# Navigation for builders and agents. This file is not a Spack configuration.
+# Relative paths are relative to this file's parent (the existing workspace).
+# Read the referenced files for current policy; do not edit this index to change it.
+schema_version: 1
+kind: cse-build-navigation
+entrypoint: BUILD-AGENT.md
+workspace:
+  root: .
+  system: {{ values.system.name | yaml_scalar }}
+  release: {{ values.release | yaml_scalar }}
+  role: {{ values.workspace.role | yaml_scalar }}
+  manifest: workspace-manifest.yaml
+  recorded_values_snapshot: inputs/cse-trials-build-values.yaml
+  recorded_values_note: Older workspaces may lack this snapshot; use the manifest's recorded values path and retained configs.
+commands:
+  launcher: ./cse-build
+  native_container_entry: ./cse-agent-workspace
+  context: login
+  stage_selector: env/select-build-context.sh
+  setup: env/setup-build-env.sh
+  runtime_paths: [CSE_BUILD_STAGE, SPACK_ROOT, SPACK_MISC_CACHE_PATH, SPACK_USER_STATE_ROOT]
+surfaces:
+  shared:
+    compiler: {{ values.shared.compiler.name | yaml_scalar }}
+    environments:
+      - {{ (values.shared.compiler.name ~ '/core') | yaml_scalar }}
+      - {{ (values.shared.compiler.name ~ '/common') | yaml_scalar }}
+      - {{ (values.shared.compiler.name ~ '/serial') | yaml_scalar }}
+      - {{ (values.shared.compiler.name ~ '/mpi-' ~ values.shared.mpi.name) | yaml_scalar }}
+  platform:
+    compiler: {{ values.platform.compiler.name | yaml_scalar }}
+    environments:
+      - {{ (values.platform.compiler.name ~ '/core') | yaml_scalar }}
+      - {{ (values.platform.compiler.name ~ '/common') | yaml_scalar }}
+      - {{ (values.platform.compiler.name ~ '/serial') | yaml_scalar }}
+      - {{ (values.platform.compiler.name ~ '/mpi-' ~ values.platform.mpi.name) | yaml_scalar }}
+references:
+  catalog_facts: catalog/profile.yaml
+  catalog_manifest: catalog/manifest.yaml
+  scoped_configuration: configs
+  store_and_padding: configs/common/config.yaml
+  repositories_and_builtin_pin: configs/common/repos.yaml
+  environment_manifest: environments/{environment}/spack.yaml
+  environment_lock: environments/{environment}/spack.lock
+  concrete_recipe_snapshot: environments/{environment}/.spack-env/repos
+  concrete_recipe_note: Spack-owned snapshot; inspect if present, never edit it to make a correction.
+  live_overlay_repository: package-repos/spack_repo/cse_trials
+  live_overlay_packages: package-repos/spack_repo/cse_trials/packages
+  overlay_inventory: package-repos/overlay-inventory.json
+  candidate_provenance: .cse-overlay-candidates/{candidate}/candidate.json
+  overlay_record: .cse-overlay/{record}/record.json
+  build_record: .cse-build-recovery/{record}/recovery.json
+  command_logs: .cse-build-recovery/{record}/logs
+  maintenance_lock: .cse-maintenance.lock
+  agent_progress: BUILD-PROGRESS.md
+  manual_handoff: BUILDER-HANDOFF.md
+recorded_roots:
+  install_tree: {{ values.paths.install_tree | yaml_scalar }}
+  source_cache: {{ values.paths.source_cache | yaml_scalar }}
+  misc_cache_parent: {{ values.paths.misc_cache | yaml_scalar }}
+  views: {{ values.paths.views_root | yaml_scalar }}
+  modules: {{ values.paths.modules_root | yaml_scalar }}
+  buildcache_url: {{ values.buildcache.url | yaml_scalar }}
+  group: {{ values.permissions.group | yaml_scalar }}
+spack:
+  source: {{ values.spack.source | yaml_scalar }}
+  version: {{ values.spack.version | yaml_scalar }}
+  tag: {{ values.spack.tag | yaml_scalar }}
+  commit: {{ values.spack.commit | yaml_scalar }}
+  preferred_mode: {{ values.spack.default_mode | yaml_scalar }}
+  shared_root: {{ values.spack.shared_root | yaml_scalar }}
+  initial_root: {{ values.spack.initial_root | yaml_scalar }}
+  selected_root_note: The launcher selects and verifies the runtime; read SPACK_ROOT in its prepared shell for the active path.

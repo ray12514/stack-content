@@ -18,11 +18,11 @@ pytest.importorskip("stack_composer")
 PILOT = Path(__file__).resolve().parents[1]
 REFRESH = PILOT / "scripts/refresh-workspace-controls.py"
 STARTUP_FILES = {
-    "cse-build", "env/share-generated-permissions.sh", "env/workspace-shell.rc",
+    "cse-build", "cse-agent-workspace", "env/share-generated-permissions.sh", "env/workspace-shell.rc",
     "env/setup-build-env.sh", "scripts/verify-overlay-inputs.py",
     "scripts/verify-workspace-inputs.py", "scripts/workspace-build.py",
     "scripts/workspace-overlay.py", "scripts/overlay-recovery.py", "scripts/module-preview.py",
-    "scripts/workspace-permissions.py", "BUILDER-HANDOFF.md",
+    "scripts/workspace-permissions.py", "BUILDER-HANDOFF.md", "BUILD-AGENT.md", "BUILD-CONTEXT.yaml",
 }
 
 
@@ -73,6 +73,34 @@ def snapshot(paths):
 def tag_only_values(recorded, values):
     values["package_repo"].pop("commit")
     yaml_file(recorded, values)
+
+
+def test_startup_delivers_agent_navigation_without_new_package_inputs(tmp_path):
+    workspace, recorded, composer, values = make_workspace(tmp_path)
+    tag_only_values(recorded, values)
+    for name in ("cse-agent-workspace", "BUILD-AGENT.md", "BUILD-CONTEXT.yaml"):
+        (workspace / name).unlink()
+    before = snapshot(path for path in workspace.rglob("*") if path.is_file()
+                      and str(path.relative_to(workspace)) not in STARTUP_FILES)
+    result = refresh(workspace, recorded, composer)
+    assert result.returncode == 0, result.stdout + result.stderr
+    context = yaml.safe_load((workspace / "BUILD-CONTEXT.yaml").read_text())
+    assert context["workspace"]["system"] == values["system"]["name"]
+    assert context["recorded_roots"]["install_tree"] == values["paths"]["install_tree"]
+    assert context["spack"]["commit"] == values["spack"]["commit"]
+    for surface in ("shared", "platform"):
+        compiler = values[surface]["compiler"]["name"]
+        mpi = values[surface]["mpi"]["name"]
+        assert context["surfaces"][surface]["environments"] == [
+            compiler + "/" + lane for lane in ("core", "common", "serial", "mpi-" + mpi)]
+        for name in context["surfaces"][surface]["environments"]:
+            assert (workspace / context["references"]["environment_manifest"].format(environment=name)).is_file()
+    assert (workspace / context["entrypoint"]).is_file()
+    assert os.access(workspace / context["commands"]["native_container_entry"], os.X_OK)
+    entry = subprocess.run([sys.executable, str(workspace / "cse-agent-workspace"), "--help"],
+                           capture_output=True, text=True)
+    assert entry.returncode == 0, entry.stdout + entry.stderr
+    assert snapshot(before) == before
 
 
 @pytest.mark.parametrize("stage", ["empty", "partial", "complete"])

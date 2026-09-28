@@ -26,12 +26,12 @@ import yaml
 
 
 STARTUP_CONTROL_FILES = tuple(Path(name) for name in (
-    "cse-build", "env/share-generated-permissions.sh", "env/workspace-shell.rc",
+    "cse-build", "cse-agent-workspace", "env/share-generated-permissions.sh", "env/workspace-shell.rc",
     "env/setup-build-env.sh", "scripts/verify-overlay-inputs.py",
     "scripts/verify-workspace-inputs.py", "scripts/workspace-build.py",
     "scripts/workspace-overlay.py", "scripts/overlay-recovery.py",
     "scripts/module-preview.py",
-    "scripts/workspace-permissions.py", "BUILDER-HANDOFF.md",
+    "scripts/workspace-permissions.py", "BUILDER-HANDOFF.md", "BUILD-AGENT.md", "BUILD-CONTEXT.yaml",
 ))
 STARTUP_INVENTORY = Path("package-repos/overlay-inventory.json")
 STARTUP_CONFIG = Path("configs/common/config.yaml")

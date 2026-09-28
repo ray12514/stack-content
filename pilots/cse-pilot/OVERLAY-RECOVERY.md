@@ -25,6 +25,23 @@ reconcretized. Their existing installed prefixes and modules remain usable.
 
 ## 1. Edit on the system or apply complete reviewed files
 
+For a delegated agent build, point the agent at the generated `BUILD-AGENT.md`
+and `BUILD-CONTEXT.yaml` in the actual workspace. To prepare a complete candidate
+without opening an editor, either a builder or agent can run:
+
+```bash
+./cse-build login overlay prepare --package netlib-lapack --environment cce/common
+```
+
+The printed `.cse-overlay-candidates/.../netlib_lapack` directory contains the
+whole local overlay or verified pinned builtin recipe, with its supporting
+files. Its sibling `candidate.json` records the source and fingerprints.
+Preparation makes only this copy writable and leaves live recipes, inventory
+and locks unchanged. Edit the candidate with ordinary file tools, then use the
+`apply --from` preview/application commands below with that exact directory.
+Candidate preparation does not leave an unfinished overlay transaction or
+hold the workspace lock while the agent edits the copy.
+
 Use the existing workspace and its normal login context. Stop or coordinate any
 already running older launcher or manual Spack command before changing recipes.
 Current finite launcher actions share a workspace maintenance lock; an older

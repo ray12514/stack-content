@@ -552,11 +552,11 @@ def test_startup_refresh_preserves_configuration_locks_and_installed_prefixes(tm
     blueprint = pilot / "blueprint.yaml"
     data = yaml.safe_load(blueprint.read_text())
     workspace, staged = tmp_path / "workspace", tmp_path / "staged"
-    selected = ["cse-build", "env/share-generated-permissions.sh", "env/workspace-shell.rc",
+    selected = ["cse-build", "cse-agent-workspace", "env/share-generated-permissions.sh", "env/workspace-shell.rc",
                 "env/setup-build-env.sh", "scripts/verify-overlay-inputs.py",
                 "scripts/verify-workspace-inputs.py", "scripts/workspace-build.py",
                 "scripts/workspace-overlay.py", "scripts/overlay-recovery.py", "scripts/module-preview.py",
-                "scripts/workspace-permissions.py", "BUILDER-HANDOFF.md"]
+                "scripts/workspace-permissions.py", "BUILDER-HANDOFF.md", "BUILD-AGENT.md", "BUILD-CONTEXT.yaml"]
     for root in (workspace, staged):
         write_yaml(root / "workspace-manifest.yaml", manifest())
         # Most dependency contents need not be rendered to exercise selection.

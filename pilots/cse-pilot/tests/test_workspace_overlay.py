@@ -331,11 +331,15 @@ def test_namespace_override_and_python36_cli(workspace):
 
 
 @pytest.mark.parametrize("changed_tag", [False, True])
-def test_editor_copies_pinned_builtin_with_provenance_and_local_support(workspace, monkeypatch, tmp_path, changed_tag):
+@pytest.mark.parametrize("action", ["edit", "prepare"])
+def test_edit_or_prepare_copies_pinned_builtin_with_provenance_and_support(workspace, monkeypatch, tmp_path, changed_tag, action):
     root, _ = workspace
     builtin = tmp_path / "builtin"
     write(builtin / "packages/other/package.py", "class Other:\n    patch('upstream.patch')\n")
     write(builtin / "packages/other/upstream.patch", "keep support\n")
+    if action == "prepare":
+        for path in (builtin / "packages/other").iterdir():
+            path.chmod(0o440)
     config = root / "configs/common/repos.yaml"
     config.write_text(config.read_text() + "  builtin:\n    git: https://example.invalid/packages.git\n    tag: v-test\n")
     before = fingerprints(builtin)
@@ -361,18 +365,89 @@ def test_editor_copies_pinned_builtin_with_provenance_and_local_support(workspac
     editor = tmp_path / "editor.py"
     editor.write_text("from pathlib import Path\nimport sys\np=Path(sys.argv[1]); p.write_text(p.read_text()+'# site fix\\n')\n")
     command = '"' + sys.executable + '" "' + str(editor) + '"'
+
+    def run():
+        if action == "prepare":
+            return overlay.prepare_overlay(root, "other", "gcc/core", "/pinned/spack")
+        return overlay.edit_overlay(root, "other", "gcc/core", "/pinned/spack", editor=command)
+
     if changed_tag:
         with pytest.raises(overlay.Error, match="tag"):
-            overlay.edit_overlay(root, "other", "gcc/core", "/pinned/spack", editor=command)
+            run()
         assert not (root / ".cse-overlay").exists()
+        assert not (root / ".cse-overlay-candidates").exists()
     else:
-        record = overlay.edit_overlay(root, "other", "gcc/core", "/pinned/spack", editor=command)
-        assert record["status"] == "applied"
+        record = run()
         assert record["spack_identity"]["builtin"]["commit"] == "reviewed-head"
-        assert (root / record["target"] / "upstream.patch").read_text() == "keep support\n"
-        overlay.restore_overlay(root, record["id"])
-        assert not (root / record["target"]).exists()
+        if action == "prepare":
+            candidate = Path(record["candidate"])
+            assert (candidate / "upstream.patch").read_text() == "keep support\n"
+            (candidate / "package.py").write_text("class Other:\n    pass\n")
+            assert (builtin / "packages/other/package.py").stat().st_mode & 0o777 == 0o440
+            assert not (root / ".cse-overlay").exists()
+            assert not (root / "package-repos/spack_repo/cse_trials/packages/other").exists()
+        else:
+            assert record["status"] == "applied"
+            assert (root / record["target"] / "upstream.patch").read_text() == "keep support\n"
+            overlay.restore_overlay(root, record["id"])
+            assert not (root / record["target"]).exists()
     assert fingerprints(builtin) == before
+
+
+def test_prepare_local_candidate_then_apply_requires_selected_solve(workspace, monkeypatch):
+    root, _ = workspace
+    admit(root)
+    before = fingerprints(root)
+    monkeypatch.setenv("EDITOR", "/does-not-exist")
+    command = [sys.executable, str(SCRIPT), "prepare", "--workspace", str(root),
+               "--package", "tiny", "--environment", "cce/common"]
+    result = subprocess.run(command, capture_output=True, text=True)
+    assert result.returncode == 0, result.stdout + result.stderr
+    metadata = next((root / ".cse-overlay-candidates").glob("*/candidate.json"))
+    record = json.loads(metadata.read_text())
+    candidate = Path(record["candidate"])
+    assert str(candidate) in result.stdout
+    assert overlay.recovery.safe_files(candidate) == record["source_files"]
+    assert (candidate / "old.patch").read_text() == "retained original support\n"
+    assert {name: value for name, value in fingerprints(root).items()
+            if not name.startswith(".cse-overlay-candidates/")} == before
+    assert not overlay.records(root)
+    (candidate / "package.py").write_text("class Tiny:\n    fixed = True\n")
+    applied = overlay.apply_overlay(root, candidate, "tiny", "cce/common")
+    assert applied["status"] == "applied"
+    with pytest.raises(overlay.Error, match="explicit selected reconcretization"):
+        overlay.check_workspace(root, ["cce/common"])
+
+
+@pytest.mark.parametrize("unsafe", ["candidate-symlink", "inventory-change", "active-operation"])
+def test_prepare_refuses_unsafe_or_busy_workspace(workspace, tmp_path, unsafe):
+    root, _ = workspace
+    admit(root)
+    if unsafe == "candidate-symlink":
+        (root / ".cse-overlay-candidates").symlink_to(tmp_path)
+    elif unsafe == "inventory-change":
+        (root / "package-repos/spack_repo/cse_trials/packages/tiny/package.py").write_text("# changed\n")
+    command = [sys.executable, str(SCRIPT), "prepare", "--workspace", str(root),
+               "--package", "tiny", "--environment", "cce/common"]
+    before = fingerprints(root) if unsafe != "candidate-symlink" else None
+    if unsafe == "active-operation":
+        with overlay.maintenance(root):
+            result = subprocess.run(command, capture_output=True, text=True)
+    else:
+        result = subprocess.run(command, capture_output=True, text=True)
+    assert result.returncode != 0
+    assert not overlay.records(root)
+    if before is not None:
+        assert fingerprints(root) == before
+
+
+@pytest.mark.parametrize("context", ["login", "compute"])
+def test_overlay_next_commands_keep_selected_node_context(monkeypatch, capsys, context):
+    monkeypatch.setenv("CSE_NODE_CONTEXT", context)
+    overlay.print_record({"id": "test", "status": "applied", "environment": "cce/core"})
+    output = capsys.readouterr().out
+    assert "./cse-build " + context + " concretize --environment cce/core --reconcretize" in output
+    assert "./cse-build " + context + " resume --environment cce/core" in output
 
 
 def test_missing_inventory_cannot_be_re_admitted_around_pending_build_gate(workspace):

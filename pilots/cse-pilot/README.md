@@ -4,6 +4,12 @@ For the current Blueback update, use [the complete source/tool update and
 login-node recovery sequence](BLUEBACK-UPDATE.md). It includes the matching
 branches, tool rebuilds, scoped workspace refresh and an agent handoff.
 
+For a delegated CCE build, point the on-system agent at the generated
+`BUILD-AGENT.md` and `BUILD-CONTEXT.yaml` in the existing workspace. The
+[agent launch instructions](BLUEBACK-UPDATE.md#3-give-the-build-agent-this-handoff)
+include `cse-agent-workspace` for group-correct container entry and
+`overlay prepare` for complete recipe copies without an editor prompt.
+
 For an already built system, start with [module maintenance and tool requirements](CONTROL-REFRESH.md#do-the-tools-need-updating-first)
 and [isolated module presentation previews](MODULE-PRESENTATION.md). For a failed
 package or a teammate's existing correction, start with
@@ -375,8 +381,9 @@ guide, applying one package overlay, and refreshing generated controls.
 Use [CSE trial package overlay workflow](PACKAGE-OVERLAY-WORKFLOW.md) to
 diagnose a new package failure, develop and validate a correction inside an
 existing workspace, reconcretize affected unaccepted locks, and return the
-approved overlay to canonical Stack Content. The procedure also contains the
-task contract for an on-system agent.
+approved overlay to canonical Stack Content. The generated `BUILD-AGENT.md`
+is the current entry point for an autonomous managed build; this manual
+procedure supplies additional recipe-authoring detail.
 
 After all eight environments concretize, run:
 

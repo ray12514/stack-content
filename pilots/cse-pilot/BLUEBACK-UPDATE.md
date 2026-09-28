@@ -10,7 +10,7 @@ install-tree padding, views and modules. Intentional live overlays are retained.
 
 | Repository | Branch for this update | Included work |
 | --- | --- | --- |
-| Stack Content | `codex/cse-fast-login` | Earlier rendering work, recovery/hardening, fast startup, live-overlay reconciliation, login-node resume, Spack 1.2.2 grouped-lockfile repair |
+| Stack Content | `codex/cse-fast-login` | Earlier rendering work, recovery/hardening, fast startup, live-overlay reconciliation, login-node resume, grouped-lockfile repair, generated agent handoff and recipe preparation |
 | Stack Planning | `codex/cse-fast-login` | Recovery/hardening, current build and grouped-lockfile contracts, and the later leadership documentation |
 | Stack Composer | `codex/recovery-hardening` | Earlier rendering branch plus the recovery and verified-delivery changes |
 | Cluster Inspector | `codex/simplified-render-plan` | Current committed profile/probe implementation |
@@ -242,23 +242,85 @@ forced solves select one environment at a time. Completed GCC locks are retained
 
 ## 3. Give the build agent this handoff
 
-Point it at this guide, [Overlay recovery](OVERLAY-RECOVERY.md), and the refreshed
-`BUILDER-HANDOFF.md` in the actual workspace. This prompt states the scope:
+Section 1 delivers the agent handoff and entry command. Repeat that update
+if it predates these files; the shorter
+[controls-only update](STARTUP-PERMISSIONS.md#copy-and-paste-on-each-system)
+also delivers them and the new `overlay prepare` command.
 
-> Continue the existing unfinished Blueback CCE trial on the login node. Read
-> BLUEBACK-UPDATE.md and OVERLAY-RECOVERY.md from the current Stack Content
-> checkout, then the actual workspace's BUILDER-HANDOFF.md. Confirm the saved
-> workspace, recorded inputs and active overlay recipe before changing files.
-> Preserve install-tree padding, installed prefixes, completed GCC locks and
-> pinned Spack/builtin repositories. Diagnose the actual failing package. Use
-> cse-build login overlay edit/apply for a new complete correction, or reconcile
-> explicitly named intentional changes already in the live tree. Reconcretize
-> the selected affected environment with cse-build, inspect the graph change,
-> then use cse-build login resume for that environment. Repeat for the next
-> failure. Retain logs and recovery records. Do not reinitialize the workspace,
-> reconcretize every environment by default, remove the maintenance lock, or
-> mark overlay records resolved by hand. Return the tested complete recipe and
-> patch files to authored Stack Content after the correction succeeds.
+| File in the build workspace | Purpose |
+| --- | --- |
+| `cse-agent-workspace` | Native container entry with the recorded CSE group and retained module functions/environment |
+| `BUILD-AGENT.md` | Start here: diagnose, prepare complete overlay, apply, selected solve, review, resume, repeat |
+| `BUILD-CONTEXT.yaml` | Actual system, ordered environments, roots, retained inputs, recipe paths and recovery/snapshot paths |
+| `BUILD-PROGRESS.md` | Agent-maintained checkpoint with failures, corrections, checksums and evidence |
+
+The entry command and navigation use the retained workspace values. The YAML is a
+path index, not a new configuration input. Old workspaces may lack the optional
+`inputs/cse-trials-build-values.yaml` snapshot; the index explains the fallback.
+The agent reads the local entry point instead of needing every source repo in
+its context. [Overlay recovery](OVERLAY-RECOVERY.md) remains the detailed source
+reference for builders.
+
+For Codex in `hpc-workspace`, use the native prepared CSE shell that section 1
+opens, or a fresh native login at the same workspace directory with the site's
+`WORKDIR` and `ws` available. Run:
+
+```bash
+./cse-agent-workspace
+```
+
+The command starts `ws session` with the recorded CSE group as the primary group
+and preserves the host's exported module functions and environment. It does
+not change memberships or ACLs. The managed container survives detach.
+
+If already inside `ws enter` or `ws session` and CSE's group check passes, use
+that workspace. If it fails, exit to the native shell and use the entry command
+above. Do not nest `ws session` inside `ws enter`. An existing managed session
+retains its original group context: if it was started with the wrong group,
+finish/exit its old panes before creating a fresh session with this command.
+Inside the workspace, paste:
+
+```bash
+(
+  set -e
+  test -x ./cse-build
+  test -r BUILD-AGENT.md
+  test -r BUILD-CONTEXT.yaml
+  : "${WORKDIR:?The site WORKDIR must be available inside hpc-workspace}"
+  test -z "${SPACK_ENV:-}" || {
+    printf 'Deactivate the selected Spack environment before starting the agent.\n' >&2
+    exit 1
+  }
+  ws agent codex -- 'Read ./BUILD-AGENT.md and ./BUILD-CONTEXT.yaml. Continue the existing Blueback CCE/platform build on the login node. You are authorized to diagnose failures, prepare and edit complete package overlays, review and apply them, reconcretize affected platform environments with cse-build, inspect the graph changes, and resume until the platform build completes. Follow the guide without asking for confirmation for each routine package correction. Preserve completed GCC locks, installed prefixes, pins, target, install-tree paths and padding. Keep BUILD-PROGRESS.md current, retain the evidence, and report external blockers. Leave module presentation for the next phase. Do not commit or push from Blueback.'
+)
+```
+
+This uses the configured Codex connection/default profile. If Codex is already
+running in the correct workspace, paste just that quoted instruction into its
+chat. Each `cse-build login` operation prepares its own environment; the agent
+does not need to drive an interactive shell first. For a human shell check,
+`./cse-build login shell` is still supported inside `hpc-workspace`; exit it to
+return to the agent workspace.
+
+To check container entry and the CSE shell together directly from the native
+host, without starting a managed session:
+
+```bash
+./cse-agent-workspace -- ./cse-build login shell
+```
+
+The container needs the same host paths, group membership, host Python,
+compiler/module setup and `WORKDIR` that a native build uses. It supplies agent
+tools while the CSE launcher selects the recorded native Spack/compiler setup.
+Non-setuid Apptainer can display supplementary groups as `nogroup` and cannot
+change the default group inside the container. `cse-agent-workspace` uses `sg`
+when needed and restores the native environment before starting `ws`, so an
+intermediate shell cannot drop the module function. It keeps the temporary
+environment snapshot private and removes it before `ws` starts. See
+[Apptainer's permission model](https://apptainer.org/docs/user/latest/security.html).
+Successful local container integration does not prove Blueback's CCE modules,
+licenses, Lustre lock behavior or package compilation; the first on-site status
+and selected resume exercise those site conditions.
 
 If the workspace reports another finite operation is active, the direct check
 from its root is:

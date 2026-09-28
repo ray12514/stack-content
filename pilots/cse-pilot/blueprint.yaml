@@ -9,6 +9,7 @@ snapshot_catalog: true
 apply_workspace_permissions: true
 control_files:
   - cse-build
+  - cse-agent-workspace
   - configs/common/config.yaml
   - env/prepare-module-state.sh
   - env/share-generated-permissions.sh
@@ -24,6 +25,8 @@ control_files:
   - scripts/workspace-build.py
   - scripts/module-preview.py
   - BUILDER-HANDOFF.md
+  - BUILD-AGENT.md
+  - BUILD-CONTEXT.yaml
   - PACKAGE-OVERLAY-QUICKSTART.md
 control_file_dependencies:
   cse-build:

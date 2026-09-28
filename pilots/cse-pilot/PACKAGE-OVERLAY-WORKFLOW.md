@@ -1,5 +1,11 @@
 # Manual CSE package overlay workflow
 
+For an autonomous managed build, use the generated `BUILD-AGENT.md` and
+`BUILD-CONTEXT.yaml` in the existing workspace. The
+[Blueback agent handoff](BLUEBACK-UPDATE.md#3-give-the-build-agent-this-handoff)
+delivers those files and the container entry command. Use this document for
+additional diagnosis and recipe-authoring detail.
+
 For a teammate's correction in an existing trial, start with
 [inspection and retry using the installed tools](templates/PACKAGE-OVERLAY-QUICKSTART.md#inspect-an-existing-correction-with-the-installed-tools).
 Inspect the deployed files first; updating tools is not a prerequisite.

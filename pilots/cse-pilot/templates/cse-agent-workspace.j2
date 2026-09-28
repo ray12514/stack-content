@@ -1,0 +1,80 @@
+#!/usr/bin/env python3
+"""Enter hpc-workspace with the recorded CSE group and native environment."""
+import argparse
+import grp
+import json
+import os
+from pathlib import Path
+import shlex
+import shutil
+import subprocess
+import sys
+import tempfile
+
+GROUP = {{ values.permissions.group | tojson }}
+ROLE = {{ values.workspace.role | tojson }}
+
+# sg uses a shell that may discard exported Bash module functions. Restore the
+# private native snapshot in Python before ws takes its own container snapshot.
+# The file is removed before the session starts; no credentials enter argv.
+RESTORE = """import json, os, sys
+with open(sys.argv[1]) as stream:
+    state = json.load(stream)
+os.unlink(sys.argv[1])
+if os.getgid() != state['group_id']:
+    raise SystemExit('cse-agent-workspace: sg did not select the recorded group')
+os.execve(state['command'][0], state['command'], state['environment'])
+"""
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__, epilog=(
+        "No arguments: managed ws session. For a direct command: "
+        "./cse-agent-workspace -- ./cse-build login shell"))
+    parser.add_argument("command", nargs=argparse.REMAINDER)
+    args = parser.parse_args()
+    command = args.command[1:] if args.command[:1] == ["--"] else args.command
+    workspace = Path(__file__).resolve().parent
+    try:
+        if ROLE != "build":
+            raise ValueError("use a restricted build workspace for this entry")
+        if os.environ.get("WS_LAYOUT") == "thin-v1" or os.environ.get("WS_CONTAINER") == "1":
+            raise ValueError("run this entry on the native host; inside hpc-workspace use cse-build directly")
+        if os.environ.get("SPACK_ENV"):
+            raise ValueError("deactivate the selected Spack environment before entry")
+        if not (workspace / "cse-build").is_file() or not (workspace / "BUILD-AGENT.md").is_file():
+            raise ValueError("the existing workspace handoff is incomplete; refresh its controls")
+        workdir = Path(os.environ.get("WORKDIR", ""))
+        if not workdir.is_absolute() or not workdir.is_dir() or not os.access(str(workdir), os.W_OK | os.X_OK):
+            raise ValueError("the site's absolute writable WORKDIR is required")
+        group_id = grp.getgrnam(GROUP).gr_gid
+        if group_id not in set(os.getgroups()) | {os.getgid()}:
+            raise ValueError("this login is not a member of the recorded group " + GROUP)
+        ws = shutil.which("ws")
+        if not ws:
+            raise ValueError("hpc-workspace's ws command must be available on the native PATH")
+        ws = str(Path(ws).resolve())
+        invocation = [ws, "enter" if command else "session", "--project", str(workspace)]
+        if command:
+            invocation += ["--"] + command
+        os.chdir(str(workspace))
+        if os.getgid() == group_id:
+            os.execve(ws, invocation, dict(os.environ))
+        sg = shutil.which("sg")
+        if not sg:
+            raise ValueError("sg is required to select the existing CSE group before container entry")
+        with tempfile.TemporaryDirectory(prefix="cse-agent-entry-") as directory:
+            snapshot = Path(directory) / "environment.json"
+            fd = os.open(str(snapshot), os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600)
+            with os.fdopen(fd, "w") as stream:
+                json.dump({"group_id": group_id, "command": invocation,
+                           "environment": dict(os.environ)}, stream)
+            restore = [sys.executable, "-c", RESTORE, str(snapshot)]
+            return subprocess.call([sg, GROUP, "-c", "exec " + " ".join(shlex.quote(arg) for arg in restore)])
+    except (KeyError, OSError, ValueError) as error:
+        print("cse-agent-workspace: " + str(error), file=sys.stderr)
+        return 2
+
+
+if __name__ == "__main__":
+    sys.exit(main())

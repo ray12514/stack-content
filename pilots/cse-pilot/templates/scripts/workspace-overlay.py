@@ -59,7 +59,7 @@ def safe_workspace(workspace):
         raise Error("--workspace does not match the prepared CSE shell")
     if not (workspace / "environments").is_dir():
         raise Error("Missing recorded workspace environments")
-    for relative in (".cse-overlay", "package-repos"):
+    for relative in (".cse-overlay", ".cse-overlay-candidates", "package-repos"):
         if (workspace / relative).is_symlink():
             raise Error("Workspace overlay state/input path is a symlink: " + relative)
     return workspace
@@ -542,6 +542,43 @@ def located_package(workspace, environment, package, spack, repo):
     return source, identity
 
 
+def prepare_overlay(workspace, package, environment, spack, repository="cse_trials"):
+    """Copy a complete verified recipe for noninteractive editing, without applying it."""
+    workspace = safe_workspace(workspace)
+    select_environment(workspace, environment)
+    if not environment or not re.fullmatch(r"[a-z0-9][a-z0-9-]*", package):
+        raise Error("prepare requires --package and --environment")
+    with maintenance(workspace):
+        require_build_idle(workspace)
+        ready(workspace)
+        repo = validate_repository(workspace, repository)
+        source = repo / "packages" / package_module(package)
+        identity = None
+        if not source.is_dir():
+            source, identity = located_package(workspace, environment, package, spack, repo)
+        before = recovery.safe_files(source)
+        candidates = workspace / ".cse-overlay-candidates"
+        candidates.mkdir(exist_ok=True)
+        directory = Path(tempfile.mkdtemp(prefix=package + "-", dir=str(candidates)))
+        editable = directory / source.name
+        try:
+            shutil.copytree(str(source), str(editable))
+            if recovery.safe_files(editable) != before or recovery.safe_files(source) != before:
+                raise Error("Recipe changed while preparing the candidate; retry from the current source")
+            # Pinned builtin checkouts may be read-only. Only the new copy is editable.
+            for path in [editable] + list(editable.rglob("*")):
+                path.chmod(path.stat().st_mode | (0o700 if path.is_dir() else 0o600))
+            result = {"schema_version": 1, "workspace": str(workspace), "package": package,
+                      "environment": environment, "repository": repository,
+                      "source": str(source), "source_files": before,
+                      "spack_identity": identity, "candidate": str(editable)}
+            recovery.atomic_write(directory / "candidate.json", recovery.json_bytes(result))
+            return result
+        except BaseException:
+            shutil.rmtree(str(directory))
+            raise
+
+
 def edit_overlay(workspace, package, environment, spack, editor=None, repository="cse_trials"):
     workspace = safe_workspace(workspace)
     select_environment(workspace, environment)
@@ -610,20 +647,23 @@ def print_record(record):
         if key in record:
             print(key + ": " + (", ".join(record[key]) or "none"))
     if record.get("environment") and record["status"] == "applied":
-        print("Next: ./cse-build login concretize --environment " + record["environment"] + " --reconcretize")
-        print("Then: ./cse-build compute resume --environment " + record["environment"])
+        context = os.environ.get("CSE_NODE_CONTEXT", "login")
+        if context not in ("login", "compute"):
+            context = "login"
+        print("Next: ./cse-build " + context + " concretize --environment " + record["environment"] + " --reconcretize")
+        print("Then: ./cse-build " + context + " resume --environment " + record["environment"])
 
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     commands = parser.add_subparsers(dest="action")
-    for name in ("apply", "edit", "reconcile", "restore", "status", "check", "resolved"):
+    for name in ("prepare", "apply", "edit", "reconcile", "restore", "status", "check", "resolved"):
         command = commands.add_parser(name)
         command.add_argument("--workspace", type=Path, default=os.environ.get("CSE_BUILD_WORKSPACE"))
-        if name in ("apply", "edit"):
+        if name in ("prepare", "apply", "edit"):
             command.add_argument("--repository", default="cse_trials")
-            command.add_argument("--package", required=name == "edit")
-            command.add_argument("--environment", required=name == "edit")
+            command.add_argument("--package", required=name != "apply")
+            command.add_argument("--environment", required=name != "apply")
         if name == "apply":
             command.add_argument("--from", type=Path, dest="source", required=True)
             command.add_argument("--dry-run", action="store_true")
@@ -631,7 +671,7 @@ def main():
             command.add_argument("--repository", default="cse_trials")
             command.add_argument("--package", action="append", required=True)
             command.add_argument("--dry-run", action="store_true")
-        if name == "edit":
+        if name in ("prepare", "edit"):
             default = str(Path(os.environ["SPACK_ROOT"]) / "bin/spack") if os.environ.get("SPACK_ROOT") else shutil.which("spack")
             command.add_argument("--spack", default=default)
         if name in ("restore", "status"):
@@ -644,7 +684,13 @@ def main():
     if not args.action or not args.workspace:
         parser.error("select an action and use the prepared CSE shell or --workspace")
     try:
-        if args.action == "apply":
+        if args.action == "prepare":
+            result = prepare_overlay(args.workspace, args.package, args.environment, args.spack,
+                                     repository=args.repository)
+            print("Prepared complete recipe: " + result["candidate"])
+            print("Candidate provenance: " + str(Path(result["candidate"]).parent / "candidate.json"))
+            print("Live recipes, inventory and locks are unchanged. Edit the candidate, then use overlay apply --from.")
+        elif args.action == "apply":
             print_record(apply_overlay(args.workspace, args.source, args.package, args.environment,
                                        args.dry_run, repository=args.repository))
         elif args.action == "edit":
