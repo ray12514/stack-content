@@ -53,10 +53,19 @@ not run. Fix the
 reported issue and rerun the block. A failure stops the subshell without closing
 your login shell.
 
+These commands fetch the public repositories over HTTPS without a GitHub login,
+leave configured remote URLs unchanged, and never commit or push. Git's pager
+is disabled. The final command opens a fresh prepared shell in this workspace;
+it does not reattach an older tmux pane that might still contain an editor.
+
 ```bash
 (
   set -e
   set -o pipefail
+  cse_update_git() {
+    GIT_TERMINAL_PROMPT=0 GIT_ASKPASS=false GIT_EDITOR=false GIT_MERGE_AUTOEDIT=no \
+      command git --no-pager "$@"
+  }
   test -z "${SPACK_ENV:-}" || {
     printf 'Start from a fresh login shell with no active Spack environment.\n' >&2
     exit 1
@@ -106,7 +115,7 @@ your login shell.
     case "$cse_repo" in
       "$COMPOSER"|"$INSPECTOR") cse_untracked=normal ;;
     esac
-    cse_dirty=$(git -C "$cse_repo" status --porcelain --untracked-files="$cse_untracked")
+    cse_dirty=$(cse_update_git -C "$cse_repo" status --porcelain --untracked-files="$cse_untracked")
     if [ -n "$cse_dirty" ]; then
       printf 'Local edits in %s:\n%s\nStop and retain/review these edits before updating.\n' \
         "$cse_repo" "$cse_dirty" >&2
@@ -118,27 +127,27 @@ your login shell.
   printf 'Retained update inputs: %s\n' "$cse_update_record"
 
   cse_update_repo() {
-    local cse_repo="$1" cse_branch="$2"
-    git -C "$cse_repo" fetch origin \
+    local cse_repo="$1" cse_branch="$2" cse_url="$3"
+    cse_update_git -C "$cse_repo" -c credential.helper= -c credential.interactive=false fetch "$cse_url" \
       "refs/heads/$cse_branch:refs/remotes/origin/$cse_branch"
-    if git -C "$cse_repo" show-ref --verify --quiet "refs/heads/$cse_branch"; then
-      if ! git -C "$cse_repo" merge-base --is-ancestor \
+    if cse_update_git -C "$cse_repo" show-ref --verify --quiet "refs/heads/$cse_branch"; then
+      if ! cse_update_git -C "$cse_repo" merge-base --is-ancestor \
         "refs/heads/$cse_branch" "refs/remotes/origin/$cse_branch"; then
         printf 'Local commits on %s in %s are not on the published branch; preserve/review them before updating.\n' \
           "$cse_branch" "$cse_repo" >&2
         return 1
       fi
-      git -C "$cse_repo" checkout --no-overwrite-ignore "$cse_branch"
+      cse_update_git -C "$cse_repo" checkout --no-overwrite-ignore "$cse_branch"
     else
-      git -C "$cse_repo" checkout --no-overwrite-ignore -b "$cse_branch" --track "origin/$cse_branch"
+      cse_update_git -C "$cse_repo" checkout --no-overwrite-ignore -b "$cse_branch" --track "origin/$cse_branch"
     fi
-    git -C "$cse_repo" merge --ff-only --no-overwrite-ignore "origin/$cse_branch"
-    git -C "$cse_repo" log -1 --format='%h %s'
+    cse_update_git -C "$cse_repo" merge --ff-only --no-edit --no-overwrite-ignore "origin/$cse_branch"
+    cse_update_git -C "$cse_repo" log -1 --format='%h %s'
   }
-  cse_update_repo "$CONTENT" codex/cse-fast-login
-  cse_update_repo "$PLANNING" codex/cse-fast-login
-  cse_update_repo "$COMPOSER" codex/recovery-hardening
-  cse_update_repo "$INSPECTOR" codex/simplified-render-plan
+  cse_update_repo "$CONTENT" codex/cse-fast-login https://github.com/ray12514/stack-content.git
+  cse_update_repo "$PLANNING" codex/cse-fast-login https://github.com/ray12514/stack-planning.git
+  cse_update_repo "$COMPOSER" codex/recovery-hardening https://github.com/ray12514/stack-composer.git
+  cse_update_repo "$INSPECTOR" codex/simplified-render-plan https://github.com/ray12514/cluster-inspector.git
 
   source "$cse_session"
   unset CSE_STACK_COMPOSER_NATIVE
@@ -157,7 +166,7 @@ your login shell.
   cd "$BUILD_WORKSPACE"
   ./cse-build --help
   printf '\nUpdate complete. Entering the existing Blueback login build session.\n'
-  exec ./cse-build login
+  exec ./cse-build login shell
 )
 ```
 

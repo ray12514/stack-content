@@ -43,6 +43,11 @@ run in a subshell so an error stops the update without closing your login shell.
 Use it once per workspace/system with writers stopped. The preparation tools
 and original values must already be present from this trial's setup.
 
+This update fetches public Stack Content over HTTPS without a GitHub login,
+leaves the configured remote URLs unchanged, and never commits or pushes.
+Git's pager is disabled, and the last command opens a fresh prepared shell
+instead of reattaching an older tmux pane.
+
 If a previous attempt stopped with `missing-value at values.package_repo.commit`
 or `cse-build requires scripts/verify-overlay-inputs.py`, rerun this complete
 block. It fetches the fix and installs the launcher with its runtime helpers in
@@ -70,6 +75,10 @@ or edited, follow the registration block immediately below the update block.
 (
   set -e
   set -o pipefail
+  cse_update_git() {
+    GIT_TERMINAL_PROMPT=0 GIT_ASKPASS=false GIT_EDITOR=false GIT_MERGE_AUTOEDIT=no \
+      command git --no-pager "$@"
+  }
 
   if [ -n "${SPACK_ENV:-}" ]; then
     printf 'Start from a fresh login shell with no active Spack environment.\n' >&2
@@ -103,20 +112,26 @@ or edited, follow the registration block immediately below the update block.
   test -r "$STACK_COMPOSER"
   "$CSE_PYTHON" -c 'import yaml'
 
-  if ! git -C "$CONTENT" diff --quiet || ! git -C "$CONTENT" diff --cached --quiet; then
-    git -C "$CONTENT" status --short
+  if ! cse_update_git -C "$CONTENT" diff --quiet || ! cse_update_git -C "$CONTENT" diff --cached --quiet; then
+    cse_update_git -C "$CONTENT" status --short
     printf 'Stopped: stack-content has tracked local edits; no refresh was applied.\n' >&2
     exit 1
   fi
 
-  git -C "$CONTENT" fetch origin \
+  cse_update_git -C "$CONTENT" -c credential.helper= -c credential.interactive=false \
+    fetch https://github.com/ray12514/stack-content.git \
     refs/heads/codex/cse-fast-login:refs/remotes/origin/codex/cse-fast-login
-  if git -C "$CONTENT" show-ref --verify --quiet refs/heads/codex/cse-fast-login; then
-    git -C "$CONTENT" checkout codex/cse-fast-login
+  if cse_update_git -C "$CONTENT" show-ref --verify --quiet refs/heads/codex/cse-fast-login; then
+    if ! cse_update_git -C "$CONTENT" merge-base --is-ancestor \
+      refs/heads/codex/cse-fast-login refs/remotes/origin/codex/cse-fast-login; then
+      printf 'Stopped: the local rollout branch contains unpublished commits; preserve/review them before updating.\n' >&2
+      exit 1
+    fi
+    cse_update_git -C "$CONTENT" checkout --no-overwrite-ignore codex/cse-fast-login
   else
-    git -C "$CONTENT" checkout -b codex/cse-fast-login --track origin/codex/cse-fast-login
+    cse_update_git -C "$CONTENT" checkout --no-overwrite-ignore -b codex/cse-fast-login --track origin/codex/cse-fast-login
   fi
-  git -C "$CONTENT" merge --ff-only origin/codex/cse-fast-login
+  cse_update_git -C "$CONTENT" merge --ff-only --no-edit --no-overwrite-ignore origin/codex/cse-fast-login
 
   cse_refresh=(
     "$CSE_PYTHON" "$CONTENT/pilots/cse-pilot/scripts/refresh-workspace-controls.py"
@@ -132,7 +147,7 @@ or edited, follow the registration block immediately below the update block.
   cd "$BUILD_WORKSPACE"
   export CSE_PERMISSION_JOBS=4
   printf '\nStartup update complete. Opening the updated CSE session.\n'
-  exec ./cse-build login
+  exec ./cse-build login shell
 )
 ```
 
