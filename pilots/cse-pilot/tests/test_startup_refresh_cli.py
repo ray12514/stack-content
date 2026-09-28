@@ -6,6 +6,7 @@ import grp
 import os
 from pathlib import Path
 import pwd
+import runpy
 import subprocess
 import sys
 
@@ -117,6 +118,71 @@ def test_full_refresh_still_requires_exact_package_commit(tmp_path):
     assert result.returncode != 0
     assert "missing-value at values.package_repo.commit: required" in result.stderr
     assert snapshot(before) == before
+
+
+@pytest.mark.parametrize("literal_cache", [False, True])
+def test_startup_repairs_only_retained_lock_format_gate_and_can_restore(tmp_path, literal_cache):
+    workspace, recorded, composer, values = make_workspace(tmp_path)
+    tag_only_values(recorded, values)
+    verifier = workspace / "scripts/verify-lockfiles.py"
+    current_gate = (
+        '    if version not in (6, 7):\n'
+        '        raise ValueError(f"{path}: expected Spack 1.2.2 lockfile version 6 or 7, got {version!r}")\n'
+    )
+    previous_gate = (
+        '    if version != 6:\n'
+        '        raise ValueError(f"{path}: expected Spack 1.2.2 lockfile version 6, got {version!r}")\n'
+    )
+    retained = verifier.read_text() + '\nSITE_POLICY_MARKER = "retained package policy"\n'
+    assert retained.count(current_gate) == 1
+    verifier.write_text(retained.replace(current_gate, previous_gate))
+    verifier.chmod(0o750)
+    config = workspace / "configs/common/config.yaml"
+    if literal_cache:
+        config.write_text(config.read_text().replace("${SPACK_MISC_CACHE_PATH}", values["paths"]["misc_cache"]))
+    lock = workspace / "environments" / values["platform"]["compiler"]["name"] / "core/spack.lock"
+    document = {"_meta": {"lockfile-version": 7},
+                "roots": [{"hash": "a" * 32, "spec": "tiny", "group": "foundation"}],
+                "concrete_specs": {"a" * 32: {"name": "tiny"}}}
+    lock.write_text(json.dumps(document))
+    before = snapshot([path for path in workspace.rglob("*") if path.is_file()])
+    preview = refresh(workspace, recorded, composer, "--dry-run")
+    assert preview.returncode == 0, preview.stdout + preview.stderr
+    assert "scripts/verify-lockfiles.py" in preview.stdout
+    assert snapshot(before) == before
+
+    result = refresh(workspace, recorded, composer)
+    assert result.returncode == 0, result.stdout + result.stderr
+    assert verifier.read_bytes() == retained.encode()
+    assert verifier.stat().st_mode == before[verifier][1]
+    assert runpy.run_path(str(verifier))["load_lock"](lock)[0] == document
+    changed = {workspace / name for name in STARTUP_FILES} | {verifier}
+    if literal_cache:
+        changed.add(config)
+    protected = {path: state for path, state in before.items() if path not in changed}
+    assert snapshot(protected) == protected
+    record = next((workspace / ".cse-control-refresh").glob("*/record.json"))
+    entries = {entry["path"] for entry in json.loads(record.read_text())["entries"]}
+    assert entries == {str(path.relative_to(workspace)) for path in changed}
+
+    # A subsequent startup refresh does not replace the already repaired verifier.
+    updated = snapshot([verifier])
+    preview = refresh(workspace, recorded, composer, "--dry-run")
+    assert preview.returncode == 0, preview.stdout + preview.stderr
+    assert "scripts/verify-lockfiles.py" not in preview.stdout
+    assert snapshot(updated) == updated
+    verifier.write_text(retained + "\n# A later site edit\n")
+    rejected = refresh(workspace, recorded, composer, "--restore-from", str(record))
+    assert rejected.returncode != 0
+    assert "workspace lock verifier changed" in rejected.stderr
+    assert verifier.read_text().endswith("# A later site edit\n")
+    verifier.write_text(retained)
+    result = refresh(workspace, recorded, composer, "--restore-from", str(record))
+    assert result.returncode == 0, result.stdout + result.stderr
+    assert verifier.read_bytes() == before[verifier][0]
+    assert verifier.stat().st_mode == before[verifier][1]
+    assert config.read_bytes() == before[config][0]
+    assert snapshot(protected) == protected
 
 
 @pytest.mark.parametrize("field,value", [

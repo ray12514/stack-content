@@ -90,6 +90,8 @@ record = json.loads((record_dir / 'recovery.json').read_text())
 env = pathlib.Path(args[1])
 action = args[2]
 manifest = yaml.safe_load((env / 'spack.yaml').read_text())['spack']
+root_specs = [spec for item in manifest['specs']
+              for spec in (item['specs'] if isinstance(item, dict) else [item])]
 module_key = next((key for key in manifest if key.rstrip(':') == 'modules'), None)
 if manifest.get('view') is not False or module_key is None or manifest[module_key]['default']['enable'] != []:
     raise SystemExit('environment was not isolated from views/modules')
@@ -99,7 +101,7 @@ if config_key is None or manifest[config_key].get('misc_cache') != str(record_di
 with (record_dir / 'fake-actions.jsonl').open('a') as stream:
     stream.write(json.dumps(args) + '\n')
 if action == 'python':
-    current = manifest['specs']
+    current = root_specs
     locked = [item['spec'] for item in json.loads((env / 'spack.lock').read_text())['roots']]
     missing = [spec for spec in current if spec not in locked]
     stale = [spec for spec in locked if spec not in current]
@@ -114,7 +116,7 @@ elif action == 'concretize':
     if 'a' * 32 in data['concrete_specs']:
         data['concrete_specs']['b' * 32] = data['concrete_specs'].pop('a' * 32)
         data['roots'][0]['hash'] = 'b' * 32
-    data['roots'][0]['spec'] = manifest['specs'][0]
+    data['roots'][0]['spec'] = root_specs[0]
     path.write_text(json.dumps(data))
 elif action == 'install':
     if os.environ.get('FAIL_RESUME'):
@@ -195,6 +197,39 @@ def test_reconcretize_changes_only_selected_lock_and_restores_manifest(workspace
     assert len(record["graph_delta"]["added"]) == 1
     action = json.loads((records(root)[0].parent / "fake-actions.jsonl").read_text().splitlines()[0])
     assert action[-4:] == ["-f", "--fresh", "-j", "1"]
+
+
+def test_reconcretize_grouped_v7_lock_preserves_groups_and_other_environment(workspace):
+    root, _ = workspace
+    selected = root / "environments/cce/common"
+    manifest = yaml.safe_load((selected / "spack.yaml").read_text())
+    manifest["spack"]["specs"] = [{"group": "foundation", "specs": ["tiny"]}]
+    (selected / "spack.yaml").write_text(yaml.safe_dump(manifest, sort_keys=False))
+    document = json.loads((selected / "spack.lock").read_text())
+    document["_meta"]["lockfile-version"] = 7
+    document["roots"][0]["group"] = "foundation"
+    (selected / "spack.lock").write_text(json.dumps(document))
+    lock_before = (selected / "spack.lock").read_bytes()
+    manifest_before = (selected / "spack.yaml").read_bytes()
+    other = root / "environments/gcc/common/spack.lock"
+    other_before = other.read_bytes()
+
+    result = cli(workspace, "concretize", "--reconcretize")
+
+    assert result.returncode == 0, result.stdout + result.stderr
+    record_path = records(root)[0]
+    record = json.loads(record_path.read_text())
+    assert record["status"] == "concretized"
+    assert (record_path.parent / "spack.lock.before").read_bytes() == lock_before
+    assert record["graph_delta"]["roots_before"] == document["roots"]
+    assert record["graph_delta"]["roots_after"] == [
+        {"hash": NEW, "spec": "tiny", "group": "foundation"}]
+    assert len(record["graph_delta"]["removed"]) == 1
+    assert len(record["graph_delta"]["added"]) == 1
+    assert other.read_bytes() == other_before
+    assert (selected / "spack.yaml").read_bytes() == manifest_before
+    resumed = cli(workspace, "resume")
+    assert resumed.returncode == 0, resumed.stdout + resumed.stderr
 
 
 def test_failed_reconcretize_restores_and_new_correction_can_be_solved(workspace):

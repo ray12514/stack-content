@@ -35,6 +35,17 @@ STARTUP_CONTROL_FILES = tuple(Path(name) for name in (
 ))
 STARTUP_INVENTORY = Path("package-repos/overlay-inventory.json")
 STARTUP_CONFIG = Path("configs/common/config.yaml")
+STARTUP_LOCK_VERIFIER = Path("scripts/verify-lockfiles.py")
+# Repair only this known format gate in the retained verifier. Rendering a new
+# full verifier here would also replace the workspace's recorded package policy.
+LOCKFILE_V6_GATE = (
+    b'    if version != 6:\n'
+    b'        raise ValueError(f"{path}: expected Spack 1.2.2 lockfile version 6, got {version!r}")\n'
+)
+LOCKFILE_V6_V7_GATE = (
+    b'    if version not in (6, 7):\n'
+    b'        raise ValueError(f"{path}: expected Spack 1.2.2 lockfile version 6 or 7, got {version!r}")\n'
+)
 # These are the inputs consumed by the startup templates, not the full build
 # blueprint. In particular, refreshing controls must not resolve a repository
 # tag or fabricate a package commit just to render an unused repos.yaml.
@@ -382,7 +393,9 @@ def _validate_transaction_paths(paths: list[Path], policy: str) -> None:
             [p for p in paths if p in (Path("modulefiles"), Path("presentation"))],
         )
     elif policy == "startup":
-        allowed = set(STARTUP_CONTROL_FILES) | {STARTUP_INVENTORY, STARTUP_CONFIG}
+        allowed = set(STARTUP_CONTROL_FILES) | {
+            STARTUP_INVENTORY, STARTUP_CONFIG, STARTUP_LOCK_VERIFIER,
+        }
         if not paths or len(set(paths)) != len(paths) or not set(paths).issubset(allowed):
             raise RefreshError("startup refresh may change only its runtime controls, inventory, and cache selector")
     elif policy == "module-policy":
@@ -514,6 +527,11 @@ def _check_guards(
     ) not in startup_config:
         raise RefreshError("workspace cache configuration changed during startup refresh")
     actual = _input_guards(workspace, expected.get("module_policy_paths"), startup_config)
+    verifier = expected.get("startup_lock_verifier")
+    if verifier is not None:
+        if _fingerprint(_safe_path(workspace, STARTUP_LOCK_VERIFIER)) not in verifier:
+            raise RefreshError("workspace lock verifier changed during startup refresh")
+        actual["startup_lock_verifier"] = verifier
     # Earlier records predate per-environment configuration fingerprints.
     if "configuration" not in expected:
         actual.pop("configuration")
@@ -539,6 +557,10 @@ def _validate_policy_payload(entries, policy, guards) -> None:
                 source is None or _fingerprint(source) not in guards.get("startup_config", [])
             ):
                 raise RefreshError("startup refresh cache selector does not match the guarded configuration")
+            if relative == STARTUP_LOCK_VERIFIER and (
+                source is None or _fingerprint(source) not in guards.get("startup_lock_verifier", [])
+            ):
+                raise RefreshError("startup refresh lock verifier does not match the guarded format repair")
         return
     if policy != "module-policy":
         return
@@ -926,11 +948,30 @@ def _prepare_startup_inputs(workspace: Path, staged: Path) -> tuple[list[Path], 
         candidate.write_text(rendered, encoding="utf-8")
         shutil.copymode(config, candidate)
         selected.append(STARTUP_CONFIG)
+
+    verifier = _safe_path(workspace, STARTUP_LOCK_VERIFIER)
+    verifier_guard = None
+    if verifier.exists():
+        before = _fingerprint(verifier)
+        original_verifier = verifier.read_bytes()
+        occurrences = original_verifier.count(LOCKFILE_V6_GATE)
+        if occurrences > 1:
+            raise RefreshError("workspace lock verifier has multiple version-6-only gates")
+        if occurrences == 1:
+            candidate = staged / STARTUP_LOCK_VERIFIER
+            candidate.parent.mkdir(parents=True, exist_ok=True)
+            candidate.write_bytes(original_verifier.replace(LOCKFILE_V6_GATE, LOCKFILE_V6_V7_GATE, 1))
+            shutil.copymode(verifier, candidate)
+            selected.append(STARTUP_LOCK_VERIFIER)
+            verifier_guard = [before, _fingerprint(candidate)]
+            guards["startup_lock_verifier"] = verifier_guard
     _check_guards(workspace, guards)
     if STARTUP_CONFIG in selected:
         guards = _input_guards(workspace, startup_config=[
             _fingerprint(config), _fingerprint(staged / STARTUP_CONFIG)
         ])
+        if verifier_guard is not None:
+            guards["startup_lock_verifier"] = verifier_guard
     return selected, guards
 
 

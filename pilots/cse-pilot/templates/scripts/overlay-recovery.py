@@ -124,8 +124,14 @@ def inventory_helper():
 
 def load_lock(path):
     document = json.loads(path.read_text())
-    if document.get("_meta", {}).get("lockfile-version") != 6:
-        raise RecoveryError("expected Spack 1.2.2 lockfile version 6: " + str(path))
+    version = document.get("_meta", {}).get("lockfile-version")
+    # Spack 1.2.2 writes v6 for ungrouped environments and v7 for grouped
+    # environments. Both use the same concrete-node format; v7 adds group
+    # names to roots. Keep those root records intact in graph comparisons.
+    if version not in (6, 7):
+        raise RecoveryError(
+            "expected Spack 1.2.2 lockfile version 6 or 7; found {!r}: {}".format(version, path)
+        )
     nodes = document.get("concrete_specs")
     if not isinstance(nodes, dict) or not nodes:
         raise RecoveryError("unsupported or empty lock: " + str(path))

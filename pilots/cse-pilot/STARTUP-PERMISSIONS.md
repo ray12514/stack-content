@@ -50,6 +50,16 @@ one update. No separate candidate-preparation step or package-repo commit is
 needed. Keep your recorded values and repository pin as they are. Those failed
 checks stopped before any workspace controls were replaced.
 
+The same update fixes `expected Spack 1.2.2 lockfile version 6` when
+reconcretization reports a path under `.cse-build-recovery/` ending in
+`spack.lock.before`. Spack 1.2.2 legitimately writes version 7 for grouped
+environments. The previous recovery reader rejected that saved lock during the
+graph comparison after the solve and restored the original manifest/lock. This
+update accepts both supported formats in the recovery reader and repairs the
+same format check in the retained full verifier. Keep the recovery records and
+lock headers as they are. After updating, retry the original selected command
+as shown under [Retry the grouped-lockfile failure](#retry-the-grouped-lockfile-failure).
+
 For `overlay input changed`, `overlay input missing`, or `could not select a cache
 for the reviewed overlay inputs`, this block installs the repair entry while
 preserving the current recipe files and inventory. You can enter the shell even
@@ -134,6 +144,26 @@ Composer and Inspector binaries need no update for this fix.
 If both builders own private-mode output, each owner must run `permissions`
 after writers stop; it reports any remaining foreign-owned paths instead of
 changing another owner's files. The receiving builder then runs `status`.
+
+## Retry the grouped-lockfile failure
+
+After the update block opens the prepared shell, retry the original selected
+command and continue that environment:
+
+```bash
+(
+  set -e
+  ./cse-build login concretize --environment cce/core --reconcretize
+  ./cse-build login resume --environment cce/core
+)
+```
+
+The timestamped `spack.lock.before` is a saved recovery copy, not an active
+workspace lock. Keep it; no journal deletion or lock-header edit is needed.
+The startup update preserves every environment's manifest and lock. Only the
+selected CCE lock can change during the explicit solve. The update itself does
+not require solving other environments. Use the existing `install --surface
+platform` workflow when the platform's other environments are ready.
 
 ## Register the intentional Netlib-LAPACK and GSL overlays
 
@@ -281,8 +311,11 @@ When `overlay-inventory.json` is absent, the update records the **existing local
 recipe bytes** for subsequent change detection. It does not copy newer recipes
 or claim that the captured bytes prove a past review. Existing inventories are
 checked and preserved; a mismatch is reported without blocking delivery of repair
-controls and still blocks finite build work until explicit registration. The workspace's original
-full lock verifier and its package policy remain intact. Status uses a separate
+controls and still blocks finite build work until explicit registration. The
+workspace's original full lock verifier retains its package policy. If it has
+the known version-6-only lock reader, the update changes only that format gate
+to accept Spack 1.2.2 versions 6 and 7; all other verifier bytes stay intact.
+An already repaired or custom verifier is preserved. Status uses a separate
 input preflight so an older verifier cannot accidentally require all eight locks.
 
 If the old configuration uses a literal misc-cache path, the update changes only
@@ -290,8 +323,9 @@ that line to `misc_cache: ${SPACK_MISC_CACHE_PATH}`. This selects a per-builder
 partition beneath the same recorded cache root. Every other configuration byte,
 including **install-tree root and padding**, stays intact, as do environment
 YAML, locks, catalog, recipes and installed packages. A single rollback record
-in `.cse-control-refresh/` covers the complete bundle, optional inventory and
-cache-selector change. The preview reports every selected file.
+in `.cse-control-refresh/` covers the complete bundle, optional inventory,
+cache-selector change and lock-format repair. The preview reports every
+selected file.
 
 After a successful preview, apply the same command without `--dry-run`:
 

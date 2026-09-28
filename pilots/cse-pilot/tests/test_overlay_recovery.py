@@ -24,7 +24,8 @@ def write(path, data):
 
 
 @pytest.fixture
-def recovery(tmp_path):
+def recovery(tmp_path, request):
+    version = getattr(request, 'param', 6)
     workspace = tmp_path / 'baseline'
     candidate = tmp_path / 'candidate'
     source = tmp_path / 'fix' / 'tiny'
@@ -37,9 +38,13 @@ def recovery(tmp_path):
     write(workspace / 'workspace-manifest.yaml', 'schema_version: 1\n')
     for name, package, h in [('cce/common', 'tiny', OLD), ('cce/serial', 'tiny', OLD), ('gcc/common', 'other', DEP)]:
         env = workspace / 'environments' / name
-        write(env / 'spack.yaml', yaml.safe_dump({'spack': {'include:': ['../../../configs/common'], 'specs': [package], 'view': '/live/views', 'modules:': {'default': {'enable': ['tcl']}}}}))
+        specs = [{'group': 'foundation', 'specs': [package]}] if version == 7 else [package]
+        write(env / 'spack.yaml', yaml.safe_dump({'spack': {'include:': ['../../../configs/common'], 'specs': specs, 'view': '/live/views', 'modules:': {'default': {'enable': ['tcl']}}}}))
         node = {'name': package, 'version': '1.0', 'compiler': {'name': 'cce', 'version': '17'}, 'parameters': {}}
-        write(env / 'spack.lock', json.dumps({'_meta': {'file-type': 'spack-lockfile', 'lockfile-version': 6, 'specfile-version': 5}, 'roots': [{'hash': h, 'spec': package}], 'concrete_specs': {h: node}}))
+        root = {'hash': h, 'spec': package}
+        if version == 7:
+            root['group'] = 'foundation'
+        write(env / 'spack.lock', json.dumps({'_meta': {'file-type': 'spack-lockfile', 'lockfile-version': version, 'specfile-version': 5}, 'roots': [root], 'concrete_specs': {h: node}}))
     write(workspace / 'environments/cce/unlocked/spack.yaml', 'spack:\n  include:: [../../../configs/common]\n  specs: [tiny]\n')
     spack = tmp_path / 'spack/bin/spack'
     write(spack, '#!' + sys.executable + '\n' + '''import json, os, pathlib, sys, subprocess
@@ -112,6 +117,7 @@ def fingerprint(root):
     return {p.relative_to(root).as_posix(): (hashlib.sha256(p.read_bytes()).hexdigest(), p.stat().st_mtime_ns) for p in root.rglob('*') if p.is_file()}
 
 
+@pytest.mark.parametrize('recovery', [6, 7], indirect=True, ids=['lock-v6', 'grouped-lock-v7'])
 def test_recovery_scans_all_locks_builds_exact_correction_and_exports(recovery, tmp_path):
     baseline = fingerprint(recovery[0])
     ok(cli(recovery, 'prepare'))
@@ -268,7 +274,7 @@ def test_unsupported_lock_format_fails_before_candidate_created(recovery):
     data['_meta']['lockfile-version'] = 999
     lock.write_text(json.dumps(data))
     result = cli(recovery, 'prepare')
-    assert result.returncode != 0 and 'version 6' in result.stderr
+    assert result.returncode != 0 and 'version 6 or 7; found 999' in result.stderr
     assert not recovery[1].exists()
 
 

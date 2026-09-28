@@ -1418,6 +1418,32 @@ class ToolchainTemplateTests(unittest.TestCase):
         self.assertEqual(builtin_generics, [])
         compile(script, "verify-lockfiles.py", "exec")
 
+    def test_lock_verifier_reads_v6_and_grouped_v7_without_changing_roots(self) -> None:
+        script = render_text(
+            "scripts/verify-lockfiles.py.j2", values=values(),
+            data={"roster": {"cmake": {"build_default": "3.31.12", "current": "4.4.2"}}},
+        )
+        namespace = {"__file__": "/workspace/scripts/verify-lockfiles.py", "__name__": "verifier_test"}
+        exec(compile(script, "verify-lockfiles.py", "exec"), namespace)
+        with tempfile.TemporaryDirectory() as directory:
+            path = Path(directory) / "spack.lock"
+            for version in (6, 7):
+                with self.subTest(version=version):
+                    root = {"hash": "a" * 32, "spec": "tiny"}
+                    if version == 7:
+                        root["group"] = "foundation"
+                    document = {"_meta": {"lockfile-version": version}, "roots": [root],
+                                "concrete_specs": {"a" * 32: {"name": "tiny"}}}
+                    path.write_text(json.dumps(document))
+                    before = path.read_bytes()
+                    loaded, nodes = namespace["load_lock"](path)
+                    self.assertEqual(loaded, document)
+                    self.assertEqual(nodes, document["concrete_specs"])
+                    self.assertEqual(path.read_bytes(), before)
+            path.write_text(json.dumps({"_meta": {"lockfile-version": 999}}))
+            with self.assertRaisesRegex(ValueError, "got 999"):
+                namespace["load_lock"](path)
+
     def test_lock_verifier_rejects_downstream_use_of_a_different_gcc_hash(self) -> None:
         script = render_text(
             "scripts/verify-lockfiles.py.j2",

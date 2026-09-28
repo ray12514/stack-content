@@ -21,8 +21,8 @@ def write(path, text):
     path.write_text(text)
 
 
-@pytest.fixture
-def workspace(tmp_path, monkeypatch):
+@pytest.fixture(params=[6, 7], ids=["lock-v6", "grouped-lock-v7"])
+def workspace(tmp_path, monkeypatch, request):
     monkeypatch.delenv("CSE_BUILD_WORKSPACE", raising=False)
     monkeypatch.delenv("CSE_MAINTENANCE_LOCK_FD", raising=False)
     root = tmp_path / "workspace"
@@ -36,8 +36,13 @@ def workspace(tmp_path, monkeypatch):
     write(root / "modulefiles/cse/init-GCC", "#%Module1.0\n# accepted entrance\n")
     for name, package in (("cce/common", "tiny"), ("cce/serial", "tiny"), ("gcc/core", "other")):
         env = root / "environments" / name
-        write(env / "spack.yaml", "spack:\n  include:: [../../../configs/common]\n  specs: [" + package + "]\n")
-        lock = {"_meta": {"lockfile-version": 6}, "roots": [{"hash": "a" * 32}],
+        specs = "  specs: [" + package + "]\n"
+        root_spec = {"hash": "a" * 32, "spec": package}
+        if request.param == 7:
+            specs = "  specs:\n  - group: foundation\n    specs: [" + package + "]\n"
+            root_spec["group"] = "foundation"
+        write(env / "spack.yaml", "spack:\n  include:: [../../../configs/common]\n" + specs)
+        lock = {"_meta": {"lockfile-version": request.param}, "roots": [root_spec],
                 "concrete_specs": {"a" * 32: {"name": package, "version": "1.0"}}}
         write(env / "spack.lock", json.dumps(lock))
     write(root / "environments/cce/unlocked/spack.yaml", "spack:\n  specs: [tiny]\n")

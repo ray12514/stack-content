@@ -114,6 +114,14 @@ Review unexpected version, variant, compiler, provider or dependency changes
 before proceeding. The force solve may change more nodes than the corrected
 package; it does not rebuild them by itself.
 
+If the command reports `expected Spack 1.2.2 lockfile version 6` for a saved
+`spack.lock.before`, the recovery helper needs the grouped-lockfile fix. Spack
+1.2.2 uses version 7 for grouped environments. Apply the
+[startup control update](STARTUP-PERMISSIONS.md#copy-and-paste-on-each-system),
+then rerun the same selected reconcretize command. Keep the saved recovery
+record and original lockfile header; the update preserves those files and the
+verifier's recorded package policy.
+
 Use the same explicit solve after changing a version or variant. `resume` checks
 current root specifications against the lock, including grouped roots in older
 workspaces. New solve records also detect selected manifest changes while
