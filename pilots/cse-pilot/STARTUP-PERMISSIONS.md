@@ -175,6 +175,73 @@ Until registration succeeds, interactive entry and `permissions` use a separate
 inspection cache. Run build work through `cse-build`; raw Spack commands typed
 inside that shell do not run the launcher's preflight checks.
 
+## Direct Spack solves and pending CSE records
+
+`spack -e ... concretize` can successfully solve an environment without clearing
+CSE's pending overlay record. The CSE command records successful completion as
+well as the current lock hash. Matching hashes alone do not clear that record.
+`Workspace overlay inventory passed` only confirms that the recipe files match
+the recorded inventory; it does not confirm that affected locks were reconciled.
+
+Use `cse-build login concretize --environment COMPILER/LANE --reconcretize` for
+each environment listed in `Recipe changes require explicit selected
+reconcretization before build`. An `install --surface platform` checks every
+environment on the recorded platform compiler surface, including ones that
+already have installed packages. Running a direct Spack solve for all eight
+environments does not satisfy that CSE record check.
+
+For a complete CCE/platform pass, the following block reconcretizes the four
+platform environments in order and starts the familiar platform installation.
+It preserves GCC locks and installed prefixes; the selected CCE locks can change,
+and any newly selected hashes will need building. Existing matching installations
+are reused. There is no need to use the compute-only `resume` launcher action for
+the trial's existing login-node installation workflow.
+
+Coordinate with the other builder so one finite CSE command runs in this workspace
+at a time. From its root on the login node, enter the prepared Bash shell:
+
+```bash
+./cse-build login shell
+```
+
+Then paste this complete block. Compiler and MPI names come from the workspace:
+
+```bash
+(
+  set -e
+  : "${CSE_BUILD_WORKSPACE:?Enter the prepared CSE shell first}"
+  : "${PLATFORM_COMPILER_NAME:?The prepared shell must select the platform compiler}"
+  : "${PLATFORM_MPI_NAME:?The prepared shell must select the platform MPI}"
+  cd "$CSE_BUILD_WORKSPACE"
+
+  ./cse-build login status --surface platform
+
+  for cse_environment in \
+    "$PLATFORM_COMPILER_NAME/core" \
+    "$PLATFORM_COMPILER_NAME/common" \
+    "$PLATFORM_COMPILER_NAME/serial" \
+    "$PLATFORM_COMPILER_NAME/mpi-$PLATFORM_MPI_NAME"
+  do
+    ./cse-build login concretize \
+      --environment "$cse_environment" --reconcretize
+  done
+
+  ./cse-build login install --surface platform
+)
+```
+
+`another finite workspace operation is active` is a separate lock-acquisition
+failure. The block stops at `status` if another operation still holds that lock.
+Let the active operation finish, or have its operator cancel it from its original
+session and wait for cleanup, before retrying. Do not delete
+`.cse-maintenance.lock`: its continued existence is normal, and removing the file
+can let two operations use different lock files at the same path. Do not mark
+overlay records resolved by hand just to suppress the reconcretization check.
+
+If the lock message persists when both builders have finished their commands,
+retain the complete output of one failed invocation, in order. A failure before
+input verification and one inside a later helper need different diagnosis.
+
 ## Update an existing workspace
 
 The same update applies before concretization, with partial locks/installations,

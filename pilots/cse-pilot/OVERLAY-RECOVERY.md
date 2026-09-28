@@ -127,6 +127,13 @@ A lock still having the same bytes does not automatically clear that state.
 The internal `resolved --environment` acknowledgment is used by the successful
 forced-solve operation; do not run it merely to bypass the build gate.
 
+Direct `spack -e ... concretize` does not update this CSE completion record, even
+when it produces the same lock hashes. If a teammate used that route and the
+platform install reports pending overlays, use the complete
+[CCE/platform reconcretize-and-install block](STARTUP-PERMISSIONS.md#direct-spack-solves-and-pending-cse-records).
+That guide also distinguishes pending recipe records from an active workspace
+operation lock.
+
 ## 3. Resume the same selected environment
 
 Enter the system's normal compute allocation/context, return to the same workspace,
