@@ -43,9 +43,12 @@ bash
 
 Then paste the whole block. It locates the saved Blueback session, asks you to
 select one if there are several, and asks for its existing path if stored
-elsewhere. It checks all source checkouts before updating any of them and stops
-on local edits or a branch that cannot fast-forward. It never resets or stashes
-your work. A failure stops the subshell without closing your login shell.
+elsewhere. It checks all four checkouts for local edits before updating sources,
+then updates each branch with fast-forward-only merging. It never resets or
+stashes your work. If a later checkout or tool rebuild fails, earlier source
+checkouts may already be updated, but the workspace refresh has not run. Fix the
+reported issue and rerun the block. A failure stops the subshell without closing
+your login shell.
 
 ```bash
 (
@@ -77,6 +80,12 @@ your work. A failure stops the subshell without closing your login shell.
   test -r "$BUILD_WORKSPACE/workspace-manifest.yaml"
   test -r "$BUILD_VALUES"
   printf 'Existing workspace: %s\nRecorded values: %s\n' "$BUILD_WORKSPACE" "$BUILD_VALUES"
+  command -v go >/dev/null || {
+    printf 'Load your site Go 1.22+ toolchain and rerun; no source update was applied.\n' >&2
+    exit 1
+  }
+  go version
+  "$CSE_BOOTSTRAP_PYTHON" -c 'import sys; assert sys.version_info >= (3, 9), sys.version'
 
   for cse_repo in "$CONTENT" "$PLANNING" "$COMPOSER" "$INSPECTOR"; do
     cse_dirty=$(git -C "$cse_repo" status --porcelain --untracked-files=normal)
