@@ -107,8 +107,11 @@ test -x "$PREP_PYTHON"
 
 The preparation Python must be 3.9 or newer and have PyYAML. Updating Git does
 not rebuild `stack-composer.pyz`; use [the tool update procedure](STACK-COMPOSER-UPDATE.md)
-when selecting a changed Composer implementation. The tested recovery work is
-on `codex/recovery-hardening`. The saved session may still report the original
+when selecting a changed Composer implementation. Stack Content's
+`codex/cse-fast-login` includes the recovery/hardening controls plus the current
+startup and login-resume changes; Composer uses `codex/recovery-hardening`.
+See the [complete matching branch/update sequence](BLUEBACK-UPDATE.md).
+The saved session may still report the original
 `STACK_BRANCH`; activation does not switch branches or select the new delivery.
 
 If using the verified offline delivery instead, first restore the session as

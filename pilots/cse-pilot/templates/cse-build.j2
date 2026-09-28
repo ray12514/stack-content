@@ -44,9 +44,9 @@ Usage: ./cse-build [login|compute] [ACTION]
 
 Node context:
   login      Use the reviewed login-node stages, with an executable WORKDIR
-             fallback. Intended for bootstrap, concretize, and source fetch.
+             fallback. Supports concretize, fetch, install, and resume.
   compute    Use the reviewed compute-node stages, with a separate executable
-             WORKDIR fallback. Intended for package installation.
+             WORKDIR fallback. Supports the same build actions.
 
 The context may appear before or after ACTION. A prepared shell inherits its
 context, so commands inside it do not need to repeat login or compute.
@@ -60,7 +60,7 @@ Actions:
   concretize  Create missing locks. With --environment and --reconcretize,
               replace only that environment's lock, retaining a recovery record.
   resume      Continue --environment from its current lock; reuse installed
-              hashes and keep module/view generation a separate action.
+              hashes in either context; keep module/view generation separate.
   verify      Verify configuration scopes and all existing lockfiles.
   fetch       Fetch all sources for the locked environments.
   install     Install, regenerate views, and refresh package modules in order.
@@ -211,7 +211,6 @@ if [ "$RECONCRETIZE" -eq 1 ]; then
 fi
 if [ "$ACTION" = resume ]; then
   [ -n "$REQUESTED_ENVIRONMENT" ] || fail "resume requires --environment COMPILER/LANE"
-  [ "$CSE_NODE_CONTEXT" = compute ] || fail "resume requires compute context"
 fi
 
 if [ "$CSE_RECORDED_ROLE" != build ]; then

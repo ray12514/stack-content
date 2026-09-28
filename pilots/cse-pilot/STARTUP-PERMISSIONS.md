@@ -194,8 +194,8 @@ For a complete CCE/platform pass, the following block reconcretizes the four
 platform environments in order and starts the familiar platform installation.
 It preserves GCC locks and installed prefixes; the selected CCE locks can change,
 and any newly selected hashes will need building. Existing matching installations
-are reused. There is no need to use the compute-only `resume` launcher action for
-the trial's existing login-node installation workflow.
+are reused. For a focused retry, `resume --environment COMPILER/LANE` also accepts
+login context and leaves view/module refresh separate.
 
 Coordinate with the other builder so one finite CSE command runs in this workspace
 at a time. From its root on the login node, enter the prepared Bash shell:

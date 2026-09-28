@@ -381,7 +381,7 @@ verified cache for subsequent manual inspection.
 
 ```bash
 ./cse-build login concretize --environment cce/common --reconcretize
-./cse-build compute resume --environment cce/common
+./cse-build login resume --environment cce/common
 ```
 
 Use the recorded compiler/lane that actually failed. Reconcretize changes only
@@ -389,6 +389,10 @@ that selected lock and retains its previous bytes. Resume builds that environmen
 from its current lock and reuses installed matching hashes. It keeps module/view
 generation separate. Other completed locks and installed prefixes remain intact.
 Affected unselected locks are flagged before any later build against them.
+Both `login resume` and `compute resume` are supported. Choose the context where
+the build runs; the recorded executable stage follows that context. Direct
+`spack concretize` does not clear the CSE overlay journal, even if lock hashes
+stay identical. Use the managed selected solve above before retrying.
 The failed build succeeding with the correction is the verification; no additional
 test program is required. See `pilots/cse-pilot/OVERLAY-RECOVERY.md` in Stack Content.
 

@@ -241,6 +241,7 @@ def test_operator_actions_forward_arguments_without_install_or_solve(
 
 @pytest.mark.parametrize('action,context,extra', [
     ('concretize', 'login', ['--reconcretize']),
+    ('resume', 'login', []),
     ('resume', 'compute', []),
 ])
 def test_selected_environment_recovery_dispatch_preserves_other_locks(tmp_path, action, context, extra):

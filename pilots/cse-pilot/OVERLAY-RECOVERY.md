@@ -136,13 +136,19 @@ operation lock.
 
 ## 3. Resume the same selected environment
 
-Enter the system's normal compute allocation/context, return to the same workspace,
-and continue:
+Stay in the same login-node workspace when building there:
 
 ```bash
 cd /absolute/path/to/existing-workspace
-./cse-build compute resume --environment cce/common
+./cse-build login resume --environment cce/common
 ```
+
+`resume` accepts both `login` and `compute`. For a compute-node build, use
+`./cse-build compute resume --environment cce/common` from that context. Both
+use the same recorded target, compiler, lock and install tree, with the selected
+context's executable stage. Updating the controls is required if an older
+launcher still reports `resume requires compute context`; follow
+[the complete update procedure](BLUEBACK-UPDATE.md).
 
 `resume` installs from that selected reviewed lock. Already installed matching
 hashes are reused; corrected hashes build as needed. It does not reconcretize,
@@ -155,6 +161,31 @@ No additional test program is needed merely to prove that the previously failing
 package now builds. Reuse any applicable existing package checks and keep their
 results. Consumer/module/MPI tests still belong to the later release acceptance
 steps and to any change that specifically requires them.
+
+## Working with an assisting agent
+
+Give the agent this guide and the existing workspace's `BUILDER-HANDOFF.md`.
+For the Blueback source/tool update and login-node command sequence, start with
+[Blueback update and build continuation](BLUEBACK-UPDATE.md). The source checkout
+and generated workspace are different directories; a Git pull updates only the
+source. A control refresh installs the new launcher into the existing workspace.
+
+Have the agent record the failing environment, package, exact error and complete
+recipe directory before editing. Use `overlay edit` or `apply` for new corrections;
+use `reconcile` only when intentional changes are already present in the live
+overlay, naming every changed package in one operation. Preserve existing fixes
+and all referenced patch files. After explicit selected reconcretization, inspect
+the reported graph change and resume that environment. A further failure repeats
+the same loop. Use managed CSE commands for solves and builds so the overlay
+journal records successful resolution.
+
+Preserve the recorded install tree and padding, Spack and builtin-repository pins,
+other environments' locks and existing installed prefixes. Do not reinitialize
+the trial, update those pins, remove maintenance locks or mark journal entries
+resolved as a workaround. `install --surface platform` checks all four platform
+environments and refreshes their views/modules; use selected `resume` while
+iterating on one failure. The full surface pass belongs after its pending
+environments have been explicitly reconcretized.
 
 ## Records, interruption and restoration
 

@@ -1,5 +1,9 @@
 # CSE Initial Conversion Trials workspace
 
+For the current Blueback update, use [the complete source/tool update and
+login-node recovery sequence](BLUEBACK-UPDATE.md). It includes the matching
+branches, tool rebuilds, scoped workspace refresh and an agent handoff.
+
 For an already built system, start with [module maintenance and tool requirements](CONTROL-REFRESH.md#do-the-tools-need-updating-first)
 and [isolated module presentation previews](MODULE-PRESENTATION.md). For a failed
 package or a teammate's existing correction, start with

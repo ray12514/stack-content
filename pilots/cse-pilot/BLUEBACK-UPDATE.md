@@ -1,0 +1,227 @@
+# Update Blueback and continue the CCE build on the login node
+
+Use the existing unfinished trial. This procedure updates the four source
+checkouts, rebuilds the preparation tools, and installs the current CSE launcher
+and recovery helpers into that workspace. It preserves its recorded Spack and
+builtin recipe pins, catalog, environment inputs, locks, installed packages,
+install-tree padding, views and modules. Intentional live overlays are retained.
+
+## Branches to use together
+
+| Repository | Branch for this update | Included work |
+| --- | --- | --- |
+| Stack Content | `codex/cse-fast-login` | Earlier rendering work, recovery/hardening, fast startup, live-overlay reconciliation, login-node resume |
+| Stack Planning | `codex/cse-fast-login` | Recovery/hardening, current build contract and the later leadership documentation |
+| Stack Composer | `codex/recovery-hardening` | Earlier rendering branch plus the recovery and verified-delivery changes |
+| Cluster Inspector | `codex/simplified-render-plan` | Current committed profile/probe implementation |
+
+No merge on Blueback is needed: these branches contain the committed work
+needed for this procedure. Repository consolidation into `main` is separate
+from updating a generated workspace. A branch merge does not include unfinished,
+uncommitted edits in a developer's checkout. Do not use the saved session's
+single `STACK_BRANCH` value to switch every repository to the same branch;
+the table above is the matching set.
+
+Updating only the launcher/recovery controls does not require rebuilding
+Composer or Inspector. The complete block below includes both rebuilds because
+this is a full source/tool update. The shorter controls-only procedure is in
+[Startup permissions](STARTUP-PERMISSIONS.md#copy-and-paste-on-each-system).
+
+## 1. Update sources, rebuild tools, and refresh the existing controls
+
+Let active workspace operations finish and exit old prepared CSE shells before
+refreshing. Work from a fresh Blueback login prompt with the site's `WORKDIR`
+available. This is the connected checkout procedure: Git and the tool builds
+need their usual network/dependency access. For an air-gapped system, use the
+verified delivery procedure in [Control refresh](CONTROL-REFRESH.md#2-select-the-maintenance-tools-and-values).
+
+First enter Bash, even if the site's login shell is tcsh:
+
+```bash
+bash
+```
+
+Then paste the whole block. It locates the saved Blueback session, asks you to
+select one if there are several, and asks for its existing path if stored
+elsewhere. It checks all source checkouts before updating any of them and stops
+on local edits or a branch that cannot fast-forward. It never resets or stashes
+your work. A failure stops the subshell without closing your login shell.
+
+```bash
+(
+  set -e
+  set -o pipefail
+  test -z "${SPACK_ENV:-}" || {
+    printf 'Start from a fresh login shell with no active Spack environment.\n' >&2
+    exit 1
+  }
+  shopt -s nullglob
+  cse_session_root="${WORK_ROOT:-$HOME/STACK_TESTING}/operator-sessions"
+  cse_sessions=("$cse_session_root"/blueback/*/activate.sh)
+  case ${#cse_sessions[@]} in
+    0) read -r -p 'Full path to the existing Blueback activate.sh: ' cse_session ;;
+    1) cse_session="${cse_sessions[0]}" ;;
+    *)
+      PS3='Select the existing Blueback trial: '
+      select cse_session in "${cse_sessions[@]}"; do
+        [ -n "$cse_session" ] && break
+      done
+      ;;
+  esac
+  test -r "$cse_session"
+  source "$cse_session"
+  test "$SYSTEM_NAME" = blueback || {
+    printf 'Selected session is not Blueback; no source update was applied.\n' >&2
+    exit 1
+  }
+  test -r "$BUILD_WORKSPACE/workspace-manifest.yaml"
+  test -r "$BUILD_VALUES"
+  printf 'Existing workspace: %s\nRecorded values: %s\n' "$BUILD_WORKSPACE" "$BUILD_VALUES"
+
+  for cse_repo in "$CONTENT" "$PLANNING" "$COMPOSER" "$INSPECTOR"; do
+    cse_dirty=$(git -C "$cse_repo" status --porcelain --untracked-files=normal)
+    if [ -n "$cse_dirty" ]; then
+      printf 'Local edits in %s:\n%s\nStop and retain/review these edits before updating.\n' \
+        "$cse_repo" "$cse_dirty" >&2
+      exit 1
+    fi
+  done
+  cse_update_record=$(mktemp -d "$CSE_OPERATOR_SESSION_ROOT/blueback-update.XXXXXX")
+  cp -p "$BUILD_VALUES" "$cse_update_record/recorded-build-values.yaml"
+  printf 'Retained update inputs: %s\n' "$cse_update_record"
+
+  cse_update_repo() {
+    local cse_repo="$1" cse_branch="$2"
+    git -C "$cse_repo" fetch origin \
+      "refs/heads/$cse_branch:refs/remotes/origin/$cse_branch"
+    if git -C "$cse_repo" show-ref --verify --quiet "refs/heads/$cse_branch"; then
+      git -C "$cse_repo" checkout "$cse_branch"
+    else
+      git -C "$cse_repo" checkout -b "$cse_branch" --track "origin/$cse_branch"
+    fi
+    git -C "$cse_repo" merge --ff-only "origin/$cse_branch"
+    git -C "$cse_repo" log -1 --format='%h %s'
+  }
+  cse_update_repo "$CONTENT" codex/cse-fast-login
+  cse_update_repo "$PLANNING" codex/cse-fast-login
+  cse_update_repo "$COMPOSER" codex/recovery-hardening
+  cse_update_repo "$INSPECTOR" codex/simplified-render-plan
+
+  source "$cse_session"
+  unset CSE_STACK_COMPOSER_NATIVE
+  cse_rebuild_tools all
+  "$CSE_PYTHON" -c 'import yaml'
+  cse_refresh=(
+    "$CSE_PYTHON" "$CONTENT/pilots/cse-pilot/scripts/refresh-workspace-controls.py"
+    --composer "$STACK_COMPOSER"
+    --blueprint "$CONTENT/pilots/cse-pilot"
+    --values "$cse_update_record/recorded-build-values.yaml"
+    --workspace "$BUILD_WORKSPACE"
+    --scope startup
+  )
+  "${cse_refresh[@]}" --dry-run
+  "${cse_refresh[@]}"
+  cd "$BUILD_WORKSPACE"
+  ./cse-build --help
+  printf '\nUpdate complete. Entering the existing Blueback login build session.\n'
+  exec ./cse-build login
+)
+```
+
+The rebuild helper uses the saved bootstrap Python (3.9 or newer); Inspector
+requires Go 1.22 or newer. A tool-build failure leaves the workspace controls
+unchanged and must be fixed before continuing. Do not reprobe Blueback,
+regenerate the catalog or values, or reinitialize the workspace for this update.
+The update retains a copy of the original build values before switching branches
+and renders against that copy; the printed update-record directory keeps it.
+The `startup` scope delivers the complete current launcher/recovery runtime and
+`BUILDER-HANDOFF.md`; module-policy and presentation adoption have their own
+scopes and are not prerequisites for correcting a package build.
+
+## 2. Continue the CCE build
+
+Inside the prepared session, first inspect the selected surface and overlay
+journal:
+
+```bash
+./cse-build login status --surface platform
+./cse-build login overlay status
+```
+
+If Netlib-LAPACK and GSL were intentionally edited or added directly in the live
+overlay, register them together. Include any other intentionally changed package
+with another `--package NAME`; the command rejects unselected changes. Skip this
+block if the current inventory already matches and no registration is needed.
+
+```bash
+(
+  set -e
+  ./cse-build login overlay reconcile --package netlib-lapack --package gsl --dry-run
+  ./cse-build login overlay reconcile --package netlib-lapack --package gsl
+)
+```
+
+For GSL in CCE Core, explicitly solve that environment after a recipe/input
+change, inspect the reported graph change, then resume it:
+
+```bash
+./cse-build login concretize --environment cce/core --reconcretize
+```
+
+```bash
+./cse-build login resume --environment cce/core
+```
+
+For Netlib-LAPACK in CCE Common, use `cce/common` instead. Select the environment
+from the actual failed build; a package can occur in more than one environment.
+An unchanged interrupted build can use `resume` without a new solve when its
+input/journal checks pass. Successful matching installed hashes are reused;
+resume builds only missing hashes in that selected lock and keeps view/module
+refresh separate. A recipe correction can change dependency hashes, so review
+the solve result before resuming.
+
+Once all pending platform environments have been explicitly solved, the normal
+whole-CCE command remains:
+
+```bash
+./cse-build login install --surface platform
+```
+
+It visits platform Core, Common, Serial and MPI in order, reuses completed
+matching installations, installs missing hashes and refreshes their views/modules.
+If all four need a managed solve after live-overlay registration, use the complete
+[platform solve-and-install block](STARTUP-PERMISSIONS.md#direct-spack-solves-and-pending-cse-records).
+`concretize --surface platform --reconcretize` is not a supported command;
+forced solves select one environment at a time. Completed GCC locks are retained.
+
+## 3. Give the build agent this handoff
+
+Point it at this guide, [Overlay recovery](OVERLAY-RECOVERY.md), and the refreshed
+`BUILDER-HANDOFF.md` in the actual workspace. This prompt states the scope:
+
+> Continue the existing unfinished Blueback CCE trial on the login node. Read
+> BLUEBACK-UPDATE.md and OVERLAY-RECOVERY.md from the current Stack Content
+> checkout, then the actual workspace's BUILDER-HANDOFF.md. Confirm the saved
+> workspace, recorded inputs and active overlay recipe before changing files.
+> Preserve install-tree padding, installed prefixes, completed GCC locks and
+> pinned Spack/builtin repositories. Diagnose the actual failing package. Use
+> cse-build login overlay edit/apply for a new complete correction, or reconcile
+> explicitly named intentional changes already in the live tree. Reconcretize
+> the selected affected environment with cse-build, inspect the graph change,
+> then use cse-build login resume for that environment. Repeat for the next
+> failure. Retain logs and recovery records. Do not reinitialize the workspace,
+> reconcretize every environment by default, remove the maintenance lock, or
+> mark overlay records resolved by hand. Return the tested complete recipe and
+> patch files to authored Stack Content after the correction succeeds.
+
+If the workspace reports another finite operation is active, the direct check
+from its root is:
+
+```bash
+flock -n --verbose .cse-maintenance.lock true
+```
+
+Successful acquisition means the lock was free at that instant; the test then
+releases it. A lock file may remain empty and present normally. If busy, let the
+owning command finish or have its operator cancel it and wait for cleanup.
+Run one guarded workspace operation at a time, including between agents/builders.

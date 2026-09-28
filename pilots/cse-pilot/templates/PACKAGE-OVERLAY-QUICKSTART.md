@@ -13,6 +13,13 @@ creates a new operator workspace. See Stack Content's
 for diagnosis. `scripts/overlay-recovery.py` is an optional isolated experiment;
 it is not required for the normal correction loop.
 
+With the current controls, selected `resume` supports both `login` and `compute`.
+Use `./cse-build login resume --environment cce/core` when the build runs on the
+login node. Follow the managed overlay/solve/resume sequence in the workspace's
+`BUILDER-HANDOFF.md`; raw Spack solves in the older manual procedure below do not
+clear a current CSE overlay journal. The complete source/tool update is in Stack
+Content's `pilots/cse-pilot/BLUEBACK-UPDATE.md`.
+
 Use this guide to inspect one failure, install a reviewed recipe correction,
 retry that package with Spack, and carry the correction to another workspace.
 Git, GitLab, Stack Composer, and a new workspace render are not needed for
