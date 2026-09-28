@@ -278,7 +278,31 @@ that workspace. If it fails, exit to the native shell and use the entry command
 above. Do not nest `ws session` inside `ws enter`. An existing managed session
 retains its original group context: if it was started with the wrong group,
 finish/exit its old panes before creating a fresh session with this command.
-Inside the workspace, paste:
+
+For the site-provided Codex gateway configuration, the launch below uses
+`--native`: the packaged Codex reads ordinary settings, including
+`${CODEX_HOME:-$HOME/.codex}/config.toml`, instead of selecting an HPC workspace
+managed gateway profile. Keep the working provider and authentication settings
+there. The current managed gateway form cannot represent a custom authentication
+header. See the [HPC workspace restricted Codex guide](https://github.com/ray12514/hpc-workspace/blob/main/docs/restricted-codex.md)
+for the configuration mapping and persistent shell setup. If you intentionally
+use a supported managed gateway, replace `--native` with its explicit profile
+name instead.
+
+When the gateway needs a private CA, export `CODEX_CA_CERTIFICATE` with the
+existing approved PEM bundle path **in this workspace shell before launching
+Codex**. Codex falls back to `SSL_CERT_FILE` when that variable is unset.
+Setting the CA only in TOML's `[shell_environment_policy.set]` affects commands
+Codex launches, not its own initial HTTPS connection. The path must be readable
+inside the container. Keep the export in `~/.config/hpc-workspace/bashrc` for
+new workspace shells, or export it directly in the current pane. An existing
+pane or running client does not acquire later exports from a different shell;
+exit the failed Codex client normally and relaunch it from the updated pane.
+See [OpenAI custom CA bundles](https://learn.chatgpt.com/docs/auth#custom-ca-bundles)
+and [shell environment policy](https://learn.chatgpt.com/docs/config-file/config-advanced#shell-environment-policy).
+
+After supplying the site's existing credential and CA environment, paste inside
+the workspace:
 
 ```bash
 (
@@ -291,13 +315,25 @@ Inside the workspace, paste:
     printf 'Deactivate the selected Spack environment before starting the agent.\n' >&2
     exit 1
   }
-  ws agent codex -- 'Read ./BUILD-AGENT.md and ./BUILD-CONTEXT.yaml. Continue the existing Blueback CCE/platform build on the login node. You are authorized to diagnose failures, prepare and edit complete package overlays, review and apply them, reconcretize affected platform environments with cse-build, inspect the graph changes, and resume until the platform build completes. Fix the responsible package, justify version/compiler scope, account for affected dependents across all environments, and retain evidence for upstream reuse. Follow the guide without asking for confirmation for each routine package correction. Preserve completed GCC locks, installed prefixes, pins, target, install-tree paths and padding. Keep BUILD-PROGRESS.md current, retain the evidence, and report external blockers. Leave module presentation for the next phase. Do not commit or push from Blueback.'
+  printf 'Codex user configuration: %s\n' "${CODEX_HOME:-$HOME/.codex}/config.toml"
+  cse_codex_ca="${CODEX_CA_CERTIFICATE:-${SSL_CERT_FILE:-}}"
+  if test -n "$cse_codex_ca"; then
+    test -f "$cse_codex_ca" && test -r "$cse_codex_ca" || {
+      printf 'CA bundle is not readable inside this workspace: %s\n' "$cse_codex_ca" >&2
+      exit 1
+    }
+  fi
+  ws agent codex --native -- 'Read ./BUILD-AGENT.md and ./BUILD-CONTEXT.yaml. Continue the existing Blueback CCE/platform build on the login node. You are authorized to diagnose failures, prepare and edit complete package overlays, review and apply them, reconcretize affected platform environments with cse-build, inspect the graph changes, and resume until the platform build completes. Fix the responsible package, justify version/compiler scope, account for affected dependents across all environments, and retain evidence for upstream reuse. Follow the guide without asking for confirmation for each routine package correction. Preserve completed GCC locks, installed prefixes, pins, target, install-tree paths and padding. Keep BUILD-PROGRESS.md current, retain the evidence, and report external blockers. Leave module presentation for the next phase. Do not commit or push from Blueback.'
 )
 ```
 
-This uses the configured Codex connection/default profile. If Codex is already
-running in the correct workspace, paste just that quoted instruction into its
-chat. Each `cse-build login` operation prepares its own environment; the agent
+These checks establish local file access, not certificate validity or gateway
+connectivity. `stream disconnected before completion` alone does not identify
+TLS, authentication, or transport as the cause; retain its accompanying error
+detail if the corrected launch still fails. Never disable TLS verification to
+work around it. If Codex is already connected in the correct workspace, paste
+just the quoted instruction into its chat.
+Each `cse-build login` operation prepares its own environment; the agent
 does not need to drive an interactive shell first. For a human shell check,
 `./cse-build login shell` is still supported inside `hpc-workspace`; exit it to
 return to the agent workspace.
