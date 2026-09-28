@@ -13,8 +13,10 @@ reconcretize the selected environment → resume that same environment**. Keep t
 workspace, its recorded configuration and its existing installed prefixes. A new
 workspace, full render, new static catalog, Composer upgrade or additional test
 application is not required just to fix a package build. The corrected package
-building successfully in its original compiler environment verifies this recovery;
-later release module, MPI and publication acceptance remain separate.
+building successfully in its original compiler environment verifies that recovery
+attempt. It does not establish wider version/compiler coverage or clear impact
+on other environments. Later release module, MPI and publication acceptance
+remain separate.
 
 Applying an overlay changes only that package directory and the reviewed overlay
 inventory. It never concretizes, installs, deletes an installed prefix, refreshes
@@ -111,12 +113,17 @@ For an older workspace without an inventory,
 explicit apply validates the complete existing tree and admits the corrected
 inventory, retaining the original absence for restoration.
 
-## 2. Reconcretize only the environment being repaired
+## 2. Reconcretize affected environments one at a time
 
 Read the reported `affected`, `unchanged`, and not-yet-concretized environments.
 The helper scans **all** recorded locks. Old and new local recipe imports, dynamic
 lookups, or changed provider directives conservatively broaden the affected list.
-This report does not start solves in other environments.
+This is a conservative recipe/graph impact set, not a list of versions proven
+to contain the original bug. Review affected dependents and shared hashes;
+version/compiler guards alone do not prove isolation. This report does not
+start solves in other environments. Requeue every affected environment within
+the delegated build scope, including earlier successful ones, and retain pending
+impact outside that scope for its owner.
 
 ```bash
 ./cse-build login concretize --environment cce/common --reconcretize
@@ -184,12 +191,15 @@ Do not delete lockfiles or the install tree to restart this process.
 
 No additional test program is needed merely to prove that the previously failing
 package now builds. Reuse any applicable existing package checks and keep their
-results. Consumer/module/MPI tests still belong to the later release acceptance
-steps and to any change that specifically requires them.
+results. A change to dependency contracts, APIs, ABI or runtime behavior also
+needs the relevant dependent/consumer check. Record tested combinations and
+coverage gaps; the [package overlay workflow](PACKAGE-OVERLAY-WORKFLOW.md#4-prepare-and-manually-install-the-correction)
+explains evidence-based scope. Release module/MPI acceptance remains separate.
 
 ## Working with an assisting agent
 
-Give the agent this guide and the existing workspace's `BUILDER-HANDOFF.md`.
+Start the agent with the existing workspace's `BUILD-AGENT.md` and
+`BUILD-CONTEXT.yaml`; use this guide for detailed recovery commands.
 For the Blueback source/tool update and login-node command sequence, start with
 [Blueback update and build continuation](BLUEBACK-UPDATE.md). The source checkout
 and generated workspace are different directories; a Git pull updates only the

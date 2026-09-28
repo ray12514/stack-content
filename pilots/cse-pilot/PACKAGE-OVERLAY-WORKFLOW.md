@@ -342,10 +342,15 @@ of the current correction, not a generic fix to apply to a new error.
 
 Choose a `when` condition from evidence. Include the package version/range,
 compiler/version, variants, platform, or target only where they explain the
-failure. If only one compiler version was tested, do not claim a compiler-wide
-range without support. A package-specific defect normally belongs in that
-package's overlay; change compiler metadata only when evidence establishes a
-compiler-wide cause.
+failure. Inspect source/history and upstream fixes to establish where the
+defect exists, and cover the full justified range while excluding known fixed
+cases. Record that rationale separately from actual test coverage and unknown
+boundaries. CCE exposing a generic package defect does not justify a CCE-only
+guard; one tested compiler version does not justify a compiler-wide claim.
+A package-specific defect belongs in that package's overlay; compiler metadata
+changes need independent reproducers establishing a shared compiler cause and
+authorization within the build's scope. Review every environment using the
+recipe and its dependents even when the patch itself is narrowly guarded.
 
 For recipe behavior, override the smallest appropriate method or callback and
 preserve its expected return type. For example, the current ncurses overlay

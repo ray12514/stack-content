@@ -291,7 +291,7 @@ Inside the workspace, paste:
     printf 'Deactivate the selected Spack environment before starting the agent.\n' >&2
     exit 1
   }
-  ws agent codex -- 'Read ./BUILD-AGENT.md and ./BUILD-CONTEXT.yaml. Continue the existing Blueback CCE/platform build on the login node. You are authorized to diagnose failures, prepare and edit complete package overlays, review and apply them, reconcretize affected platform environments with cse-build, inspect the graph changes, and resume until the platform build completes. Follow the guide without asking for confirmation for each routine package correction. Preserve completed GCC locks, installed prefixes, pins, target, install-tree paths and padding. Keep BUILD-PROGRESS.md current, retain the evidence, and report external blockers. Leave module presentation for the next phase. Do not commit or push from Blueback.'
+  ws agent codex -- 'Read ./BUILD-AGENT.md and ./BUILD-CONTEXT.yaml. Continue the existing Blueback CCE/platform build on the login node. You are authorized to diagnose failures, prepare and edit complete package overlays, review and apply them, reconcretize affected platform environments with cse-build, inspect the graph changes, and resume until the platform build completes. Fix the responsible package, justify version/compiler scope, account for affected dependents across all environments, and retain evidence for upstream reuse. Follow the guide without asking for confirmation for each routine package correction. Preserve completed GCC locks, installed prefixes, pins, target, install-tree paths and padding. Keep BUILD-PROGRESS.md current, retain the evidence, and report external blockers. Leave module presentation for the next phase. Do not commit or push from Blueback.'
 )
 ```
 

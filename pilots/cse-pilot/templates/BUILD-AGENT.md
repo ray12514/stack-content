@@ -61,7 +61,9 @@ for recovery and handoff; it must not supply replacement Spack configuration.
    command logs, and any package build log/stage referenced there. Find the
    first substantive compiler/linker/configuration error, not just trailing
    `make: Error 1`. Identify the exact package/version/compiler and active
-   recipe. Distinguish recipe defects from unavailable modules, network,
+   recipe. Trace dependent failures to the package that owns the defect: a
+   missing shared library may require fixing its producer, not the consumer
+   that first fails. Distinguish recipe defects from unavailable modules, network,
    disk/quota, licenses or group access; infrastructure failures do not justify
    speculative recipe changes.
 3. For a new recipe correction, obtain a complete editable copy without an
@@ -74,24 +76,50 @@ for recovery and handoff; it must not supply replacement Spack configuration.
    Read the printed candidate path and its sibling `candidate.json`. Preparation
    copies the existing local overlay if present; otherwise it locates and checks
    the pinned builtin recipe. Edit that candidate directory with the agent's
-   file tools. Keep all needed patches/support files. Make the smallest fix
-   supported by the failure, conditioned on CCE/version where appropriate.
-   Inspect related inherited recipe code when the recipe subclasses builtin.
+   file tools. Preserve existing corrections and all needed patches/support
+   files. Inspect related inherited recipe and builder code when subclassing
+   builtin. Fix the responsible package's source/build logic or recipe.
+   Keep compiler recipes, wrappers, global flags and compiler configuration
+   unchanged during routine package recovery. If independent reproducers from
+   unrelated packages establish a shared compiler defect, report that evidence
+   and proposed compiler change under the scope boundary above.
+
+   Establish applicability from source inspection, release history, upstream
+   fixes and reproducers: affected package versions, compiler versions,
+   variants, build system and dependencies. Cover the full justified range;
+   separate known affected/unaffected cases, unknown boundaries and cases
+   actually tested in `BUILD-PROGRESS.md`. A generic package defect should not
+   acquire a CCE-only guard just because CCE exposed it. Exclude known fixed
+   versions; where evidence supports only one combination, record that limit.
+   Prefer an applicable upstream fix adapted to the pinned inputs, recording
+   its exact revision. Keep site paths and module policy out of the correction.
+
    Never edit a builtin checkout, installed prefix, or `.spack-env/repos`
    snapshot. Package names such as `netlib-lapack` use module directories such
    as `netlib_lapack`; use the returned path instead of guessing.
-4. Review the candidate diff and apply preview. Replace the uppercase arguments
+4. Review the candidate diff and run the preview. Replace the uppercase arguments
    below with the actual package, selected environment, and printed directory:
 
    ```bash
    ./cse-build login overlay apply --package PACKAGE --environment COMPILER/LANE --from /complete/candidate/directory --dry-run
-   ./cse-build login overlay apply --package PACKAGE --environment COMPILER/LANE --from /complete/candidate/directory
    ```
 
-   The apply operation validates the complete recipe, updates live files and
-   inventory together, journals the change and reports affected locks. Review
-   that report yourself within the delegated scope. Do not hand-edit inventory
-   hashes. Preparation alone does not register or apply anything.
+   The preview validates the complete recipe and reports affected locks. Review
+   every affected environment and the package's dependents/shared hashes,
+   including completed environments. The report is conservative recipe/graph
+   impact, not proof that every listed version has the original defect. A
+   version/compiler guard alone does not prove unchanged hashes or clear a
+   stale lock. Record the cause, scope rationale, complete diff, expected graph
+   impact, validation commands and upstream reference/removal condition before
+   applying. Do not hand-edit inventory hashes. Preparation alone does not
+   register or apply anything.
+
+   Apply the reviewed candidate. This updates live files and inventory together
+   and journals the change:
+
+   ```bash
+   ./cse-build login overlay apply --package PACKAGE --environment COMPILER/LANE --from /complete/candidate/directory
+   ```
 5. After apply, reconcretize the selected affected environment:
 
    ```bash
@@ -103,8 +131,16 @@ for recovery and handoff; it must not supply replacement Spack configuration.
    expected recipe/dependency hash changes from unrelated drift. If a forced
    solve fails, correct the cause and rerun that selected solve before resume.
    A direct `spack concretize` does not finish the managed recovery bookkeeping.
-6. Resume that environment, then continue the queue. **Every later correction
-   can affect earlier environments.** Add all affected platform environments
+6. Resume that environment and retain the original failure's before/after
+   evidence. Run applicable existing package checks and, where available, an
+   unaffected case or version-boundary check. Changes to dependency contracts,
+   APIs, ABI or runtime behavior need the relevant dependent/consumer check;
+   one successful compile is insufficient for those claims. Record unavailable
+   combinations as coverage gaps without changing accepted versions or GCC
+   locks just to expand the test matrix.
+
+   Continue the queue. **Every later correction can affect earlier
+   environments.** Add all affected platform environments
    back to the queue for selected solves and resumes. Leave completed shared/GCC
    locks untouched; if they are reported affected, record the pending impact
    for the operator without marking it resolved or rebuilding GCC. Never use
@@ -150,6 +186,9 @@ The full verifier expects all eight locks; a missing shared lock is an
 incomplete prior handoff to report, not permission to rebuild that surface.
 Existing shared locks may remain recorded as affected by an overlay; report
 that separately instead of claiming the shared surface was revalidated.
+Distinguish completed CCE build recovery from demonstrated version/compiler
+coverage and full-stack acceptance. Preserve unresolved cross-surface impact
+and missing validation in the handoff.
 
 Use selected `resume` throughout this task: whole-surface `install` also
 refreshes views/modules. Module preview, publication, cache export and transfer
