@@ -771,7 +771,7 @@ class ToolchainTemplateTests(unittest.TestCase):
         self.assertIn("Usage: ./cse-build", result.stdout)
 
     @unittest.skipUnless(shutil.which("tcsh"), "tcsh is not installed")
-    def test_cse_build_shared_status_is_a_self_contained_tcsh_handoff(self) -> None:
+    def test_cse_build_iteration_skips_cache_repair_and_batches_share_outputs(self) -> None:
         with tempfile.TemporaryDirectory() as temporary:
             root = Path(temporary).resolve()
             workspace = root / "workspace"
@@ -805,7 +805,7 @@ class ToolchainTemplateTests(unittest.TestCase):
                 "if [ \"${1:-}\" = --version ]; then\n"
                 "  printf '1.2.2\\n'\n"
                 "elif [ \"${1:-}\" = python ]; then\n"
-                "  exit 0\n"
+                "  exit \"${CSE_TEST_PYTHON_STATUS:-0}\"\n"
                 "elif [ \"${1:-}\" = config ]; then\n"
                 "  exit 0\n"
                 "elif [ \"${1:-}\" = -e ] && [ \"${3:-}\" = config ]; then\n"
@@ -1019,6 +1019,66 @@ class ToolchainTemplateTests(unittest.TestCase):
             )
             home_entries = list(builder_home.iterdir())
             self.assertEqual(result.returncode, 0, result.stderr)
+            self.assertEqual(stat.S_IMODE((source_cache / "generated.json").stat().st_mode), 0o600,
+                             "status recursively repaired generated outputs")
+            iteration_env = {
+                "HOME": str(builder_home), "USER": builder_user, "WORKDIR": str(workdir),
+                "PATH": os.environ["PATH"],
+            }
+            live_recipe = workspace / "package-repos/spack_repo/cse_trials/packages/cce/package.py"
+            live_recipe.chmod(0o600)
+            preview = subprocess.run(
+                ["bash", str(launcher), "login", "overlay", "reconcile", "--package", "cce", "--dry-run"],
+                text=True, capture_output=True, env=iteration_env,
+            )
+            self.assertEqual(preview.returncode, 0, preview.stderr)
+            self.assertEqual(stat.S_IMODE(live_recipe.stat().st_mode), 0o600,
+                             "dry-run repaired live recipe permissions")
+            for action in (
+                ["concretize", "--environment", test_values["platform"]["compiler"]["name"] + "/serial", "--reconcretize"],
+                ["overlay", "status"],
+                ["overlay", "reconcile", "--package", "hdf5"],
+            ):
+                with self.subTest(action=action):
+                    iteration = subprocess.run(
+                        ["bash", str(launcher), "login", *action],
+                        text=True, capture_output=True, env=iteration_env,
+                    )
+                    self.assertEqual(iteration.returncode, 0, iteration.stderr)
+                    self.assertEqual(stat.S_IMODE((source_cache / "generated.json").stat().st_mode), 0o600,
+                                     "iteration recursively repaired generated outputs")
+            failed_reconcile = subprocess.run(
+                ["bash", str(launcher), "login", "overlay", "reconcile", "--package", "hdf5"],
+                text=True, capture_output=True, env={**iteration_env, "CSE_TEST_PYTHON_STATUS": "7"},
+            )
+            self.assertEqual(failed_reconcile.returncode, 7, failed_reconcile.stderr)
+            self.assertEqual(stat.S_IMODE(live_recipe.stat().st_mode), 0o660,
+                             "recipe edits did not share workspace outputs")
+            self.assertEqual(stat.S_IMODE((source_cache / "generated.json").stat().st_mode), 0o600)
+            for surface in (test_values["shared"], test_values["platform"]):
+                for lane in ("core", "common", "serial", "mpi-" + surface["mpi"]["name"]):
+                    environment = workspace / "environments" / surface["compiler"]["name"] / lane
+                    environment.mkdir(parents=True, exist_ok=True)
+                    (environment / "spack.lock").write_text("{}")
+            release_check = subprocess.run(
+                ["bash", str(launcher), "login", "verify"],
+                text=True, capture_output=True, env=iteration_env,
+            )
+            self.assertNotEqual(release_check.returncode, 0)
+            self.assertIn("restricted group contract", release_check.stderr)
+            self.assertEqual(stat.S_IMODE((source_cache / "generated.json").stat().st_mode), 0o600)
+            fetched = subprocess.run(
+                ["bash", str(launcher), "login", "fetch"],
+                text=True, capture_output=True, env=iteration_env,
+            )
+            self.assertEqual(fetched.returncode, 0, fetched.stderr)
+            self.assertEqual(stat.S_IMODE((source_cache / "generated.json").stat().st_mode), 0o660,
+                             "batch completion did not share generated outputs")
+            handoff = subprocess.run(
+                ["bash", str(launcher), "login", "permissions"],
+                text=True, capture_output=True, env=iteration_env,
+            )
+            self.assertEqual(handoff.returncode, 0, handoff.stderr)
             concretization_cache = provider_cache.parent / "concretization"
             concretization_index = concretization_cache / "new.json"
             provider_cache_mode = stat.S_IMODE(provider_cache.stat().st_mode)
@@ -1886,7 +1946,7 @@ class ToolchainTemplateTests(unittest.TestCase):
             script,
         )
         self.assertIn(
-            "could not normalize shared generated content",
+            "could not prepare shared generated roots",
             script,
         )
 

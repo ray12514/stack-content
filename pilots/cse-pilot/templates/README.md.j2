@@ -238,13 +238,17 @@ existing lock merely because the builder or Spack root changed. See the
 generated `BUILDER-HANDOFF.md` for the complete handoff procedure.
 
 For a restricted build workspace, the wrapper also makes owner-created shared
-outputs equally accessible to the recorded CSE group. Finite-command exit and
-the explicit `./cse-build login permissions` handoff command normalize the workspace, source and misc caches, views, modules, and a
+outputs equally accessible to the recorded CSE group. Build/fetch/module batch
+exit repairs owned shared output. Concretization shares only selected environment
+and recovery outputs; overlay edits share recipes and their journal. The explicit
+`./cse-build login permissions` handoff command normalizes the workspace,
+source and misc caches, views, modules, and a
 file-backed build cache to the `2770` directory, `0660` ordinary-file, and
 `0770` executable-file contract. Spack's package permissions own installed
 prefixes; per-builder user caches, bootstrap state, and keyrings stay private.
-Interactive entry/exit checks roots without walking generated trees. After
-manual work, stop writers and run `permissions` before changing builders.
+Status and interactive entry/exit check roots without walking generated trees.
+Stop writers and run `permissions` before changing builders after manual work.
+The release `verify` gate checks shared entries without repairing them.
 `--permission-jobs 1..32` controls maintenance concurrency (default 4).
 
 Before activating Spack, the wrapper unloads any selected external compiler or

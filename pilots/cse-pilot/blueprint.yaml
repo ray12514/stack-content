@@ -25,6 +25,7 @@ control_files:
   - scripts/workspace-build.py
   - scripts/module-preview.py
   - BUILDER-HANDOFF.md
+  - AGENTS.md
   - BUILD-AGENT.md
   - BUILD-CONTEXT.yaml
   - PACKAGE-OVERLAY-QUICKSTART.md

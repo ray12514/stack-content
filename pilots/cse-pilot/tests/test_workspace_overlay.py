@@ -92,6 +92,34 @@ def test_reconcile_registers_new_netlib_and_reports_already_recorded_gsl(workspa
     assert overlay.gate.check(root / "package-repos")
 
 
+def test_reconcile_hdf5_requires_review_of_all_new_netcdf_recipes(workspace):
+    root, _ = workspace
+    packages = root / "package-repos/spack_repo/cse_trials/packages"
+    write(packages / "hdf5/package.py", "class Hdf5:\n    original = True\n")
+    admit(root)
+    write(packages / "hdf5/package.py", "class Hdf5:\n    corrected = True\n")
+    for package, module, klass in (("netcdf-c", "netcdf_c", "NetcdfC"),
+                                  ("netcdf-cxx", "netcdf_cxx", "NetcdfCxx"),
+                                  ("netcdf-fortran", "netcdf_fortran", "NetcdfFortran")):
+        write(packages / module / "package.py", "class " + klass + ":\n    pass\n")
+    before = fingerprints(root)
+    with pytest.raises(overlay.Error, match="Changes outside selected packages") as rejected:
+        overlay.reconcile_overlay(root, ["hdf5"])
+    assert "netcdf_c/package.py" in str(rejected.value)
+    assert "one reconcile call" in str(rejected.value)
+    assert fingerprints(root) == before
+    assert not overlay.records(root)
+    selection = ["hdf5", "netcdf-c", "netcdf-cxx", "netcdf-fortran"]
+    preview = overlay.reconcile_overlay(root, selection, dry_run=True)
+    assert preview["packages"]["hdf5"] == "changed"
+    assert preview["packages"]["netcdf-c"] == "new"
+    assert fingerprints(root) == before
+    overlay.reconcile_overlay(root, selection)
+    assert not overlay.gate.check(root / "package-repos")
+    assert {name: state for name, state in fingerprints(root).items() if name != overlay.INVENTORY} == {
+        name: state for name, state in before.items() if name != overlay.INVENTORY}
+
+
 def test_reconcile_accepts_changed_recipe_and_removed_unreferenced_file(workspace):
     root, source = workspace
     admit(root)

@@ -262,10 +262,11 @@ cd "$BUILD_WORKSPACE"
 ./cse-build login verify
 ```
 
-The originating builder exits the prepared shell and reruns `./cse-build login
-status`. The second Blueback builder then sources that builder's own operator
+The originating builder stops writers, exits the prepared shell and runs
+`./cse-build login permissions`, then `status`. The second Blueback builder then sources that builder's own operator
 session, enters the same workspace, and runs the same status command. A clean
-status from both accounts is the handoff gate. Each account uses its own
+permission handoff followed by status is the access gate; status alone does
+not recursively check shared outputs. Each account uses its own
 recorded misc-cache partition (current controls also bind it to the reviewed
 overlay inventory) while sharing the workspace, source cache, install tree,
 views, modules, and file-backed build cache.
@@ -273,10 +274,11 @@ views, modules, and file-backed build cache.
 Do not point `BROKEN_ROOT` at the restricted trial root, release root, or Spack
 install tree, and do not recursively apply `660` to a directory tree. After the
 one-time traversal repair and controls refresh, every builder must enter through
-the refreshed `cse-build`; finite commands repair that builder's generated
-content on exit. After manual shell work, stop writers and run `./cse-build
-login permissions`; `status` verifies the complete handoff surfaces. Interactive
-entry/exit does not recursively repair files. See the [startup update
+the refreshed `cse-build`. Before changing builders, stop writers and run
+`./cse-build login permissions`; `verify` checks the complete handoff surfaces
+without repairing them. Build/fetch/module batches share owned output on exit;
+reconcretization and overlay edits share only their workspace outputs. Status
+and interactive entry/exit do not recursively repair files. See the [startup update
 procedure](../../pilots/cse-pilot/STARTUP-PERMISSIONS.md).
 
 Use this reviewed Step 7 selection:

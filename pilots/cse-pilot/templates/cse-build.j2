@@ -61,7 +61,8 @@ Actions:
               replace only that environment's lock, retaining a recovery record.
   resume      Continue --environment from its current lock; reuse installed
               hashes in either context; keep module/view generation separate.
-  verify      Verify configuration scopes and all existing lockfiles.
+  verify      Verify configuration scopes, all locks, and shared permissions.
+              Permission checks do not repair generated entries.
   fetch       Fetch all sources for the locked environments.
   install     Install, regenerate views, and refresh package modules in order.
   modules     Regenerate views and package modules for installed locked specs.
@@ -94,6 +95,9 @@ recorded environment for a focused concretize or resume. --reconcretize requires
 --environment; other locks stay unchanged. Whole-workspace verify remains the
 release gate. Finite actions serialize through the workspace maintenance lock;
 coordinate any already-running older launcher or manual Spack command first.
+Build/fetch/module batches share outputs on exit. Concretize and overlay edits
+share only their workspace outputs. Stop writers and run permissions after
+manual Spack work before a builder handoff. Shell exit performs no tree scan.
 
 See ./BUILDER-HANDOFF.md for the exact Spack commands behind each action.
 EOF
@@ -448,12 +452,16 @@ grep -Fxq '  misc_cache: ${SPACK_MISC_CACHE_PATH}' \
 
 {% if values.workspace.role == 'build' and values.permissions.write == 'group' %}
 source "$CSE_WORKSPACE_ROOT/env/share-generated-permissions.sh"
-cse_normalize_shared_content_on_exit() {
-  local status=$? permission_mode=repair
+cse_share_completed_operation() {
+  local status=$?
   trap - EXIT
-  case "$ACTION" in status|concretize|verify) permission_mode=handoff ;; esac
-  if ! cse_shared_permissions "$permission_mode" "$CSE_RECORDED_GROUP"; then
-    printf 'cse-build: could not normalize shared generated content; stop writers and run permissions as the owning builder\n' >&2
+  if [ "$ACTION" = concretize ] || [ "$ACTION" = overlay ]; then
+    cse_share_workspace_correction "$ACTION" "$CSE_RECORDED_GROUP" || {
+      printf 'cse-build: could not share correction outputs; run permissions as the owning builder\n' >&2
+      [ "$status" -ne 0 ] || status=2
+    }
+  elif ! cse_normalize_shared_generated_content "$CSE_RECORDED_GROUP"; then
+    printf 'cse-build: could not share batch outputs; run permissions as the owning builder\n' >&2
     [ "$status" -ne 0 ] || status=2
   fi
   exit "$status"
@@ -466,8 +474,20 @@ case "$ACTION" in
       "shared generated content is not ready for builder handoff"
     exit 0
     ;;
-  shell|tmux) ;;  # Explicit handoff follows manual work in these shells.
-  *) trap cse_normalize_shared_content_on_exit EXIT ;;
+  concretize|resume|fetch|install|modules|publish-modules)
+    trap cse_share_completed_operation EXIT
+    ;;
+  overlay)
+    case "${OPERATOR_ARGS[0]:-status}" in
+      apply|edit|reconcile|restore)
+        CSE_OVERLAY_WRITES=1
+        for argument in "${OPERATOR_ARGS[@]}"; do
+          [ "$argument" != --dry-run ] || CSE_OVERLAY_WRITES=0
+        done
+        [ "$CSE_OVERLAY_WRITES" = 0 ] || trap cse_share_completed_operation EXIT
+        ;;
+    esac
+    ;;
 esac
 {% endif %}
 
@@ -843,7 +863,13 @@ case "$ACTION" in
     spack python "$CSE_WORKSPACE_ROOT/scripts/workspace-build.py" resume \
       --workspace "$CSE_WORKSPACE_ROOT" --environment "$REQUESTED_ENVIRONMENT"
     ;;
-  verify) verify_locks ;;
+  verify)
+    verify_locks
+{% if values.workspace.role == 'build' and values.permissions.write == 'group' %}
+    cse_verify_shared_generated_content "$CSE_RECORDED_GROUP" || fail \
+      "shared generated content is not ready; stop writers and run permissions as the owning builder"
+{% endif %}
+    ;;
   fetch) fetch_selected ;;
   install) install_selected ;;
   modules) refresh_selected_modules ;;

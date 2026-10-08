@@ -1,17 +1,27 @@
 # Fast startup and permission maintenance
 
 Interactive `./cse-build login`, `compute`, and `shell` check declared roots
-without recursively repairing generated content. Finite Spack actions retain full
-Spack checkout/input/scope validation and repair owned output on exit. `status`,
-`concretize`, `verify`, and the explicit `permissions` command verify foreign-owned
-entries too. After manual commands inside a shell, run `permissions` before a
-builder handoff. Umask/setgid cannot fix files explicitly created as 0600/0700.
+without recursively repairing generated content. Finite Spack actions retain
+Spack checkout/input/scope validation. Status performs no recursive maintenance.
+Selected reconcretization shares only its environment files and recovery
+records; overlay edits share recipes and their journal. Neither scans source/misc
+caches, views or modules. Build/fetch/module batches repair owned shared outputs
+once at the end, including after failure. The finite-operation lock remains held
+during repair. Stop
+writers and run the explicit `permissions` command before a builder handoff;
+the release `verify` gate checks owned and foreign-owned entries without
+repairing. Umask/setgid cannot fix files explicitly created as 0600/0700.
 
 ```bash
 ./cse-build login permissions                     # default: 4 workers
 ./cse-build login permissions --permission-jobs 16 # tune against Lustre results
 ./cse-build login status
 ```
+
+The startup refresh also delivers `AGENTS.md`, `BUILD-AGENT.md` and
+`BUILD-CONTEXT.yaml` to the existing workspace, on Fran as well as Blueback.
+Agents load the operator's selected surface/context and preserve the shared
+root specs. This update changes controls, not live recipes or environment specs.
 
 Workers traverse disjoint subtrees once, change only differing owned entries,
 preserve executable modes, skip symlinks and filesystem boundaries, and leave
@@ -219,6 +229,32 @@ undoes only this registration; it cannot undo recipe edits made beforehand.
 Until registration succeeds, interactive entry and `permissions` use a separate
 inspection cache. Run build work through `cse-build`; raw Spack commands typed
 inside that shell do not run the launcher's preflight checks.
+
+## Fran HDF5 and NetCDF live edits
+
+If the inventory reports changed HDF5 plus unrecorded `netcdf-c`, `netcdf-cxx`
+and `netcdf-fortran`, selecting only HDF5 for reconciliation must fail. Inspect
+all four complete recipe directories against retained original sources. Restore
+unintended edits; when all four corrections are reviewed, preview their
+registration together:
+
+```bash
+./cse-build login overlay reconcile --package hdf5 --package netcdf-c \
+  --package netcdf-cxx --package netcdf-fortran --dry-run
+```
+
+Review the affected-lock report, then repeat without `--dry-run` only for those
+reviewed edits. Reconciliation records recipe bytes, not successful builds.
+Retain the original failure log and validate the correction with the same
+compiler after a selected solve. Every environment using this repository can
+be affected; a selected Serial solve does not clear other locks' pending impact.
+
+Keep the shared root specs in `environments/cce/serial/spack.yaml`. Recorded
+includes carry machine configuration. Adding `^zlib` constrains a dependency;
+it does not request embedding zlib inside HDF5 or guarantee a fresh build.
+Diagnose the first HDF5 configure/link error and the concrete compression
+provider before changing recipes or dependency policy. See
+[Spack's dependency syntax](https://spack.readthedocs.io/en/latest/spec_syntax.html#dependencies).
 
 ## Direct Spack solves and pending CSE records
 

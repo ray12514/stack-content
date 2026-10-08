@@ -36,6 +36,26 @@ cse_prepare_shared_generated_roots() {
   cse_shared_permissions roots "$1"
 }
 
+cse_share_workspace_correction() {
+  local action="$1" cse_group="$2" excluded
+  local args=(--mode repair --group "$cse_group" --jobs "${CSE_PERMISSION_JOBS:-4}")
+  case "$action" in
+    concretize)
+      args+=(--tree "$CSE_BUILD_WORKSPACE/environments${REQUESTED_ENVIRONMENT:+/$REQUESTED_ENVIRONMENT}"
+             --tree "$CSE_BUILD_WORKSPACE/.cse-build-recovery")
+      ;;
+    overlay)
+      args+=(--tree "$CSE_BUILD_WORKSPACE/package-repos"
+             --tree "$CSE_BUILD_WORKSPACE/.cse-overlay")
+      ;;
+    *) return 1 ;;
+  esac
+  for excluded in "${CSE_INSTALL_TREE_ROOT:-}" "${SPACK_USER_STATE_ROOT:-}" "${CSE_BUILD_STAGE:-}"; do
+    [ -z "$excluded" ] || args+=(--exclude-tree "$excluded")
+  done
+  python3 "$CSE_BUILD_WORKSPACE/scripts/workspace-permissions.py" "${args[@]}"
+}
+
 cse_normalize_shared_generated_content() {
   cse_shared_permissions repair "$1"
 }

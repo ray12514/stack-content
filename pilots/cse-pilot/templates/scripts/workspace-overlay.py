@@ -366,7 +366,10 @@ def reconcile_overlay(workspace, packages, dry_run=False, repository="cse_trials
                          if expected.get(name) != actual.get(name))
         unrelated = [name for name in changed if not any(name.startswith(prefix) for prefix in prefixes.values())]
         if unrelated:
-            raise Error("Changes outside selected packages: " + ", ".join(unrelated))
+            raise Error("Changes outside selected packages: " + ", ".join(unrelated)
+                        + ". Review these edits, then restore unintended files or select every "
+                        "reviewed package with repeated --package options in one reconcile call. "
+                        "Reconcile records recipe bytes; it does not validate the build correction.")
         states = {}
         for package, prefix in prefixes.items():
             if prefix + "package.py" not in actual:

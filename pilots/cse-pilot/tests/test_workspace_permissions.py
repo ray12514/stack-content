@@ -52,6 +52,34 @@ def test_prepared_shell_does_not_walk_generated_trees(tmp_path):
     assert stat.S_IMODE(private_file.stat().st_mode) == 0o600, "shell startup/exit traversed and repaired descendants"
 
 
+@pytest.mark.parametrize("action", ["concretize", "overlay"])
+def test_correction_sharing_repairs_only_workspace_outputs(tmp_path, action):
+    workspace = tmp_path / "workspace"
+    selected = workspace / ("environments/cce/serial" if action == "concretize" else "package-repos/pkg")
+    journal = workspace / (".cse-build-recovery/record" if action == "concretize" else ".cse-overlay/record")
+    unrelated = workspace / "environments/gcc/serial"
+    source_cache = tmp_path / "source-cache"
+    installed = selected / "installed/prefix"
+    for directory in (selected, journal, unrelated, source_cache, installed):
+        directory.mkdir(parents=True, exist_ok=True)
+        (directory / "output").write_text("data")
+        (directory / "output").chmod(0o600)
+    helper = tmp_path / "share.sh"
+    helper.write_text(render_text("env/share-generated-permissions.sh.j2", values={}))
+    (workspace / "scripts").mkdir()
+    shutil.copyfile(HELPER, workspace / "scripts/workspace-permissions.py")
+    env = dict(os.environ, CSE_BUILD_WORKSPACE=str(workspace),
+               REQUESTED_ENVIRONMENT="cce/serial", CSE_INSTALL_TREE_ROOT=str(selected / "installed"))
+    result = subprocess.run(["bash", "-c", 'source "$1"; cse_share_workspace_correction "$2" "$3"',
+                             "_", str(helper), action, grp.getgrgid(os.getgid()).gr_name],
+                            env=env, capture_output=True, text=True)
+    assert result.returncode == 0, result.stderr
+    assert stat.S_IMODE((selected / "output").stat().st_mode) == 0o660
+    assert stat.S_IMODE((journal / "output").stat().st_mode) == 0o660
+    for untouched in (unrelated, source_cache, installed):
+        assert stat.S_IMODE((untouched / "output").stat().st_mode) == 0o600
+
+
 def run_permissions(root, *args, mode="handoff", jobs=1):
     return subprocess.run([sys.executable, str(HELPER), "--mode", mode,
                            "--group", grp.getgrgid(os.getgid()).gr_name,

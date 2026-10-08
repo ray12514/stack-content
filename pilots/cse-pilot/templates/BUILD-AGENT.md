@@ -3,10 +3,11 @@
 Read `BUILD-CONTEXT.yaml` first. It maps this workspace's actual system,
 compiler surfaces, environment order, deployment roots, snapshots and journals.
 Resolve its relative paths from this directory. It is a navigation index;
-the referenced manifests and configuration remain authoritative. For this
-delegation, finish the existing **platform/CCE build on the login node** and
-leave module presentation for the next phase. Confirm `workspace.role: build`
-and that the recorded platform compiler is the requested one before proceeding.
+the referenced manifests and configuration remain authoritative. Use the
+operator's selected compiler surface, environments and node context. The
+platform/CCE login-node loop below applies when that is the requested task;
+substitute the selected surface/context for other assignments. Confirm
+`workspace.role: build` and the requested recorded compiler before proceeding.
 
 The operator's instruction to finish the build authorizes diagnosing failures,
 preparing and editing complete package overlays, applying reviewed corrections,
@@ -16,6 +17,15 @@ changing compiler/package versions, root specs, target, Spack/builtin pins,
 deployment paths, install-tree padding, or completed shared/GCC locks. If the
 evidence requires a change to those inputs, report the exact proposed change
 and reason to the operator.
+
+Keep the shared root spec representation in `environments/*/*/spack.yaml`.
+System-specific configuration comes from recorded includes. Recipe overlays
+correct package behavior across every environment using that repository; they
+are not a place to disguise machine-specific root-spec changes or dependency
+policy. For HDF5/zlib failures, inspect the selected inherited recipe, concrete
+compression provider and first configure/link error before proposing a fix.
+`^zlib` constrains a dependency; it does not embed zlib inside HDF5 or prove
+that a new zlib build is needed.
 
 ## Start and retain a checkpoint
 
@@ -162,6 +172,12 @@ marks existing locks affected; continue with selected platform solves. Do not
 register unexplained changes by another active builder without understanding
 them. Do not mark records resolved by hand.
 
+If reconciliation reports changes outside the selected packages, review every
+listed directory. Restore unintended edits from retained original sources, or
+include all reviewed packages in one preview and one reconcile call. A passing
+inventory check proves recorded bytes and support-file completeness, not that
+the correction fixes the build or preserves other environments' hashes.
+
 ## Recovery and completion
 
 A repeated failure needs new evidence or a different justified hypothesis;
@@ -177,9 +193,17 @@ report the record and error instead of editing the journal. Overlay restore is
 guarded against later changes; after a later solve, an old recipe may need to be
 applied as a new complete correction rather than rewinding history.
 
+Concretization shares only selected environment and recovery outputs; overlay
+edits share recipes and their journal. Build/fetch/module batches repair owned
+shared output on exit. Status and shell exit perform no recursive maintenance. Before
+another builder resumes, stop writers and run `./cse-build login permissions`
+as each owner of changed shared files. Keep the handoff explicit; detaching
+tmux does not stop its writers. `verify` checks permissions without repairing.
+
 Completion requires successful resumes of all platform environments against
 their **current** locks and final reviewed overlay inventory, with no pending
-platform solves. Run `./cse-build login verify` and
+platform solves. With writers stopped, run `./cse-build login permissions`,
+then `./cse-build login verify` and
 `./cse-build login status --surface platform`, check that initial shared/GCC
 lock checksums are unchanged, and record the results in `BUILD-PROGRESS.md`.
 The full verifier expects all eight locks; a missing shared lock is an

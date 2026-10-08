@@ -164,12 +164,17 @@ misc/concretization cache is partitioned by builder, resolved overlay repository
 paths, and reviewed overlay inventory bytes below the shared restricted cache
 root. A changed candidate gets a separate partition; old cache partitions are
 retained. Interactive login checks the declared roots without walking generated
-trees. Finite `cse-build` commands repair owner-created shared output on exit:
+trees. Status and shell exit perform no recursive maintenance. Concretization
+repairs only selected environment files and recovery records; overlay edits
+repair only recipes and their journal. These steps leave source/misc caches,
+views and modules alone. Build/fetch/module batches repair owned shared output
+when the batch ends, including after failure, under the finite-operation lock. With
+writers stopped, `./cse-build login permissions` repairs and verifies shared output:
 directories are `2770` (or `0770` where setgid is unavailable), ordinary files
 `0660`, executable files `0770`, with the recorded group and no other access.
-`status`, `concretize`, and `verify` also verify foreign-owned entries at exit.
-After manual commands inside a prepared shell, stop writers and run
-`./cse-build login permissions` to repair and verify the handoff. Shell entry
+The release `verify` gate checks owned and foreign-owned entries without
+repairing them. Stop writers and run `permissions` before changing builders,
+including after manual commands inside a prepared shell. Shell entry
 and exit do not do this recursive work. Repair uses one traversal, skips
 unchanged entries, and splits disjoint subtrees across four workers by default.
 Use `--permission-jobs 16` or `--permission-jobs 32` only after measuring on the

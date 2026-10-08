@@ -31,7 +31,7 @@ STARTUP_CONTROL_FILES = tuple(Path(name) for name in (
     "scripts/verify-workspace-inputs.py", "scripts/workspace-build.py",
     "scripts/workspace-overlay.py", "scripts/overlay-recovery.py",
     "scripts/module-preview.py",
-    "scripts/workspace-permissions.py", "BUILDER-HANDOFF.md", "BUILD-AGENT.md", "BUILD-CONTEXT.yaml",
+    "scripts/workspace-permissions.py", "BUILDER-HANDOFF.md", "AGENTS.md", "BUILD-AGENT.md", "BUILD-CONTEXT.yaml",
 ))
 STARTUP_INVENTORY = Path("package-repos/overlay-inventory.json")
 STARTUP_CONFIG = Path("configs/common/config.yaml")
