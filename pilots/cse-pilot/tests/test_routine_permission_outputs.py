@@ -184,6 +184,37 @@ def test_launcher_success_and_partial_failure_share_only_written_cache(tmp_path,
     assert verified.returncode == 0, verified.stdout + verified.stderr
 
 
+def test_read_only_and_rejected_commands_never_walk_history(tmp_path, request):
+    workspace, values, environment, history, _ = tracked_action_fixture(tmp_path, request)
+    helper = workspace / 'scripts/workspace-permissions.py'
+    implementation = workspace / 'scripts/permission-implementation.py'
+    helper.rename(implementation)
+    helper.write_text('''import os, runpy
+from pathlib import Path
+original = os.scandir
+def bounded(path):
+    path = Path(path)
+    history = Path(os.environ['CSE_BUILD_WORKSPACE']) / '.cse-build-recovery'
+    if path == history or history in path.parents:
+        raise RuntimeError('historical permission walk attempted')
+    return original(path)
+os.scandir = bounded
+runpy.run_path(str(Path(__file__).with_name('permission-implementation.py')), run_name='__main__')
+''')
+    for arguments, expected in ((['status'], 0), (['overlay', 'status'], 0),
+                                (['concretize', '--environment', 'cse-probe/nonexistent'], 2)):
+        result = subprocess.run(['bash', str(workspace / 'cse-build'), 'login'] + arguments,
+                                env=environment, capture_output=True, text=True, timeout=20)
+        assert result.returncode == expected, result.stdout + result.stderr
+        assert 'historical permission walk attempted' not in result.stderr
+    # Prove the sentinel catches the retained complete release check.
+    full = subprocess.run(['bash', str(workspace / 'cse-build'), 'login', 'verify'],
+                          env=environment, capture_output=True, text=True, timeout=20)
+    assert full.returncode != 0
+    assert 'historical permission walk attempted' in full.stderr
+    assert stat.S_IMODE(history.stat().st_mode) == 0o600
+
+
 def test_launcher_reconcile_shares_selected_live_edits_not_old_recipes(tmp_path, request):
     workspace, values, environment, history, old_cache = tracked_action_fixture(tmp_path, request)
     packages = workspace / 'package-repos/spack_repo/cse_trials/packages'

@@ -3,6 +3,7 @@ import importlib.util
 import json
 import os
 from pathlib import Path
+from types import SimpleNamespace
 import subprocess
 import sys
 
@@ -179,6 +180,70 @@ def test_existing_lock_is_kept_without_a_recovery_record(workspace):
     assert "Keeping existing lock" in result.stdout
     assert fingerprint(workspace[0]) == before
     assert records(workspace[0]) == []
+
+
+def test_snapshot_ownership_checks_only_selected_live_repos(workspace, monkeypatch):
+    root, _ = workspace
+    selected = root / "environments/cce/common"
+    snapshot = selected / ".spack-env/repos"
+    write(snapshot / "cse_trials/packages/tiny/package.py", "recipe")
+    write(root / ".cse-build-recovery/years-old/snapshot/private", "history")
+    write(root / "environments/gcc/common/.spack-env/repos/other/package.py", "other")
+    original = os.scandir
+    visited = []
+
+    def bounded_scandir(path):
+        assert Path(path) == snapshot or snapshot in Path(path).parents
+        visited.append(Path(path))
+        return original(path)
+
+    monkeypatch.setattr(WORKSPACE_BUILD.os, "scandir", bounded_scandir)
+    WORKSPACE_BUILD._check_snapshot_ownership(selected)
+    assert snapshot in visited
+    assert len(visited) == 4
+
+
+def test_foreign_snapshot_rejects_solve_before_any_input_or_journal_write(workspace, monkeypatch):
+    root, spack = workspace
+    selected = root / "environments/cce/common"
+    recipe = selected / ".spack-env/repos/cse_trials/packages/tiny/package.py"
+    write(recipe, "original recipe")
+    recipe.chmod(0o660)  # Group write does not authorize another builder's chmod.
+    before = fingerprint(root)
+    original = Path.lstat
+
+    def foreign_owner(path):
+        info = original(path)
+        if path == recipe:
+            fields = list(info)
+            fields[4] = os.geteuid() + 1
+            return os.stat_result(fields)
+        return info
+
+    monkeypatch.setattr(Path, "lstat", foreign_owner)
+    args = SimpleNamespace(workspace=root, environment="cce/common", spack=str(spack), reconcretize=True)
+    with pytest.raises(WORKSPACE_BUILD.BuildError, match="foreign-owned environment recipe snapshot") as error:
+        WORKSPACE_BUILD.concretize(args)
+    assert str(recipe) in str(error.value)
+    assert "Group permission repair alone cannot resolve this" in str(error.value)
+    assert fingerprint(root) == before
+    assert records(root) == []
+    args.reconcretize = False
+    WORKSPACE_BUILD.concretize(args)  # An unchanged retained lock does not rewrite provenance.
+    assert records(root) == []
+
+
+@pytest.mark.parametrize("location", [".spack-env", ".spack-env/repos", ".spack-env/repos/linked"])
+def test_snapshot_ownership_never_follows_symlinks(workspace, tmp_path, location):
+    root, _ = workspace
+    selected = root / "environments/cce/common"
+    outside = tmp_path / "foreign-snapshots"
+    outside.mkdir()
+    link = selected / location
+    link.parent.mkdir(parents=True, exist_ok=True)
+    link.symlink_to(outside, target_is_directory=True)
+    with pytest.raises(WORKSPACE_BUILD.BuildError, match="safe directory|unsafe symlink"):
+        WORKSPACE_BUILD._check_snapshot_ownership(selected)
 
 
 def test_reconcretize_changes_only_selected_lock_and_restores_manifest(workspace):

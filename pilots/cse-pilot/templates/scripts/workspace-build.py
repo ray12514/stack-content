@@ -147,6 +147,52 @@ def _environment(workspace, name):
     return resolved
 
 
+def _check_snapshot_ownership(environment_path):
+    """Check only the selected live provenance tree before Spack rewrites it.
+
+    Group write access cannot authorize Spack's chmod on another owner's files.
+    Never follow links or inspect journals and historical recovery snapshots.
+    """
+    anchor = environment_path / ".spack-env"
+    try:
+        info = anchor.lstat()
+    except FileNotFoundError:
+        return
+    except OSError as error:
+        raise BuildError("cannot inspect environment snapshot {}: {}".format(anchor, error))
+    if not stat.S_ISDIR(info.st_mode):
+        raise BuildError("environment snapshot parent is not a safe directory: " + str(anchor))
+    pending = [anchor / "repos"]
+    uid = os.geteuid()
+    while pending:
+        path = pending.pop()
+        try:
+            info = path.lstat()
+        except FileNotFoundError:
+            if path == anchor / "repos":
+                return
+            raise BuildError("environment snapshot changed during ownership preflight: " + str(path))
+        except OSError as error:
+            raise BuildError("cannot inspect environment snapshot {}: {}".format(path, error))
+        if stat.S_ISLNK(info.st_mode):
+            raise BuildError("environment snapshot contains an unsafe symlink: " + str(path))
+        if info.st_uid != uid:
+            raise BuildError(
+                "foreign-owned environment recipe snapshot: {} (owner uid {}, builder uid {}). "
+                "Spack may chmod provenance files even when group-writable. Stop writers; "
+                "ask the owning builder to perform the selected solve, or have an administrator "
+                "transfer ownership of only {} to the receiving builder. Group permission repair "
+                "alone cannot resolve this. Preserve the snapshot and lock; see WORKSPACE-RECOVERY.md."
+                .format(path, info.st_uid, uid, anchor / "repos")
+            )
+        if stat.S_ISDIR(info.st_mode):
+            try:
+                with os.scandir(str(path)) as entries:
+                    pending.extend(Path(entry.path) for entry in entries)
+            except OSError as error:
+                raise BuildError("cannot inspect environment snapshot {}: {}".format(path, error))
+
+
 def _record_paths(workspace):
     root = workspace / RECOVERY_DIRECTORY
     if root.is_symlink():
@@ -495,6 +541,7 @@ def concretize(args):
     recovery = _recovery()
     overlay = _workspace_overlay()
     overlay.check_workspace(workspace, [args.environment], action="concretize")
+    _check_snapshot_ownership(environment_path)
     record_dir, record = _select_record(workspace, "concretize", args.environment, args.spack, recovery)
     _resume_interrupted(record_dir, record, environment_path, recovery)
     if not record.get("baseline"):
