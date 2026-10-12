@@ -159,11 +159,13 @@ printf 'overlay status exit: %s\n' "$cse_overlay_rc"
 ```
 
 Entry, status and shell exit no longer recursively repair the workspace and
-caches. A selected solve shares only that environment's files and its recovery
-records; overlay changes share recipes and their journal. Build/fetch/module
-batches still share their owned outputs at batch completion. This avoids the
-whole-tree permission pass on every concretization; live filesystem timing
-still needs observation.
+caches. Routine actions now record actual written paths and repair those entries and
+their ancestors at completion, including outputs from child Spack processes.
+A rejected preflight or retained lock with no writes runs no permission repair.
+A partial failure shares only its recorded outputs and keeps the original
+failure status. No routine permission repair walks old recovery snapshots or unrelated
+cache/view/module trees. Only explicit `permissions` and final `verify` retain
+full shared-workspace checks. Live filesystem timing still needs observation.
 
 If either command fails, retain its log and proceed to the diagnostic agent.
 A stale/missing overlay inventory is different from a permission failure.
@@ -269,7 +271,7 @@ is a navigation index, not an input to edit or a new blueprint to render.
 | Solve/build recovery evidence | `.cse-build-recovery/<record>/recovery.json`, sibling `logs/` and saved manifests/locks |
 | Spack-owned concrete recipe snapshot, if present | `environments/<environment>/.spack-env/repos`; inspect, never edit |
 | Launcher, native agent entry and setup | `cse-build`, `cse-agent-workspace`, `env/setup-build-env.sh`, `env/workspace-shell.rc` |
-| Permission-sharing and selected build/recovery implementation | `env/share-generated-permissions.sh`, `scripts/workspace-permissions.py`, `scripts/workspace-build.py` |
+| Permission-sharing and selected build/recovery implementation | `env/share-generated-permissions.sh`, `scripts/workspace-permissions.py`, `scripts/workspace-output-tracker.py`, `scripts/workspace-build.py` |
 | Exact module/provider and host facts retained in the catalog | `catalog/profile.yaml`, `catalog/manifest.yaml` |
 | Active Spack, build stage and builder-specific cache in the prepared shell | `SPACK_ROOT`, `CSE_BUILD_STAGE`, `SPACK_MISC_CACHE_PATH`, `SPACK_USER_STATE_ROOT` |
 | Logs/checksums and recipe copy from this visit | `$CSE_DIAG_DIR`; if absent, locate the recent `cse-fran-diagnosis.*` directory under `WORKDIR` |
@@ -302,7 +304,7 @@ required to understand the task.
    establish that this HDF5 supports compression. If the live error differs,
    follow that evidence rather than presuming this diagnosis.
 5. Inspect launcher/share helpers to confirm entry and status avoid recursive
-   maintenance and selected concretize shares only its environment and journal.
+   maintenance and routine work shares only recorded writes and skips historical journals.
    Keep whole-tree permission maintenance distinct from Spack solving latency.
 6. Propose the smallest next repair and, separately, a reversible clean-baseline
    experiment for Serial if useful. Explain shared-repository/store impact and

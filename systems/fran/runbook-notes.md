@@ -103,10 +103,11 @@ cd "$BUILD_WORKSPACE"
 The same controls refresh also installs the common shared-generated-content
 permission controls. The mutable misc/provider and concretization indexes use a
 persistent builder-named partition below the shared restricted misc-cache root,
-while the source cache remains shared. Entry checks declared roots. Reconcretize
-repairs only selected environment and recovery files; overlay edits share only
-recipes and their journal. Build/fetch/module batches repair owned shared output
-on exit. Status and shell exit perform no recursive maintenance. With writers stopped, run
+while the source cache remains shared. Entry checks declared roots. Routine actions repair only recorded writes and their ancestors, including
+current transaction and child Spack outputs. Failed preflight and no-output
+operations trigger no permission repair. Historical snapshots and unrelated
+cache/view/module trees are not traversed by routine commands. Status and shell
+exit perform no recursive maintenance. With writers stopped, run
 `./cse-build login permissions` as each owning builder to restore and verify
 the owner/group contract across Fran's workspace, source/misc caches, views,
 modules, and file-backed build cache before handing work to another builder.

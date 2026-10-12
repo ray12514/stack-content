@@ -143,7 +143,7 @@ def walk_task(payload):
     return result
 
 
-def maintain(trees, roots, excluded, group, mode, jobs, create=()):
+def maintain(trees, roots, excluded, group, mode, jobs, create=(), entries=()):
     if not 1 <= jobs <= 32:
         raise PermissionErrorReport("permission jobs must be between 1 and 32")
     gid = grp.getgrnam(group).gr_gid
@@ -172,6 +172,27 @@ def maintain(trees, roots, excluded, group, mode, jobs, create=()):
             selected.append(path)
     options = {"uid": os.geteuid(), "gid": gid, "mode": mode, "exclude": excluded}
     result = counters()
+    # Action receipts name files/directories directly. Inspect ancestors and
+    # outputs without discovering siblings, old journals, caches or snapshots.
+    for path in sorted(set(entries)):
+        if not os.path.isabs(path) or ".." in path.split(os.sep):
+            raise PermissionErrorReport("entry must be an absolute safe path: " + path)
+        path = os.path.normpath(path)
+        safe_root(os.path.dirname(path))
+        if any(inside(path, item) for item in excluded):
+            continue
+        if any(inside(path, tree) for tree in selected) or path in roots:
+            continue
+        try:
+            info = os.lstat(path)
+            if stat.S_ISLNK(info.st_mode):
+                result["symlinks"] += 1
+            else:
+                inspect_entry(path, info, options, result)
+        except FileNotFoundError:
+            continue  # Temporary/replaced/deleted action outputs need no repair.
+        except OSError as error:
+            problem(result, path, str(error))
     if mode == "roots":
         roots = sorted(set(roots + trees))
         selected = []
@@ -215,6 +236,21 @@ def maintain(trees, roots, excluded, group, mode, jobs, create=()):
     return result
 
 
+def receipt_paths(paths):
+    entries, trees = set(), set()
+    for path in paths:
+        with open(path) as stream:
+            for line in stream:
+                item = json.loads(line)
+                if not isinstance(item, dict) or set(item) != {"entries", "trees"}:
+                    raise PermissionErrorReport("invalid action output receipt")
+                for key, target in (("entries", entries), ("trees", trees)):
+                    if not isinstance(item[key], list) or any(not isinstance(p, str) for p in item[key]):
+                        raise PermissionErrorReport("invalid action output paths")
+                    target.update(item[key])
+    return sorted(entries), sorted(trees)
+
+
 def main(argv=None):
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--mode", choices=("roots", "repair", "handoff", "verify"), required=True)
@@ -224,11 +260,25 @@ def main(argv=None):
     parser.add_argument("--root", action="append", default=[])
     parser.add_argument("--exclude-tree", action="append", default=[])
     parser.add_argument("--create-root", action="append", default=[])
+    parser.add_argument("--entry", action="append", default=[])
+    parser.add_argument("--receipt", action="append", default=[])
+    parser.add_argument("--allowed-root", action="append", default=[])
     parser.add_argument("--quiet", action="store_true")
     args = parser.parse_args(argv)
     started = time.monotonic()
     try:
-        result = maintain(args.tree, args.root, args.exclude_tree, args.group, args.mode, args.jobs, args.create_root)
+        entries, trees = receipt_paths(args.receipt)
+        if args.receipt:
+            allowed = [safe_root(os.path.realpath(root)) for root in args.allowed_root]
+            if not allowed:
+                raise PermissionErrorReport("action receipts require declared output roots")
+            for path in entries + trees:
+                if not any(inside(path, root) for root in allowed):
+                    raise PermissionErrorReport("receipt path is outside declared output roots: " + path)
+            if any(path in allowed for path in trees):
+                raise PermissionErrorReport("action receipts cannot recursively select a shared root")
+        result = maintain(args.tree + trees, args.root, args.exclude_tree, args.group, args.mode,
+                          args.jobs, args.create_root, args.entry + entries)
     except (OSError, ValueError, KeyError, RuntimeError) as error:
         print("cse-build: permission maintenance failed: {}".format(error), file=sys.stderr)
         return 2

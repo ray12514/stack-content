@@ -423,6 +423,11 @@ def reconcile_overlay(workspace, packages, dry_run=False, repository="cse_trials
                 record["restore_error"] = str(rollback_error)
             save(workspace, record)
             raise
+        # Registration accepts these exact prior live edits. Share their files
+        # and ancestors, not every recipe or historical transaction directory.
+        if os.environ.get("CSE_OUTPUT_RECEIPT"):
+            sibling("workspace-output-tracker.py", "workspace_output_tracker").record_paths(
+                [workspace / "package-repos" / name for name in changed])
         return record
 
 

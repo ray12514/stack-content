@@ -545,11 +545,15 @@ class ToolchainTemplateTests(unittest.TestCase):
             package.parent.mkdir(parents=True)
             package.write_text("#%Module1.0\n# retained package\n")
             retained = {path: (path.read_bytes(), path.stat().st_mtime_ns) for path in (legacy, package)}
+            (workspace / "scripts").mkdir()
+            for name in ("workspace-output-tracker.py", "workspace_output_tracker.py"):
+                shutil.copyfile(TEMPLATE_ROOT / "scripts" / name, workspace / "scripts" / name)
             launcher = render_text("cse-build.j2", values=test_values)
             publisher = launcher.split("publish_module_file() {", 1)[1].split("\n# Full validation belongs to finite work.", 1)[0]
             result = subprocess.run(
                 ["bash", "-c", "set -e\nfail() { printf '%s\\n' \"$*\" >&2; exit 1; }\n"
                  "note() { printf '%s\\n' \"$*\"; }\nverify_locks() { :; }\n"
+                 "cse_start_output_tracking() { :; }\n"
                  "publish_module_file() {" + publisher + "\npublish_presentation_modules\n"],
                 env=dict(os.environ, CSE_WORKSPACE_ROOT=str(workspace), CSE_MODULES_ROOT=str(modules)),
                 text=True, capture_output=True, check=False,
@@ -924,7 +928,7 @@ class ToolchainTemplateTests(unittest.TestCase):
                 "# fake verifier\n",
                 encoding="utf-8",
             )
-            for helper in ('workspace-build.py', 'workspace-overlay.py', 'overlay-recovery.py', 'workspace-permissions.py', 'verify-workspace-inputs.py'):
+            for helper in ('workspace-build.py', 'workspace-overlay.py', 'overlay-recovery.py', 'workspace-permissions.py', 'workspace-output-tracker.py', 'workspace_output_tracker.py', 'verify-workspace-inputs.py'):
                 shutil.copyfile(TEMPLATE_ROOT / 'scripts' / helper, workspace / 'scripts' / helper)
             copy_trial_package_overlay(workspace, "cce")
             cache_key = subprocess.check_output(
@@ -1052,8 +1056,8 @@ class ToolchainTemplateTests(unittest.TestCase):
                 text=True, capture_output=True, env={**iteration_env, "CSE_TEST_PYTHON_STATUS": "7"},
             )
             self.assertEqual(failed_reconcile.returncode, 7, failed_reconcile.stderr)
-            self.assertEqual(stat.S_IMODE(live_recipe.stat().st_mode), 0o660,
-                             "recipe edits did not share workspace outputs")
+            self.assertEqual(stat.S_IMODE(live_recipe.stat().st_mode), 0o600,
+                             "an action with no recorded writes repaired old recipe permissions")
             self.assertEqual(stat.S_IMODE((source_cache / "generated.json").stat().st_mode), 0o600)
             for surface in (test_values["shared"], test_values["platform"]):
                 for lane in ("core", "common", "serial", "mpi-" + surface["mpi"]["name"]):
@@ -1072,8 +1076,8 @@ class ToolchainTemplateTests(unittest.TestCase):
                 text=True, capture_output=True, env=iteration_env,
             )
             self.assertEqual(fetched.returncode, 0, fetched.stderr)
-            self.assertEqual(stat.S_IMODE((source_cache / "generated.json").stat().st_mode), 0o660,
-                             "batch completion did not share generated outputs")
+            self.assertEqual(stat.S_IMODE((source_cache / "generated.json").stat().st_mode), 0o600,
+                             "batch completion repaired an unrecorded old cache output")
             handoff = subprocess.run(
                 ["bash", str(launcher), "login", "permissions"],
                 text=True, capture_output=True, env=iteration_env,

@@ -286,7 +286,12 @@ def command(record, candidate, args, label, capture=False):
     logs = candidate / "logs"
     logs.mkdir(exist_ok=True)
     logfile = logs / ("{:04d}-{}.log".format(len(record["commands"]), label))
-    entry = {"argv": [record["spack"]] + args, "log": str(logfile.relative_to(candidate)),
+    argv = [record["spack"]] + args
+    if environment.get("CSE_OUTPUT_RECEIPT"):
+        # The child Spack process must record its own cache/environment writes;
+        # a parent-side tracker cannot observe its Python filesystem calls.
+        argv = [record["spack"], "python", str(Path(__file__).with_name("workspace-output-tracker.py"))] + args
+    entry = {"argv": argv, "log": str(logfile.relative_to(candidate)),
              "started": time.time()}
     record["commands"].append(entry)
     save(candidate, record)

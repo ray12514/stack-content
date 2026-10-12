@@ -196,9 +196,11 @@ report the record and error instead of editing the journal. Overlay restore is
 guarded against later changes; after a later solve, an old recipe may need to be
 applied as a new complete correction rather than rewinding history.
 
-Concretization shares only selected environment and recovery outputs; overlay
-edits share recipes and their journal. Build/fetch/module batches repair owned
-shared output on exit. Status and shell exit perform no recursive maintenance. Before
+Routine actions repair only recorded written paths and their ancestors,
+including the current transaction's metadata/logs and child Spack cache writes.
+Failed preflight and actions that produce no outputs run no permission repair.
+No routine permission repair walks historical journals or unrelated caches/views/modules.
+Status and shell exit perform no recursive maintenance. Before
 another builder resumes, stop writers and run `./cse-build login permissions`
 as each owner of changed shared files. Keep the handoff explicit; detaching
 tmux does not stop its writers. `verify` checks permissions without repairing.

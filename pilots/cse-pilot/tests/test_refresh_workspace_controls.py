@@ -557,7 +557,7 @@ def test_startup_refresh_preserves_configuration_locks_and_installed_prefixes(tm
                 "scripts/verify-workspace-inputs.py", "scripts/workspace-build.py",
                 "scripts/workspace-overlay.py", "scripts/overlay-recovery.py", "scripts/module-preview.py",
                 "scripts/workspace-permissions.py", "BUILDER-HANDOFF.md", "AGENTS.md", "BUILD-AGENT.md", "BUILD-CONTEXT.yaml",
-                "WORKSPACE-RECOVERY.md"]
+                "WORKSPACE-RECOVERY.md", "scripts/workspace-output-tracker.py", "scripts/workspace_output_tracker.py"]
     for root in (workspace, staged):
         write_yaml(root / "workspace-manifest.yaml", manifest())
         # Most dependency contents need not be rendered to exercise selection.

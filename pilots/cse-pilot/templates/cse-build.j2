@@ -5,6 +5,7 @@ set -euo pipefail
 
 # This also applies to the finite-operation guard before Spack is selected.
 export PYTHONDONTWRITEBYTECODE=1
+unset CSE_OUTPUT_RECEIPT
 
 CSE_WORKSPACE_ROOT="$(
   cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd -P
@@ -455,16 +456,21 @@ source "$CSE_WORKSPACE_ROOT/env/share-generated-permissions.sh"
 cse_share_completed_operation() {
   local status=$?
   trap - EXIT
-  if [ "$ACTION" = concretize ] || [ "$ACTION" = overlay ]; then
-    cse_share_workspace_correction "$ACTION" "$CSE_RECORDED_GROUP" || {
-      printf 'cse-build: could not share correction outputs; run permissions as the owning builder\n' >&2
-      [ "$status" -ne 0 ] || status=2
-    }
-  elif ! cse_normalize_shared_generated_content "$CSE_RECORDED_GROUP"; then
-    printf 'cse-build: could not share batch outputs; run permissions as the owning builder\n' >&2
+  if ! cse_share_recorded_outputs "$CSE_OUTPUT_RECEIPT" "$CSE_RECORDED_GROUP"; then
+    printf 'cse-build: could not share recorded action outputs; run permissions as the owning builder\n' >&2
+    printf 'cse-build: retained action output receipt: %s\n' "$CSE_OUTPUT_RECEIPT" >&2
     [ "$status" -ne 0 ] || status=2
+  else
+    rm -f -- "$CSE_OUTPUT_RECEIPT"
   fi
   exit "$status"
+}
+cse_start_output_tracking() {
+  [ -z "${CSE_OUTPUT_RECEIPT:-}" ] || return 0
+  CSE_OUTPUT_RECEIPT="$(mktemp "$SPACK_USER_STATE_ROOT/cse-outputs.XXXXXX")" || fail \
+    "could not create the private action output receipt"
+  export CSE_OUTPUT_RECEIPT
+  trap cse_share_completed_operation EXIT
 }
 cse_prepare_shared_generated_roots "$CSE_RECORDED_GROUP" || fail \
   "could not prepare shared generated roots; run permissions as the owning builder"
@@ -473,20 +479,6 @@ case "$ACTION" in
     cse_handoff_shared_generated_content "$CSE_RECORDED_GROUP" || fail \
       "shared generated content is not ready for builder handoff"
     exit 0
-    ;;
-  concretize|resume|fetch|install|modules|publish-modules)
-    trap cse_share_completed_operation EXIT
-    ;;
-  overlay)
-    case "${OPERATOR_ARGS[0]:-status}" in
-      apply|edit|reconcile|restore)
-        CSE_OVERLAY_WRITES=1
-        for argument in "${OPERATOR_ARGS[@]}"; do
-          [ "$argument" != --dry-run ] || CSE_OVERLAY_WRITES=0
-        done
-        [ "$CSE_OVERLAY_WRITES" = 0 ] || trap cse_share_completed_operation EXIT
-        ;;
-    esac
     ;;
 esac
 {% endif %}
@@ -629,12 +621,23 @@ show_status() {
   done
 }
 
+cse_run_spack() {
+{% if values.workspace.role == 'build' and values.permissions.write == 'group' %}
+  [ -r "$CSE_WORKSPACE_ROOT/scripts/workspace-output-tracker.py" ] || fail \
+    "output tracker is missing; refresh workspace startup controls"
+  cse_start_output_tracking
+  spack python "$CSE_WORKSPACE_ROOT/scripts/workspace-output-tracker.py" "$@"
+{% else %}
+  spack "$@"
+{% endif %}
+}
+
 concretize_missing() {
   local environment
   local flags=()
   [ "$RECONCRETIZE" -eq 0 ] || flags=(--reconcretize)
   for environment in "${CSE_ACTION_ENVIRONMENTS[@]}"; do
-    spack python "$CSE_WORKSPACE_ROOT/scripts/workspace-build.py" concretize \
+    cse_run_spack python "$CSE_WORKSPACE_ROOT/scripts/workspace-build.py" concretize \
       --workspace "$CSE_WORKSPACE_ROOT" --environment "$environment" "${flags[@]}"
   done
   if [ -z "$REQUESTED_ENVIRONMENT" ]; then
@@ -660,7 +663,7 @@ fetch_selected() {
   note "fetch surface: $REQUESTED_SURFACE"
   for environment in "${CSE_ACTION_ENVIRONMENTS[@]}"; do
     note "fetching $environment"
-    spack -e "$CSE_WORKSPACE_ROOT/environments/$environment" fetch -D
+    cse_run_spack -e "$CSE_WORKSPACE_ROOT/environments/$environment" fetch -D
   done
 }
 
@@ -671,8 +674,8 @@ install_selected() {
   note "install surface: $REQUESTED_SURFACE"
   for environment in "${CSE_ACTION_ENVIRONMENTS[@]}"; do
     note "building $environment"
-    spack -e "$CSE_WORKSPACE_ROOT/environments/$environment" fetch -D
-    spack -e "$CSE_WORKSPACE_ROOT/environments/$environment" \
+    cse_run_spack -e "$CSE_WORKSPACE_ROOT/environments/$environment" fetch -D
+    cse_run_spack -e "$CSE_WORKSPACE_ROOT/environments/$environment" \
       install --only-concrete -j "$BUILD_JOBS" --fail-fast
     refresh_environment_modules "$environment"
   done
@@ -680,26 +683,26 @@ install_selected() {
 
 refresh_environment_modules() {
   local environment="$1"
-  spack -e "$CSE_WORKSPACE_ROOT/environments/$environment" env view regenerate
-  spack -e "$CSE_WORKSPACE_ROOT/environments/$environment" \
+  cse_run_spack -e "$CSE_WORKSPACE_ROOT/environments/$environment" env view regenerate
+  cse_run_spack -e "$CSE_WORKSPACE_ROOT/environments/$environment" \
     module tcl refresh --delete-tree -y
   case "$environment" in
     */core)
       # This set shares the default Core root; retain its refreshed modules.
-      spack -e "$CSE_WORKSPACE_ROOT/environments/$environment" \
+      cse_run_spack -e "$CSE_WORKSPACE_ROOT/environments/$environment" \
         module tcl --name core_independent refresh -y
       ;;
   esac
 {% for surface in [values.shared, values.platform] %}
 {% if surface.compiler.source == 'build' %}
   if [ "$environment" = {{ (surface.compiler.name ~ '/core') | yaml_scalar }} ]; then
-    spack -e "$CSE_WORKSPACE_ROOT/environments/$environment" \
+    cse_run_spack -e "$CSE_WORKSPACE_ROOT/environments/$environment" \
       module tcl --name compiler_producer refresh --delete-tree -y
   fi
 {% endif %}
 {% if surface.mpi.source == 'build' %}
   if [ "$environment" = {{ (surface.compiler.name ~ '/mpi-' ~ surface.mpi.name) | yaml_scalar }} ]; then
-    spack -e "$CSE_WORKSPACE_ROOT/environments/$environment" \
+    cse_run_spack -e "$CSE_WORKSPACE_ROOT/environments/$environment" \
       module tcl --name mpi_producer refresh --delete-tree -y
   fi
 {% endif %}
@@ -739,16 +742,14 @@ publish_module_file() {
   esac
   [ -f "$source" ] && [ ! -L "$source" ] || fail \
     "presentation-module source is missing or unsafe: $source"
-  mkdir -p "$(dirname "$destination")"
   temporary="$(dirname "$destination")/.${destination##*/}.cse-publish.$$"
   [ ! -e "$temporary" ] || fail \
     "stale presentation-module publish file exists: $temporary"
-  if ! cp -p -- "$source" "$temporary"; then
-    rm -f -- "$temporary"
-    fail "could not stage presentation module: $relative"
-  fi
-  if ! mv -f -- "$temporary" "$destination"; then
-    rm -f -- "$temporary"
+{% if values.workspace.role == 'build' and values.permissions.write == 'group' %}
+  cse_start_output_tracking
+{% endif %}
+  if ! python3 "$CSE_WORKSPACE_ROOT/scripts/workspace-output-tracker.py" \
+      copy-presentation "$source" "$destination" "$temporary"; then
     fail "could not publish presentation module: $relative"
   fi
   note "published presentation module: $relative"
@@ -860,7 +861,7 @@ case "$ACTION" in
   status) show_status ;;
   concretize) concretize_missing ;;
   resume)
-    spack python "$CSE_WORKSPACE_ROOT/scripts/workspace-build.py" resume \
+    cse_run_spack python "$CSE_WORKSPACE_ROOT/scripts/workspace-build.py" resume \
       --workspace "$CSE_WORKSPACE_ROOT" --environment "$REQUESTED_ENVIRONMENT"
     ;;
   verify)
@@ -874,7 +875,12 @@ case "$ACTION" in
   install) install_selected ;;
   modules) refresh_selected_modules ;;
   overlay)
-    spack python "$CSE_WORKSPACE_ROOT/scripts/workspace-overlay.py" "${OPERATOR_ARGS[@]}"
+    case "${OPERATOR_ARGS[0]:-status}" in
+      prepare|apply|edit|reconcile|restore)
+        cse_run_spack python "$CSE_WORKSPACE_ROOT/scripts/workspace-overlay.py" "${OPERATOR_ARGS[@]}"
+        ;;
+      *) spack python "$CSE_WORKSPACE_ROOT/scripts/workspace-overlay.py" "${OPERATOR_ARGS[@]}" ;;
+    esac
     ;;
   module-preview)
     spack python "$CSE_WORKSPACE_ROOT/scripts/module-preview.py" "${OPERATOR_ARGS[@]}"

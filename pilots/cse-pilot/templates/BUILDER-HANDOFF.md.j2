@@ -164,11 +164,10 @@ misc/concretization cache is partitioned by builder, resolved overlay repository
 paths, and reviewed overlay inventory bytes below the shared restricted cache
 root. A changed candidate gets a separate partition; old cache partitions are
 retained. Interactive login checks the declared roots without walking generated
-trees. Status and shell exit perform no recursive maintenance. Concretization
-repairs only selected environment files and recovery records; overlay edits
-repair only recipes and their journal. These steps leave source/misc caches,
-views and modules alone. Build/fetch/module batches repair owned shared output
-when the batch ends, including after failure, under the finite-operation lock. With
+trees. Status and shell exit perform no recursive maintenance. Routine commands repair only recorded written paths and their ancestors,
+including current transaction and child Spack outputs. Rejected preflight and
+no-output commands run no permission repair. Historical journals and unrelated
+recipes/caches/views/modules are excluded from routine discovery. With
 writers stopped, `./cse-build login permissions` repairs and verifies shared output:
 directories are `2770` (or `0770` where setgid is unavailable), ordinary files
 `0660`, executable files `0770`, with the recorded group and no other access.

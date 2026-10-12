@@ -165,10 +165,11 @@ source cache, builder-partitioned misc/concretization cache and bootstrap
 store, views, modules, and portable CPU target. Only the build stage and
 per-context mutable command cache differ. Each misc-cache partition lives
 under the shared restricted cache root. Entry checks declared roots.
-Concretization shares only selected environment and recovery outputs; overlay
-edits share recipes and their journal. Build/fetch/module batches repair owned
-shared output on exit, including after failure. Status and shell exit perform
-no recursive maintenance. With writers stopped,
+Routine actions repair only recorded written paths and their ancestors,
+including the current transaction's metadata/logs and child Spack cache writes.
+Failed preflight and actions that produce no outputs run no permission repair.
+No routine permission repair walks historical journals or unrelated caches/views/modules.
+Status and shell exit perform no recursive maintenance. With writers stopped,
 `./cse-build login permissions` repairs and verifies an explicit handoff;
 `verify` checks completed shared entries without repairing them. This maintains
 the owner/group permission contract across the workspace,

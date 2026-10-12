@@ -14,6 +14,8 @@ control_files:
   - env/prepare-module-state.sh
   - env/share-generated-permissions.sh
   - scripts/workspace-permissions.py
+  - scripts/workspace-output-tracker.py
+  - scripts/workspace_output_tracker.py
   - scripts/verify-overlay-inputs.py
   - scripts/verify-workspace-inputs.py
   - env/select-build-context.sh
@@ -40,6 +42,8 @@ control_file_dependencies:
     - env/share-generated-permissions.sh
     - env/workspace-shell.rc
     - scripts/workspace-permissions.py
+    - scripts/workspace-output-tracker.py
+    - scripts/workspace_output_tracker.py
     - scripts/verify-overlay-inputs.py
     - package-repos/overlay-inventory.json
     - scripts/overlay-recovery.py
@@ -52,6 +56,7 @@ control_file_dependencies:
     - env/share-generated-permissions.sh
     - scripts/workspace-permissions.py
   scripts/workspace-overlay.py:
+    - scripts/workspace-output-tracker.py
     - scripts/workspace-build.py
     - scripts/overlay-recovery.py
     - scripts/verify-overlay-inputs.py
@@ -61,6 +66,9 @@ control_file_dependencies:
     - scripts/verify-overlay-inputs.py
   scripts/overlay-recovery.py:
     - scripts/verify-overlay-inputs.py
+    - scripts/workspace-output-tracker.py
+  scripts/workspace-output-tracker.py:
+    - scripts/workspace_output_tracker.py
   scripts/module-preview.py:
     - scripts/workspace-build.py
   scripts/verify-workspace-inputs.py:

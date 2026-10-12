@@ -23,6 +23,8 @@ STARTUP_FILES = {
     "scripts/verify-workspace-inputs.py", "scripts/workspace-build.py",
     "scripts/workspace-overlay.py", "scripts/overlay-recovery.py", "scripts/module-preview.py",
     "scripts/workspace-permissions.py", "BUILDER-HANDOFF.md", "AGENTS.md", "BUILD-AGENT.md", "BUILD-CONTEXT.yaml",
+    "scripts/workspace-output-tracker.py",
+    "scripts/workspace_output_tracker.py",
     "WORKSPACE-RECOVERY.md",
 }
 

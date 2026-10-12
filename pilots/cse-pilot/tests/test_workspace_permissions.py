@@ -53,7 +53,7 @@ def test_prepared_shell_does_not_walk_generated_trees(tmp_path):
 
 
 @pytest.mark.parametrize("action", ["concretize", "overlay"])
-def test_correction_sharing_repairs_only_workspace_outputs(tmp_path, action):
+def test_receipt_sharing_repairs_only_recorded_workspace_outputs(tmp_path, action):
     workspace = tmp_path / "workspace"
     selected = workspace / ("environments/cce/serial" if action == "concretize" else "package-repos/pkg")
     journal = workspace / (".cse-build-recovery/record" if action == "concretize" else ".cse-overlay/record")
@@ -68,10 +68,13 @@ def test_correction_sharing_repairs_only_workspace_outputs(tmp_path, action):
     helper.write_text(render_text("env/share-generated-permissions.sh.j2", values={}))
     (workspace / "scripts").mkdir()
     shutil.copyfile(HELPER, workspace / "scripts/workspace-permissions.py")
+    receipt = tmp_path / "receipt.jsonl"
+    receipt.write_text(json.dumps({"entries": [str(selected), str(selected / "output"),
+                                               str(journal), str(journal / "output")], "trees": []}) + "\n")
     env = dict(os.environ, CSE_BUILD_WORKSPACE=str(workspace),
-               REQUESTED_ENVIRONMENT="cce/serial", CSE_INSTALL_TREE_ROOT=str(selected / "installed"))
-    result = subprocess.run(["bash", "-c", 'source "$1"; cse_share_workspace_correction "$2" "$3"',
-                             "_", str(helper), action, grp.getgrgid(os.getgid()).gr_name],
+               CSE_INSTALL_TREE_ROOT=str(selected / "installed"))
+    result = subprocess.run(["bash", "-c", 'source "$1"; cse_share_recorded_outputs "$2" "$3"',
+                             "_", str(helper), str(receipt), grp.getgrgid(os.getgid()).gr_name],
                             env=env, capture_output=True, text=True)
     assert result.returncode == 0, result.stderr
     assert stat.S_IMODE((selected / "output").stat().st_mode) == 0o660

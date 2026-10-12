@@ -276,8 +276,8 @@ install tree, and do not recursively apply `660` to a directory tree. After the
 one-time traversal repair and controls refresh, every builder must enter through
 the refreshed `cse-build`. Before changing builders, stop writers and run
 `./cse-build login permissions`; `verify` checks the complete handoff surfaces
-without repairing them. Build/fetch/module batches share owned output on exit;
-reconcretization and overlay edits share only their workspace outputs. Status
+without repairing them. Routine actions share only recorded writes and their ancestors;
+failed preflight and no-output actions perform no permission repair. Status
 and interactive entry/exit do not recursively repair files. See the [startup update
 procedure](../../pilots/cse-pilot/STARTUP-PERMISSIONS.md).
 

@@ -3,14 +3,17 @@
 Interactive `./cse-build login`, `compute`, and `shell` check declared roots
 without recursively repairing generated content. Finite Spack actions retain
 Spack checkout/input/scope validation. Status performs no recursive maintenance.
-Selected reconcretization shares only its environment files and recovery
-records; overlay edits share recipes and their journal. Neither scans source/misc
-caches, views or modules. Build/fetch/module batches repair owned shared outputs
-once at the end, including after failure. The finite-operation lock remains held
-during repair. Stop
-writers and run the explicit `permissions` command before a builder handoff;
-the release `verify` gate checks owned and foreign-owned entries without
-repairing. Umask/setgid cannot fix files explicitly created as 0600/0700.
+Routine actions record the paths they write, including writes in child Spack
+processes, and repair only those entries and their ancestors. A moved recipe/view
+subtree is bounded to that action's destination. Failed preflight and unchanged
+retained-lock checks have no output receipt and no recursive permission pass.
+Partial action failures share only their recorded outputs, preserving the
+original error status. Historical recovery snapshots and unrelated cache,
+recipe, view and module entries are not discovered or repaired by routine work.
+The finite-operation lock stays held during output sharing. Stop writers and
+run explicit `permissions` before a builder handoff; final `verify` checks the
+complete shared surfaces without repairing them. Umask/setgid cannot fix files
+explicitly created as 0600/0700.
 
 ```bash
 ./cse-build login permissions                     # default: 4 workers
