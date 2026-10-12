@@ -23,6 +23,7 @@ STARTUP_FILES = {
     "scripts/verify-workspace-inputs.py", "scripts/workspace-build.py",
     "scripts/workspace-overlay.py", "scripts/overlay-recovery.py", "scripts/module-preview.py",
     "scripts/workspace-permissions.py", "BUILDER-HANDOFF.md", "AGENTS.md", "BUILD-AGENT.md", "BUILD-CONTEXT.yaml",
+    "WORKSPACE-RECOVERY.md",
 }
 
 
@@ -78,7 +79,7 @@ def tag_only_values(recorded, values):
 def test_startup_delivers_agent_navigation_without_new_package_inputs(tmp_path):
     workspace, recorded, composer, values = make_workspace(tmp_path)
     tag_only_values(recorded, values)
-    for name in ("cse-agent-workspace", "AGENTS.md", "BUILD-AGENT.md", "BUILD-CONTEXT.yaml"):
+    for name in ("cse-agent-workspace", "AGENTS.md", "BUILD-AGENT.md", "BUILD-CONTEXT.yaml", "WORKSPACE-RECOVERY.md"):
         (workspace / name).unlink()
     before = snapshot(path for path in workspace.rglob("*") if path.is_file()
                       and str(path.relative_to(workspace)) not in STARTUP_FILES)
@@ -96,6 +97,7 @@ def test_startup_delivers_agent_navigation_without_new_package_inputs(tmp_path):
         for name in context["surfaces"][surface]["environments"]:
             assert (workspace / context["references"]["environment_manifest"].format(environment=name)).is_file()
     assert (workspace / context["entrypoint"]).is_file()
+    assert (workspace / context["references"]["workspace_recovery"]).is_file()
     assert "BUILD-AGENT.md" in (workspace / "AGENTS.md").read_text()
     assert os.access(workspace / context["commands"]["native_container_entry"], os.X_OK)
     entry = subprocess.run([sys.executable, str(workspace / "cse-agent-workspace"), "--help"],

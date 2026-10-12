@@ -37,6 +37,11 @@ faster on Lustre. Four is a starting point, not a promised optimum.
 
 ## Copy and paste on each system
 
+This rollout also delivers `WORKSPACE-RECOVERY.md` alongside `BUILD-AGENT.md`
+and `BUILD-CONTEXT.yaml`. Use that recovery guide to inspect setup failures,
+resume the assigned unfinished environments and account for earlier manual
+Spack changes. It does not change the workspace's recorded versions.
+
 Let active builds finish and exit the old CSE shells, including their tmux
 shells, before applying the update. Detaching tmux does not exit its shell.
 From a fresh login prompt, enter Bash:

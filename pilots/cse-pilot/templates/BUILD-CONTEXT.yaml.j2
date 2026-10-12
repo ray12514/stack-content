@@ -35,6 +35,7 @@ surfaces:
       - {{ (values.platform.compiler.name ~ '/serial') | yaml_scalar }}
       - {{ (values.platform.compiler.name ~ '/mpi-' ~ values.platform.mpi.name) | yaml_scalar }}
 references:
+  workspace_recovery: WORKSPACE-RECOVERY.md
   catalog_facts: catalog/profile.yaml
   catalog_manifest: catalog/manifest.yaml
   scoped_configuration: configs

@@ -556,12 +556,13 @@ def test_startup_refresh_preserves_configuration_locks_and_installed_prefixes(tm
                 "env/setup-build-env.sh", "scripts/verify-overlay-inputs.py",
                 "scripts/verify-workspace-inputs.py", "scripts/workspace-build.py",
                 "scripts/workspace-overlay.py", "scripts/overlay-recovery.py", "scripts/module-preview.py",
-                "scripts/workspace-permissions.py", "BUILDER-HANDOFF.md", "AGENTS.md", "BUILD-AGENT.md", "BUILD-CONTEXT.yaml"]
+                "scripts/workspace-permissions.py", "BUILDER-HANDOFF.md", "AGENTS.md", "BUILD-AGENT.md", "BUILD-CONTEXT.yaml",
+                "WORKSPACE-RECOVERY.md"]
     for root in (workspace, staged):
         write_yaml(root / "workspace-manifest.yaml", manifest())
         # Most dependency contents need not be rendered to exercise selection.
         for name in set(data["control_files"] + sum(data["control_file_dependencies"].values(), [])):
-            if root == workspace and name == "AGENTS.md":
+            if root == workspace and name in ("AGENTS.md", "WORKSPACE-RECOVERY.md"):
                 continue  # Existing workspaces receive the agent entry point.
             target = root / name
             target.parent.mkdir(parents=True, exist_ok=True)

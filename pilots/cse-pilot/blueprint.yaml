@@ -28,6 +28,7 @@ control_files:
   - AGENTS.md
   - BUILD-AGENT.md
   - BUILD-CONTEXT.yaml
+  - WORKSPACE-RECOVERY.md
   - PACKAGE-OVERLAY-QUICKSTART.md
 control_file_dependencies:
   cse-build:

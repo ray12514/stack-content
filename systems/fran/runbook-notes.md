@@ -3,6 +3,32 @@
 Use `stack-planning/docs/runbook.md` for every common command and gate. This
 file records only Fran-specific facts and open checks.
 
+## Resume the existing CCE trial
+
+For an existing trial with setup errors or interrupted CCE builds, use the
+complete [startup rollout](../../pilots/cse-pilot/STARTUP-PERMISSIONS.md#copy-and-paste-on-each-system)
+from a fresh Bash login with writers stopped. It selects the existing saved
+operator session, fetches `codex/cse-fast-login`, previews `--scope startup`
+and installs the current controls without replacing specs, locks, recipes,
+catalog or installed packages. Composer and Inspector need no rebuild for this
+update. The older initial-catalog sync below is not the existing-trial rollout.
+
+The update delivers `WORKSPACE-RECOVERY.md`, `BUILD-CONTEXT.yaml` and
+`BUILD-AGENT.md` into Fran's workspace. Open the prepared shell with
+`./cse-build login shell`, then use this agent prompt:
+
+> Read WORKSPACE-RECOVERY.md, BUILD-CONTEXT.yaml and BUILD-AGENT.md, inspect the existing Fran CCE workspace and logs, diagnose the setup failure, then repair and resume only the two unfinished CCE environments while preserving completed builds, pinned inputs and shared root specs, and record any needed repository updates with evidence.
+
+Identify the two environments from live state and the assignment. Current
+reports mention HDF5/NetCDF compression failures, but that is a lead to inspect,
+not an established diagnosis. A workspace-wide rebuild is not the starting
+step. Preserve matching installed hashes and repair the demonstrated failure.
+
+Manual Spack inspection can use the prepared shell and an explicit environment
+directory. Raw Spack mutations bypass CSE guards and recovery bookkeeping.
+Use a scratch environment with its own store and configuration for experiments;
+see `WORKSPACE-RECOVERY.md` for the boundary and owner permission handoff.
+
 ## System identity
 
 - Platform: HPE Cray / Cray Programming Environment.

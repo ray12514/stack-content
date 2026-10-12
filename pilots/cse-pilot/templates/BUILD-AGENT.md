@@ -1,5 +1,8 @@
 # Continue the existing CSE build
 
+For a setup failure, interrupted teammate handoff or prior manual Spack changes,
+start with `WORKSPACE-RECOVERY.md` to establish the current state and retry queue.
+
 Read `BUILD-CONTEXT.yaml` first. It maps this workspace's actual system,
 compiler surfaces, environment order, deployment roots, snapshots and journals.
 Resolve its relative paths from this directory. It is a navigation index;
