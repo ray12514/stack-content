@@ -1,110 +1,333 @@
-# Inspect and recover the existing workspace
+# Fran: update CSE controls, check Serial, then diagnose
 
-Read `BUILD-CONTEXT.yaml` for actual paths and compiler/environment names, then
-`BUILD-AGENT.md` for the package correction procedure and scope boundaries.
-Use this guide when setup fails, a teammate has used Spack directly, or work
-resumes after an interrupted build. Keep findings in `BUILD-PROGRESS.md`.
+This is the complete procedure for the current visit. Run the steps in order.
+You do not need to open other Markdown guides. The generated
+`BUILD-CONTEXT.yaml` supplies the actual workspace paths and pinned runtime;
+the path map and agent instructions are included below.
 
-Suggested agent prompt:
+The order is: **update controls → check startup/status → check the existing
+Serial lock → point the running Codex session at this guide → bring back its report**. This round
+preserves your teammate's overlays and build inputs. Removing overlays for a
+clean baseline is a possible later experiment, after the report; it is not
+part of today's update.
 
-> Read WORKSPACE-RECOVERY.md, BUILD-CONTEXT.yaml and BUILD-AGENT.md, inspect this existing workspace and logs, diagnose the setup failure, then repair and resume only the assigned unfinished environments while preserving completed builds, pinned inputs and shared root specs, and record any needed repository updates with evidence.
+## 1. Log in and update the existing workspace
 
-## Establish the current state
+On Fran's native login node, let active builds finish and stop other writers,
+including manual Spack commands. Exit old prepared shells; detaching tmux does
+not exit its shells. Start from a fresh login with no active Spack environment.
+Keep the site's `WORKDIR` and module setup. Enter Bash:
 
-1. Confirm the recorded system, workspace role, runtime pins and platform
-   compiler. Identify the unfinished environments from the operator's
-   assignment, installation status and recent logs; their names are not assumed.
-   Inspect all platform environments for pending overlay impacts, but keep the
-   retry queue limited to the assignment. Report other affected environments
-   separately. Check with the other builder that no Spack operation is active.
-2. Retain checksums of every existing `spack.yaml` and `spack.lock`, the current
-   overlay inventory/journal and the original failing command/output. Identify
-   intentional local recipe edits before refreshing or registering anything.
-   Record paths to retained evidence rather than dumping the full environment,
-   credentials or large unrelated logs.
-3. From the workspace root on the selected node, run:
+```bash
+bash
+```
 
-   ```bash
-   ./cse-build login overlay status
-   ./cse-build login status --surface platform
-   ```
+Paste the whole block below. Select the **existing Fran trial**, not a new trial.
+If its session is stored elsewhere, enter that existing `activate.sh` path.
+The block updates Stack Content to **`codex/cse-fast-login`**, previews the
+startup refresh and applies it only after a successful preview. It uses the
+saved values for this exact workspace and then opens a fresh prepared shell.
+A failure stops the subshell and leaves your login open; retain the exact error.
 
-   Keep the first failure in order. If entry fails before Spack starts, inspect
-   the launcher and recorded setup/module/group/cache paths. On the native host,
-   `./cse-agent-workspace` handles the recorded group for an hpc-workspace
-   container; inside that container use `cse-build` directly. Missing sources
-   on a restricted host need the source-transfer procedure, not a new solve.
+Only Stack Content needs pulling for this controls update. Stack Planning's
+matching branch is also `codex/cse-fast-login`, but pulling it is not required
+here. Existing Composer and Inspector binaries are sufficient. Keep the
+recorded Spack, builtin recipes, compiler/package versions, target and padding.
 
-Completion: the progress log identifies the failing command, the selected
-environments, preserved locks and the first substantive error, or the exact
-missing live evidence needed to reproduce it.
+The checkpoint saves existing manifest/lock checksums and a copy of the live
+package repository under a new private directory in `WORKDIR`. It is retained
+for inspection, not automatically restored or registered. No environment is
+re-rendered. The refresh can update runtime controls, initialize a missing
+inventory from current recipe bytes, select the existing per-builder cache and
+repair the known grouped-lockfile format gate; existing recipe bytes, specs,
+locks, catalog and installed packages are retained.
 
-## Adopt current controls, then make the smallest repair
+```bash
+(
+  set -e
+  set -o pipefail
+  cse_update_git() {
+    GIT_TERMINAL_PROMPT=0 GIT_ASKPASS=false GIT_EDITOR=false GIT_MERGE_AUTOEDIT=no \
+      command git --no-pager "$@"
+  }
 
-An older launcher needs the existing-trial **startup** refresh from Stack
-Content's `pilots/cse-pilot/STARTUP-PERMISSIONS.md`. Restore this workspace's saved
-operator session, select `codex/cse-fast-login`, preview with `--scope startup
---dry-run`, and apply only after that succeeds. Exit old prepared shells and
-stop writers first. A source checkout update alone does not update this
-workspace. Keep the original values, catalog, specs, locks, padding and pins;
-Composer and Inspector need no rebuild for this startup update.
+  if [ -n "${SPACK_ENV:-}" ]; then
+    printf 'Start from a fresh login shell with no active Spack environment.\n' >&2
+    exit 1
+  fi
 
-After entry works, follow `BUILD-AGENT.md`:
+  shopt -s nullglob
+  cse_session_root="${WORK_ROOT:-$HOME/STACK_TESTING}/operator-sessions"
+  cse_sessions=("$cse_session_root"/fran/*/activate.sh)
+  case ${#cse_sessions[@]} in
+    0)
+      read -r -p 'Full path to the existing Fran activate.sh: ' cse_session
+      ;;
+    1)
+      cse_session="${cse_sessions[0]}"
+      ;;
+    *)
+      PS3='Select the existing Fran trial to update: '
+      select cse_session in "${cse_sessions[@]}"; do
+        [ -n "$cse_session" ] && break
+      done
+      ;;
+  esac
+  test -r "$cse_session"
+  source "$cse_session"
 
-- An unchanged accepted lock needs `resume --environment COMPILER/LANE`.
-  Matching installed hashes are reused after interruption.
-- An intentional live recipe edit needs a package-selected `overlay reconcile`
-  preview and registration. A new fix needs a complete `overlay prepare`
-  candidate and reviewed `overlay apply`. Inspect the reported affected locks.
-- A missing lock needs selected `concretize`; a pending recipe impact needs
-  selected `concretize --reconcretize`. Inspect its graph delta before resuming.
-  A direct Spack solve does not clear CSE's pending recovery record.
+  printf '\nUpdating workspace: %s\nUsing values: %s\n' "$BUILD_WORKSPACE" "$BUILD_VALUES"
+  test -r "$BUILD_WORKSPACE/workspace-manifest.yaml"
+  test -r "$BUILD_VALUES"
+  test -x "$CSE_PYTHON"
+  test -r "$STACK_COMPOSER"
+  "$CSE_PYTHON" -c 'import yaml'
 
-For HDF5/NetCDF compression errors, compare the exact HDF5 hash/variants/prefix
-in NetCDF's existing concrete graph with the HDF5 prefix in its configure log.
-Inspect that installation's compression configuration. Multiple installed HDF5
-hashes are normal; zlib installed elsewhere does not prove compression support.
-Establish the selected producer and actual discovery paths before editing a
-recipe or rebuilding the affected dependency chain.
+  if ! cse_update_git -C "$CONTENT" diff --quiet || ! cse_update_git -C "$CONTENT" diff --cached --quiet; then
+    cse_update_git -C "$CONTENT" status --short
+    printf 'Stopped: stack-content has tracked local edits; no refresh was applied.\n' >&2
+    exit 1
+  fi
 
-Completion: the original selected operation passes, each recipe correction has
-its package diff and recovery record, and every changed lock has an explained
-graph delta. Retain successful earlier environments.
+  cse_update_git -C "$CONTENT" -c credential.helper= -c credential.interactive=false \
+    fetch https://github.com/ray12514/stack-content.git \
+    refs/heads/codex/cse-fast-login:refs/remotes/origin/codex/cse-fast-login
+  if cse_update_git -C "$CONTENT" show-ref --verify --quiet refs/heads/codex/cse-fast-login; then
+    if ! cse_update_git -C "$CONTENT" merge-base --is-ancestor \
+      refs/heads/codex/cse-fast-login refs/remotes/origin/codex/cse-fast-login; then
+      printf 'Stopped: the local rollout branch contains unpublished commits; preserve/review them before updating.\n' >&2
+      exit 1
+    fi
+    cse_update_git -C "$CONTENT" checkout --no-overwrite-ignore codex/cse-fast-login
+  else
+    cse_update_git -C "$CONTENT" checkout --no-overwrite-ignore -b codex/cse-fast-login --track origin/codex/cse-fast-login
+  fi
+  cse_update_git -C "$CONTENT" merge --ff-only --no-edit --no-overwrite-ignore origin/codex/cse-fast-login
 
-## Use Spack directly with an explicit boundary
+  : "${WORKDIR:?The site must supply WORKDIR}"
+  export CSE_DIAG_DIR
+  CSE_DIAG_DIR="$(mktemp -d "$WORKDIR/cse-fran-diagnosis.XXXXXX")"
+  chmod 700 "$CSE_DIAG_DIR"
+  find "$BUILD_WORKSPACE/environments" -type f \( -name spack.yaml -o -name spack.lock \) \
+    -exec sha256sum {} + > "$CSE_DIAG_DIR/environment-inputs.before.sha256"
+  tar -C "$BUILD_WORKSPACE" -cf "$CSE_DIAG_DIR/package-repos.before.tar" package-repos
+  printf 'Checkpoint: %s\n' "$CSE_DIAG_DIR"
 
-Enter `./cse-build login shell` for the recorded Spack runtime and configuration.
-Spack's `find`, `config get`, `config blame` and `location` commands can inspect
-the selected environment; specify its directory explicitly. Use `find` to read
-the accepted concretization before asking `spec` for a fresh resolution.
+  cse_refresh=(
+    "$CSE_PYTHON" "$CONTENT/pilots/cse-pilot/scripts/refresh-workspace-controls.py"
+    --composer "$STACK_COMPOSER"
+    --blueprint "$CONTENT/pilots/cse-pilot"
+    --values "$BUILD_VALUES"
+    --workspace "$BUILD_WORKSPACE"
+    --scope startup
+  )
+  "${cse_refresh[@]}" --dry-run
+  "${cse_refresh[@]}"
 
-Raw Spack commands bypass CSE's preflight, operation lock, recovery journal,
-pending-overlay bookkeeping and automatic batch sharing. A prepared shell
-provides configuration; it cannot prevent arbitrary manual mutations.
+  cd "$BUILD_WORKSPACE"
+  export CSE_PERMISSION_JOBS=4
+  printf '\nStartup update complete. Opening the updated CSE session.\n'
+  exec ./cse-build login shell
+)
+```
 
-Use CSE's selected solve/resume commands for changes to this managed workspace.
-For experiments with different specs, versions, repository/configuration edits,
-uninstall or garbage collection, use a separate scratch environment **and**
-private install tree, views/modules, caches and user configuration. A new
-environment directory alone still shares the configured store. Never run
-uninstall/GC against the trial's shared store as a learning exercise.
+Continue only after `Startup update complete` appears and the new prepared
+shell opens. That shell inherits `CSE_DIAG_DIR`. The guide is now also available
+as `WORKSPACE-RECOVERY.md` in the build workspace. If the checkout has local edits
+or unpublished rollout commits, the block stops; preserve those edits and
+report the error rather than resetting or stashing them.
 
-If manual mutations already occurred, stop writers, retain the changed files
-and logs, inspect overlay status and compare saved locks, then reconcile only
-reviewed changes through the selected CSE recovery route. With writers stopped,
-each owning builder runs `./cse-build login permissions` before handoff.
+## 2. Check that entry and status are now fast
 
-## Finish the handoff
+Run from the newly opened shell. The compiler name comes from its recorded
+values; confirm the printed environment is the intended CCE Serial environment.
 
-Run selected status after recovery. Use `./cse-build login verify` for the full
-release gate once all required environments are ready; it checks permissions
-without repairing them. Record unfinished environments or unresolved impacts
-explicitly rather than declaring release acceptance from a selected success.
+```bash
+export CSE_SERIAL_ENV="${PLATFORM_COMPILER_NAME:?Prepared CSE shell required}/serial"
+printf 'Workspace: %s\nSerial: %s\nEvidence: %s\n' \
+  "$CSE_BUILD_WORKSPACE" "$CSE_SERIAL_ENV" "$CSE_DIAG_DIR"
+test -r "environments/$CSE_SERIAL_ENV/spack.yaml"
+time ./cse-build login status --environment "$CSE_SERIAL_ENV" \
+  > "$CSE_DIAG_DIR/serial-status.log" 2>&1
+cse_status_rc=$?
+cat "$CSE_DIAG_DIR/serial-status.log"
+printf 'status exit: %s\n' "$cse_status_rc"
+./cse-build login overlay status > "$CSE_DIAG_DIR/overlay-status.log" 2>&1
+cse_overlay_rc=$?
+cat "$CSE_DIAG_DIR/overlay-status.log"
+printf 'overlay status exit: %s\n' "$cse_overlay_rc"
+```
 
-Update `BUILD-PROGRESS.md` with the exact next command, completed hashes, changed
-files, validation and any infrastructure blocker. For reusable fixes, list the
-owning repository, package paths, supporting evidence and remaining compiler
-validation. A launcher defect belongs in Stack Content; a renderer defect in
-Stack Composer; observed profile defects in Cluster Inspector; contracts and
-common procedures in Stack Planning. Preserve unrelated local edits when
-preparing those updates.
+Entry, status and shell exit no longer recursively repair the workspace and
+caches. A selected solve shares only that environment's files and its recovery
+records; overlay changes share recipes and their journal. Build/fetch/module
+batches still share their owned outputs at batch completion. This avoids the
+whole-tree permission pass on every concretization; live filesystem timing
+still needs observation.
+
+If either command fails, retain its log and proceed to the diagnostic agent.
+A stale/missing overlay inventory is different from a permission failure.
+Do not reconcile or remove overlays just to get past the error.
+
+If the error identifies actual owner/group access problems, stop all writers
+and have each builder who owns the affected files run this **once**, then retry
+status:
+
+```bash
+./cse-build login permissions --permission-jobs 4
+```
+
+This explicit maintenance can take time. Skip it when there is no access issue
+and no builder handoff to repair. It changes group/modes on owned generated
+content; it does not repair foreign-owned files or descend through installed
+prefixes. Retain the named paths/owners for the report if it fails. Never delete
+`.cse-maintenance.lock`; its presence is normal. A lock-in-use error needs the
+other operation to finish, not removal of its lock file.
+
+## 3. Check Serial without forcing a new baseline
+
+Run this selected check only if status and overlay inspection are clear. It
+keeps an existing lock. If no lock exists, it performs the ordinary selected
+solve and may create that missing Serial lock. It never forces replacement of
+an existing lock. If you want inspection alone, skip the command and go to step 4.
+
+```bash
+time ./cse-build login concretize --environment "$CSE_SERIAL_ENV" \
+  > "$CSE_DIAG_DIR/serial-concretize.log" 2>&1
+cse_solve_rc=$?
+cat "$CSE_DIAG_DIR/serial-concretize.log"
+printf 'concretize exit: %s\n' "$cse_solve_rc"
+sha256sum -c "$CSE_DIAG_DIR/environment-inputs.before.sha256" \
+  > "$CSE_DIAG_DIR/input-checksums.after.log" 2>&1
+cat "$CSE_DIAG_DIR/input-checksums.after.log"
+```
+
+`Keeping existing lock` means the retained-lock path passed, not that a fresh
+solver run or package build succeeded. A newly created lock was absent from the
+original checksum list. Completed locks and all existing manifests should still
+match. If the command asks for explicit selected reconcretization because of
+recipe impacts, keep that error for the agent. Do not add `--reconcretize`, use a
+raw Spack solve, edit a pending record, or install packages during this visit.
+
+Keep your teammate's overlays intact. They are shared by multiple environments,
+so permission correctness alone does not justify removing them. The later
+baseline proposal must identify which edits were experimental versus accepted,
+retain complete recipes and patches, and isolate the comparison from completed
+builds. The agent will propose that plan without executing it.
+
+## 4. Point the Codex session that is already running at this guide
+
+Keep your existing Codex session. No launcher, container entry, gateway update
+or agent-start script is needed.
+
+The source copy of this single file is
+`$CONTENT/pilots/cse-pilot/templates/WORKSPACE-RECOVERY.md`. Step 1 also installs
+it as `$BUILD_WORKSPACE/WORKSPACE-RECOVERY.md`. The workspace directory comes
+from the **existing saved Fran operator session**; do not guess a replacement
+path. If Codex was started before that session was activated, give it the
+printed workspace and guide paths explicitly because its environment will not
+inherit variables exported later in another shell.
+
+From the prepared shell, print the exact paths to paste into your existing
+Codex chat:
+
+```bash
+printf 'Workspace: %s\nRead: %s\nEvidence: %s\n' \
+  "$CSE_BUILD_WORKSPACE" "$CSE_BUILD_WORKSPACE/WORKSPACE-RECOVERY.md" "$CSE_DIAG_DIR"
+```
+
+Then paste this one-sentence instruction, replacing `WORKSPACE_PATH` and
+`EVIDENCE_PATH` with those printed paths:
+
+> Work in WORKSPACE_PATH, read its WORKSPACE-RECOVERY.md, and diagnose the Fran CCE Serial workspace using EVIDENCE_PATH and the existing configs, overlays, locks and build logs; verify the controls update and fast permission path, then report findings and a proposed baseline plan without changing recipes, specs, locks, packages, permissions, configuration or repository history.
+
+If step 1 stopped before installing the guide, point Codex at the source copy
+printed by `printf '%s\n' "$CONTENT/pilots/cse-pilot/templates/WORKSPACE-RECOVERY.md"`
+and the retained existing workspace. Report the failed update step first.
+This is an instruction to diagnose, not to restart or complete a build.
+
+## Workspace map for the agent
+
+All paths below are relative to the existing workspace root unless identified
+as runtime variables. Read `BUILD-CONTEXT.yaml` for actual names and roots; it
+is a navigation index, not an input to edit or a new blueprint to render.
+
+| What to inspect | Location |
+| --- | --- |
+| Recorded system, compiler/environment order, pins and deployment roots | `BUILD-CONTEXT.yaml` |
+| Workspace provenance and recorded input paths | `workspace-manifest.yaml` |
+| Optional retained values snapshot | `inputs/cse-trials-build-values.yaml`; older workspaces may lack it, so use the manifest's recorded values path |
+| CCE Serial root specs and accepted graph | `environments/<platform-compiler>/serial/spack.yaml`, `spack.lock` |
+| Other environments for comparison | `environments/*/*/spack.yaml`, `spack.lock` |
+| Effective machine configuration and includes | `configs/`; follow Serial's recorded includes |
+| Install tree and padding | `configs/common/config.yaml` |
+| Selected repository and builtin pin | `configs/common/repos.yaml` |
+| Live complete overlay recipes and support files | `package-repos/spack_repo/cse_trials/packages/` |
+| Recorded overlay hashes | `package-repos/overlay-inventory.json` |
+| Prior overlay changes/backups and affected-lock records | `.cse-overlay/<record>/record.json` and sibling files |
+| Prepared overlay candidates and provenance | `.cse-overlay-candidates/<candidate>/candidate.json` |
+| Solve/build recovery evidence | `.cse-build-recovery/<record>/recovery.json`, sibling `logs/` and saved manifests/locks |
+| Spack-owned concrete recipe snapshot, if present | `environments/<environment>/.spack-env/repos`; inspect, never edit |
+| Launcher, native agent entry and setup | `cse-build`, `cse-agent-workspace`, `env/setup-build-env.sh`, `env/workspace-shell.rc` |
+| Permission-sharing and selected build/recovery implementation | `env/share-generated-permissions.sh`, `scripts/workspace-permissions.py`, `scripts/workspace-build.py` |
+| Exact module/provider and host facts retained in the catalog | `catalog/profile.yaml`, `catalog/manifest.yaml` |
+| Active Spack, build stage and builder-specific cache in the prepared shell | `SPACK_ROOT`, `CSE_BUILD_STAGE`, `SPACK_MISC_CACHE_PATH`, `SPACK_USER_STATE_ROOT` |
+| Logs/checksums and recipe copy from this visit | `$CSE_DIAG_DIR`; if absent, locate the recent `cse-fran-diagnosis.*` directory under `WORKDIR` |
+
+## Agent task and stopping point
+
+This visit authorizes inspection and a report. It supersedes any broader
+finish-the-build wording in older handoff documents. Read the actual manifests,
+configuration, recipes and logs above as evidence; no other Markdown guide is
+required to understand the task.
+
+1. Confirm this is Fran, the existing restricted build workspace and the
+   assigned platform compiler's Serial environment. Establish which controls
+   were delivered and which failing step is recorded. Identify the other
+   unfinished environment if the evidence establishes it, but keep this visit
+   focused on Serial.
+2. Inspect the first substantive setup/solver/configure/link error, not the
+   trailing summary. Separate access/group problems, stale overlay inventory,
+   pending selected solves, missing source artifacts, runtime/module issues
+   and package defects. Use the retained input checksums to distinguish the
+   original state from this visit's permitted control update.
+3. Trace current overlay files against recorded inventory and recovery backups.
+   Identify accepted changes, intentional but unregistered changes, missing
+   support files and uncertain provenance. Report exact package paths and
+   affected environments. Do not register, apply, restore or remove anything.
+4. For the reported HDF5/NetCDF compression issue, trace the exact HDF5 hash,
+   variants and prefix selected by NetCDF's existing lock, then compare with
+   the prefix and compression configuration shown in the build/configure logs.
+   Multiple HDF5 installations are normal. Installed zlib elsewhere does not
+   establish that this HDF5 supports compression. If the live error differs,
+   follow that evidence rather than presuming this diagnosis.
+5. Inspect launcher/share helpers to confirm entry and status avoid recursive
+   maintenance and selected concretize shares only its environment and journal.
+   Keep whole-tree permission maintenance distinct from Spack solving latency.
+6. Propose the smallest next repair and, separately, a reversible clean-baseline
+   experiment for Serial if useful. Explain shared-repository/store impact and
+   what would be retained. No reinstall, full rebuild, forced solve, overlay
+   removal, compiler change, commit or push is authorized in this agent phase.
+
+Prefer existing files/logs. Some nominally informational Spack commands populate
+caches; if inspection would need a write or the existing sandbox blocks it,
+inspect the existing lock/config and operator-captured logs instead. Do not rerun finite `cse-build` commands
+inside the diagnostic phase: they acquire a maintenance lock or record/share
+outputs. Report a missing live measurement and the exact proposed operator
+command rather than loosening permissions.
+
+Return the findings **in the agent's final response**, so they can be brought
+back here without creating or editing a workspace report. Include:
+
+- Whether the startup refresh and fast permission path are verified, and the
+  evidence or limitation for that conclusion.
+- Serial's retained-lock/pending-overlay state and the first real failure.
+- The current overlay changes, provenance gaps and affected environments.
+- A ranked diagnosis, each supporting file/log and any missing evidence.
+- The smallest proposed next action and a separate baseline-comparison plan.
+- Any needed reusable update: repository, exact file/package and justification.
+
+Stop after the report. The operator will decide the next changes after review.
+Raw Spack mutations bypass CSE guards; future learning experiments need a
+separate environment plus its own store, configuration, caches and views/modules.
+An environment directory alone still uses the configured shared store.

@@ -13,11 +13,13 @@ and installs the current controls without replacing specs, locks, recipes,
 catalog or installed packages. Composer and Inspector need no rebuild for this
 update. The older initial-catalog sync below is not the existing-trial rollout.
 
-The update delivers `WORKSPACE-RECOVERY.md`, `BUILD-CONTEXT.yaml` and
-`BUILD-AGENT.md` into Fran's workspace. Open the prepared shell with
-`./cse-build login shell`, then use this agent prompt:
+The update delivers the complete current-visit procedure in
+`WORKSPACE-RECOVERY.md`, with the actual path index in `BUILD-CONTEXT.yaml`.
+Keep the Codex session already running; point it at the existing workspace and
+`WORKSPACE-RECOVERY.md`. The guide contains every update/check command and the
+diagnostic handoff. Use this agent prompt:
 
-> Read WORKSPACE-RECOVERY.md, BUILD-CONTEXT.yaml and BUILD-AGENT.md, inspect the existing Fran CCE workspace and logs, diagnose the setup failure, then repair and resume only the two unfinished CCE environments while preserving completed builds, pinned inputs and shared root specs, and record any needed repository updates with evidence.
+> Read WORKSPACE-RECOVERY.md in the existing Fran workspace, diagnose CCE Serial using the retained inputs, overlays and command logs, verify the startup update and fast permission path, and report findings and a proposed baseline plan without changing build inputs or packages.
 
 Identify the two environments from live state and the assignment. Current
 reports mention HDF5/NetCDF compression failures, but that is a lead to inspect,
