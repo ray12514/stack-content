@@ -1,223 +1,233 @@
-# Fran: update CSE controls, check Serial, then diagnose
+# Fran: agent-led controls update and Serial diagnosis
 
-This is the complete procedure for the current visit. Run the steps in order.
-You do not need to open other Markdown guides. The generated
-`BUILD-CONTEXT.yaml` supplies the actual workspace paths and pinned runtime;
-the path map and agent instructions are included below.
+## Copy this prompt into the agent already running on Fran
 
-The order is: **update controls → check startup/status → check the existing
-Serial lock → point the running Codex session at this guide → bring back its report**. This round
-preserves your teammate's overlays and build inputs. Removing overlays for a
-clean baseline is a possible later experiment, after the report; it is not
-part of today's update.
+Copy the entire text block below into your existing agent. The agent performs
+all terminal commands, source reconciliation, refresh and checks. No separate
+human shell commands, path substitutions or agent launcher are required.
 
-## 0. Return with local permission fixes
+```text
+Update the existing Fran CCE workspace using this single guide: locate its saved operator session and Stack Content checkout from the current workspace context, fetch https://github.com/ray12514/stack-content.git branch codex/cse-fast-login, and read pilots/cse-pilot/templates/WORKSPACE-RECOVERY.md from the fetched revision before changing files. Preserve BUILD-PROGRESS.md, local source/control edits, overlays, manifests and locks; compare our Fran permission fixes with upstream, perform the Git pull/merge and resolve conflicts hunk by hunk using the behavior and tests in the guide, retaining useful local fixes. Test the reconciled controls, finish any merge, preview and apply only the startup-controls refresh to the existing workspace, then run syntax, status, rejected-preflight, selected Serial concretization, permission and final verify checks as directed. Carry the authorized update through completion without handing terminal steps back to me; report the commits, reconciliation decisions, timings, test results and remaining Serial issues. Preserve existing specs, locks, overlays, versions, runtime pins and installed packages; propose any forced solve, ownership transfer or rebuild for later review. Do not push from Fran.
+```
 
-Use the Codex session already running on Fran. Local changes cannot be pushed
-back from Fran, so keep their evidence there and compare them before replacing
-any controls. A summary establishes the desired behavior; it does not establish
-that every local edit is redundant.
+## 0. Agent entry and checkpoint
 
-If the workspace copy of this guide is old, fetch the new guide without merging
-or replacing any source files. In the saved operator session, where `CONTENT`
-and `WORKDIR` are set, run:
+The remaining sections are instructions for that agent. This file contains the
+complete procedure and workspace map. `BUILD-CONTEXT.yaml` supplies actual
+paths and pinned runtime values; manifests and configs remain authoritative.
+The order is **locate → checkpoint → pull/reconcile → test → refresh controls →
+check Serial → report**. Keep the teammate's overlays and build inputs intact.
+
+Identify the current existing Fran trial from the agent's working directory,
+`workspace-manifest.yaml`, `BUILD-CONTEXT.yaml`, retained values and the saved
+operator session. Sessions normally live at
+`${WORK_ROOT:-$HOME/STACK_TESTING}/operator-sessions/fran/*/activate.sh`. Use the
+session matching this workspace; do not use interactive `read`/`select` or
+create a replacement trial. If several sessions exist, match recorded workspace
+paths and provenance. Ask only if those facts leave the target ambiguous.
+
+Use a fresh native-login Bash execution context with the site's `WORKDIR` and
+module initialization, no active `SPACK_ENV`, and source the discovered session
+there. Keep the selected session path and exported values in subsequent tool
+executions. An agent started earlier does not inherit another terminal's later
+exports. Each finite `cse-build login ACTION` prepares its own runtime; launching
+an interactive CSE shell or a new agent is unnecessary. Stop or wait for all
+workspace writers, including manual Spack processes, before changing controls;
+coordinate other builders rather than terminating their work.
+
+The session supplies `CONTENT`, `BUILD_WORKSPACE`, `BUILD_VALUES`, `CSE_PYTHON`
+and `STACK_COMPOSER`. Validate those paths against the workspace provenance.
+Fetch the guide into a private checkpoint outside workspace recovery history:
 
 ```bash
-(
-  set -e
-  : "${CONTENT:?Source the existing Fran activate.sh first}"
-  : "${WORKDIR:?Site WORKDIR required}"
-  GIT_TERMINAL_PROMPT=0 GIT_ASKPASS=false git -C "$CONTENT" \
-    -c credential.helper= -c credential.interactive=false \
-    fetch https://github.com/ray12514/stack-content.git refs/heads/codex/cse-fast-login
-  cse_return_guide="$(mktemp "$WORKDIR/cse-fran-recovery.XXXXXX.md")"
-  chmod 600 "$cse_return_guide"
-  git -C "$CONTENT" show FETCH_HEAD:pilots/cse-pilot/templates/WORKSPACE-RECOVERY.md \
-    > "$cse_return_guide"
-  printf 'Tell the running agent to read: %s\n' "$cse_return_guide"
+: "${CONTENT:?Existing operator session required}"
+: "${BUILD_WORKSPACE:?Existing operator session required}"
+: "${WORKDIR:?Site WORKDIR required}"
+cse_update_git() {
+  GIT_TERMINAL_PROMPT=0 GIT_ASKPASS=false GIT_EDITOR=false GIT_MERGE_AUTOEDIT=no \
+    command git --no-pager "$@"
+}
+export CSE_DIAG_DIR
+CSE_DIAG_DIR="$(mktemp -d "$WORKDIR/cse-fran-diagnosis.XXXXXX")"
+chmod 700 "$CSE_DIAG_DIR"
+cse_update_git -C "$CONTENT" -c credential.helper= -c credential.interactive=false \
+  fetch https://github.com/ray12514/stack-content.git \
+  refs/heads/codex/cse-fast-login:refs/remotes/origin/codex/cse-fast-login
+cse_update_git -C "$CONTENT" show \
+  origin/codex/cse-fast-login:pilots/cse-pilot/templates/WORKSPACE-RECOVERY.md \
+  > "$CSE_DIAG_DIR/WORKSPACE-RECOVERY.md"
+printf 'Workspace: %s\nGuide and evidence: %s\n' "$BUILD_WORKSPACE" "$CSE_DIAG_DIR"
+```
+
+Read that fetched guide before integrating changes. The command only fetches;
+it does not replace local source or generated workspace controls. Check each
+command's exit status and retain the exact failure before taking a dependent
+step. Save the initial state in the same checkpoint:
+
+```bash
+cse_update_git -C "$CONTENT" status --short > "$CSE_DIAG_DIR/source-status.before.txt"
+cse_update_git -C "$CONTENT" rev-parse HEAD > "$CSE_DIAG_DIR/source-head.before.txt"
+cse_update_git -C "$CONTENT" show-ref > "$CSE_DIAG_DIR/source-refs.before.txt"
+cse_update_git -C "$CONTENT" diff --binary > "$CSE_DIAG_DIR/source-working.before.patch"
+cse_update_git -C "$CONTENT" diff --cached --binary > "$CSE_DIAG_DIR/source-staged.before.patch"
+cse_update_git -C "$CONTENT" bundle create "$CSE_DIAG_DIR/source-history.before.bundle" --all HEAD
+cse_controls=(cse-build env scripts)
+for cse_note in BUILD-PROGRESS.md WORKSPACE-RECOVERY.md BUILD-CONTEXT.yaml; do
+  [ ! -f "$BUILD_WORKSPACE/$cse_note" ] || cse_controls+=("$cse_note")
+done
+tar -C "$BUILD_WORKSPACE" -cf "$CSE_DIAG_DIR/controls.before.tar" "${cse_controls[@]}"
+shopt -s nullglob
+cse_inputs=("$BUILD_WORKSPACE"/environments/*/*/spack.yaml "$BUILD_WORKSPACE"/environments/*/*/spack.lock)
+[ "${#cse_inputs[@]}" -gt 0 ]
+sha256sum -- "${cse_inputs[@]}" > "$CSE_DIAG_DIR/environment-inputs.before.sha256"
+tar -C "$BUILD_WORKSPACE" -cf "$CSE_DIAG_DIR/package-repos.before.tar" package-repos
+```
+
+Also copy each relevant untracked source/control file named by `git status`
+into the checkpoint before integration. Preserve its relative path and bytes.
+Inspect `BUILD-PROGRESS.md` and the patches; a summary does not prove every
+local fix is redundant. Checkpoint only the named live inputs/controls, not
+whole historical recovery trees. Completion: target/session verified, writers
+quiescent, fetched guide read, and local edits and original input bytes saved.
+
+## 1. Agent pull, reconciliation, tests and startup refresh
+
+Only Stack Content needs updating to deliver controls. Stack Planning's matching
+branch is also `codex/cse-fast-login`, but pulling it is optional. Existing
+Composer/Inspector binaries and recorded build values stay in use. Keep Spack,
+builtin, compiler/package versions, target, paths and padding unchanged.
+
+Inspect the current branch, staged/working edits, upstream diff and unique
+local commits before pulling. Integrate `codex/cse-fast-login` in the existing
+source checkout. If a merge/rebase is already active, save its conflicting
+files and index-stage versions, resolve and finish it before starting another
+pull. If it is already the selected branch, a clean fast-forward can
+use this command; with divergence it deliberately performs a merge:
+
+```bash
+cse_update_git -C "$CONTENT" -c credential.helper= -c credential.interactive=false \
+  pull --no-rebase --no-edit https://github.com/ray12514/stack-content.git codex/cse-fast-login
+```
+
+Make the reviewed relevant source edits mergeable first: checkpoint them in a
+local commit or stash only the named edited paths, preserving unrelated work
+and the original staged/unstaged distinction in the saved patches. Local
+checkpoint and merge commits are authorized; use
+`Ravon Venters <ray12514@gmail.com>` for author and committer. If a different
+branch is checked out, inspect its relationship to the rollout branch and
+preserve its commits before switching or integrating. Do not merge unrelated
+branch work blindly. Reapply any saved relevant edits after the pull and resolve
+those conflicts too; keep the stash/patch until validation succeeds. Local
+divergence is a reconciliation task, not a reason to stop at a fast-forward
+gate. No push from Fran is needed.
+
+For an existing or newly started merge/rebase, inspect its status, conflicting
+files, both versions and commit intent. Resolve each hunk, preserving both
+useful intents where possible. Review every unique local permission fix against
+the following required behavior, using tests to settle the result:
+
+- Entry/exit and routine read-only commands check bounded roots. A rejected
+  preflight triggers no recursive output-permission repair.
+- Routine mutations share only actual recorded writes and their ancestors,
+  including partial outputs and child Spack writes. A newly moved output
+  subtree may be traversed; unrelated environments, cache/view/module trees and
+  historical recovery snapshots are excluded. Keep the original failure code.
+- A selected solve touches only its chosen environment. Before changing inputs,
+  check ownership only in its live `.spack-env/repos`; a foreign owner gets an
+  actionable recovery error. An unchanged retained lock skips that scan.
+- Only explicit writer-stop `permissions` performs full recursive handoff
+  repair; final `verify` retains the full read-only release check. Raw Spack
+  commands remain outside CSE's output tracking and maintenance-lock guards.
+
+Compare source templates and helpers with upstream; compare the saved generated
+controls against a refresh preview rendered for this workspace's actual values.
+Prioritize `cse-build`, `env/share-generated-permissions.sh`, permission/build/
+overlay/recovery helpers, both output trackers and any local generator edits.
+Preserve a useful local fix when it meets this contract and tests; replace a
+redundant or conflicting implementation with the validated behavior and record
+why. Avoid whole-repository `ours`/`theirs`, `reset --hard`, deletion of untracked
+files and piecemeal replacement of the generated runtime. Move required fixes
+into the owning source templates/helpers so the refresh retains them.
+
+Run the repository's relevant tests on the reconciled source, fix failures
+caused by integration, then stage only reviewed resolutions and finish the
+merge/rebase or source-edit commit. Verify no conflict markers or unmerged
+index entries remain and run `git diff --check`. The core regression command is:
+
+```bash
+cd "$CONTENT"
+PYTHONDONTWRITEBYTECODE=1 "$CSE_PYTHON" -m pytest \
+  pilots/cse-pilot/tests/test_routine_permission_outputs.py \
+  pilots/cse-pilot/tests/test_workspace_permissions.py \
+  pilots/cse-pilot/tests/test_workspace_build.py \
+  pilots/cse-pilot/tests/test_workspace_overlay.py \
+  pilots/cse-pilot/tests/test_overlay_recovery.py \
+  pilots/cse-pilot/tests/test_toolchain_templates.py \
+  pilots/cse-pilot/tests/test_startup_refresh_cli.py \
+  pilots/cse-pilot/tests/test_refresh_workspace_controls.py -q
+```
+
+Use an existing suitable test Python, or create an isolated test environment in
+`CSE_DIAG_DIR` with the repositories' documented test dependencies and the
+recorded Composer source if the build Python lacks them. Preserve the live
+Spack/runtime Python. Some tests need process-session inspection and local
+multiprocessing sockets; retain an actual host-policy block as a limitation,
+not as a passing test. The upstream suite passed 261 tests before this handoff;
+that does not replace validation of a locally reconciled implementation.
+
+Once source integration is complete and tests pass, preview and apply the
+startup refresh together. This updates controls and the guide without
+re-rendering the environment. It can initialize a missing inventory from current
+recipe bytes, select the per-builder cache and repair the known grouped-lockfile
+format gate; inspect those proposed changes against the retained baseline.
+
+```bash
+cse_refresh=(
+  "$CSE_PYTHON" "$CONTENT/pilots/cse-pilot/scripts/refresh-workspace-controls.py"
+  --composer "$STACK_COMPOSER"
+  --blueprint "$CONTENT/pilots/cse-pilot"
+  --values "$BUILD_VALUES"
+  --workspace "$BUILD_WORKSPACE"
+  --scope startup
 )
+"${cse_refresh[@]}" --dry-run > "$CSE_DIAG_DIR/refresh-preview.log" 2>&1
+cat "$CSE_DIAG_DIR/refresh-preview.log"
 ```
 
-Paste this sentence into that agent, replacing `GUIDE_PATH` with the printed
-path:
-
-> Read GUIDE_PATH, locate the existing Fran CCE workspace from its saved operator session, preserve and compare its local permission-control changes and BUILD-PROGRESS.md against upstream, follow this guide to update only the controls and diagnose Serial, and report issues without changing overlays, specs, existing locks, package versions or installed packages.
-
-The agent should follow these reconciliation rules before step 1 applies a
-refresh:
-
-1. Stop writers, locate the actual source checkout and workspace, and inspect
-   `git status`, source diffs, generated controls and `BUILD-PROGRESS.md`. Save
-   source patches, any locally committed changes, untracked edited controls and
-   copies of generated controls outside the workspace's recovery history. Step
-   1 creates the initial checkpoint even if its clean-source gate stops.
-2. Fetch first and compare; do not run a blind `git pull` on dirty files. Compare
-   local source changes with the fetched templates and compare local generated
-   controls with a startup-refresh preview rendered for this workspace's saved
-   values. Focus on `cse-build`, `env/share-generated-permissions.sh`,
-   `scripts/workspace-permissions.py`, `scripts/workspace-build.py`, overlay and
-   recovery helpers, and both output-tracker scripts. Check any local generator
-   edits too. Rendered shell files must be compared with rendered upstream
-   controls, not raw Jinja templates.
-3. Use upstream's recorded-output cleanup and selected-snapshot ownership
-   preflight for conflicting permission hunks. Preserve any separate useful
-   local fix in the checkpoint and report it for upstream integration. Only
-   redundant control edits may be discarded after their patch/copy is saved.
-   Do not choose `ours` or `theirs` for the entire repository, use
-   `reset --hard`, or delete untracked files. Generated controls are updated
-   together by the refresh, not by copying a few scripts over an old runtime.
-4. For uncommitted redundant source edits, restore only the reviewed source
-   paths to their current checked-in version, then fast-forward to fetched
-   upstream. If local commits diverge, first save their commit IDs and a Git
-   bundle, compare every unique commit, and report the exact integration needed;
-   the updater's fast-forward gate will stop. Do not invent a merge conflict
-   where the changes exist only in generated workspace files. No push from
-   Fran is required. Existing locks, overlays, journals and progress stay on
-   Fran throughout.
-
-## 1. Log in and update the existing workspace
-
-On Fran's native login node, let active builds finish and stop other writers,
-including manual Spack commands. Exit old prepared shells; detaching tmux does
-not exit its shells. Start from a fresh login with no active Spack environment.
-Keep the site's `WORKDIR` and module setup. Enter Bash:
+Check that the preview succeeded and affects only the documented startup
+scope. Compare it with the saved local controls, then apply and confirm the
+original checksums and overlay bytes remain intact:
 
 ```bash
-bash
+"${cse_refresh[@]}" > "$CSE_DIAG_DIR/refresh-apply.log" 2>&1
+cat "$CSE_DIAG_DIR/refresh-apply.log"
+cd "$BUILD_WORKSPACE"
+export CSE_BUILD_WORKSPACE="$BUILD_WORKSPACE"
+export CSE_PERMISSION_JOBS=4
+export CSE_SERIAL_ENV
+CSE_SERIAL_ENV="$("$CSE_PYTHON" - <<'PYTHON'
+import os
+from pathlib import Path
+import yaml
+context = yaml.safe_load((Path(os.environ['BUILD_WORKSPACE']) / 'BUILD-CONTEXT.yaml').read_text())
+compiler = context['surfaces']['platform']['compiler']
+print(compiler + '/serial')
+PYTHON
+)"
+printf 'Updated workspace: %s\nSelected Serial: %s\n' "$BUILD_WORKSPACE" "$CSE_SERIAL_ENV"
 ```
 
-Paste the whole block below. Select the **existing Fran trial**, not a new trial.
-If its session is stored elsewhere, enter that existing `activate.sh` path.
-The block updates Stack Content to **`codex/cse-fast-login`**, previews the
-startup refresh and applies it only after a successful preview. It uses the
-saved values for this exact workspace and then opens a fresh prepared shell.
-A failure stops the subshell and leaves your login open; retain the exact error.
-
-Only Stack Content needs pulling for this controls update. Stack Planning's
-matching branch is also `codex/cse-fast-login`, but pulling it is not required
-here. Existing Composer and Inspector binaries are sufficient. Keep the
-recorded Spack, builtin recipes, compiler/package versions, target and padding.
-
-The checkpoint saves existing manifest/lock checksums and a copy of the live
-package repository under a new private directory in `WORKDIR`. It is retained
-for inspection, not automatically restored or registered. No environment is
-re-rendered. The refresh can update runtime controls, initialize a missing
-inventory from current recipe bytes, select the existing per-builder cache and
-repair the known grouped-lockfile format gate; existing recipe bytes, specs,
-locks, catalog and installed packages are retained.
-
-```bash
-(
-  set -e
-  set -o pipefail
-  cse_update_git() {
-    GIT_TERMINAL_PROMPT=0 GIT_ASKPASS=false GIT_EDITOR=false GIT_MERGE_AUTOEDIT=no \
-      command git --no-pager "$@"
-  }
-
-  if [ -n "${SPACK_ENV:-}" ]; then
-    printf 'Start from a fresh login shell with no active Spack environment.\n' >&2
-    exit 1
-  fi
-
-  shopt -s nullglob
-  cse_session_root="${WORK_ROOT:-$HOME/STACK_TESTING}/operator-sessions"
-  cse_sessions=("$cse_session_root"/fran/*/activate.sh)
-  case ${#cse_sessions[@]} in
-    0)
-      read -r -p 'Full path to the existing Fran activate.sh: ' cse_session
-      ;;
-    1)
-      cse_session="${cse_sessions[0]}"
-      ;;
-    *)
-      PS3='Select the existing Fran trial to update: '
-      select cse_session in "${cse_sessions[@]}"; do
-        [ -n "$cse_session" ] && break
-      done
-      ;;
-  esac
-  test -r "$cse_session"
-  source "$cse_session"
-
-  printf '\nUpdating workspace: %s\nUsing values: %s\n' "$BUILD_WORKSPACE" "$BUILD_VALUES"
-  test -r "$BUILD_WORKSPACE/workspace-manifest.yaml"
-  test -r "$BUILD_VALUES"
-  test -x "$CSE_PYTHON"
-  test -r "$STACK_COMPOSER"
-  "$CSE_PYTHON" -c 'import yaml'
-
-  : "${WORKDIR:?The site must supply WORKDIR}"
-  export CSE_DIAG_DIR
-  CSE_DIAG_DIR="$(mktemp -d "$WORKDIR/cse-fran-diagnosis.XXXXXX")"
-  chmod 700 "$CSE_DIAG_DIR"
-  cse_update_git -C "$CONTENT" status --short > "$CSE_DIAG_DIR/source-status.before.txt"
-  cse_update_git -C "$CONTENT" rev-parse HEAD > "$CSE_DIAG_DIR/source-head.before.txt"
-  cse_update_git -C "$CONTENT" diff --binary > "$CSE_DIAG_DIR/source-working.before.patch"
-  cse_update_git -C "$CONTENT" diff --cached --binary > "$CSE_DIAG_DIR/source-staged.before.patch"
-  cse_controls=(cse-build env scripts)
-  for cse_note in BUILD-PROGRESS.md WORKSPACE-RECOVERY.md BUILD-CONTEXT.yaml; do
-    [ ! -f "$BUILD_WORKSPACE/$cse_note" ] || cse_controls+=("$cse_note")
-  done
-  tar -C "$BUILD_WORKSPACE" -cf "$CSE_DIAG_DIR/controls.before.tar" "${cse_controls[@]}"
-  cse_inputs=("$BUILD_WORKSPACE"/environments/*/*/spack.yaml "$BUILD_WORKSPACE"/environments/*/*/spack.lock)
-  [ "${#cse_inputs[@]}" -gt 0 ]
-  sha256sum -- "${cse_inputs[@]}" > "$CSE_DIAG_DIR/environment-inputs.before.sha256"
-  tar -C "$BUILD_WORKSPACE" -cf "$CSE_DIAG_DIR/package-repos.before.tar" package-repos
-  printf 'Checkpoint: %s\n' "$CSE_DIAG_DIR"
-
-  if ! cse_update_git -C "$CONTENT" diff --quiet || ! cse_update_git -C "$CONTENT" diff --cached --quiet; then
-    cse_update_git -C "$CONTENT" status --short
-    printf 'Stopped: stack-content has tracked local edits; no refresh was applied.\n' >&2
-    exit 1
-  fi
-
-  cse_update_git -C "$CONTENT" -c credential.helper= -c credential.interactive=false \
-    fetch https://github.com/ray12514/stack-content.git \
-    refs/heads/codex/cse-fast-login:refs/remotes/origin/codex/cse-fast-login
-  if cse_update_git -C "$CONTENT" show-ref --verify --quiet refs/heads/codex/cse-fast-login; then
-    if ! cse_update_git -C "$CONTENT" merge-base --is-ancestor \
-      refs/heads/codex/cse-fast-login refs/remotes/origin/codex/cse-fast-login; then
-      printf 'Stopped: the local rollout branch contains unpublished commits; preserve/review them before updating.\n' >&2
-      exit 1
-    fi
-    cse_update_git -C "$CONTENT" checkout --no-overwrite-ignore codex/cse-fast-login
-  else
-    cse_update_git -C "$CONTENT" checkout --no-overwrite-ignore -b codex/cse-fast-login --track origin/codex/cse-fast-login
-  fi
-  cse_update_git -C "$CONTENT" merge --ff-only --no-edit --no-overwrite-ignore origin/codex/cse-fast-login
-
-  cse_refresh=(
-    "$CSE_PYTHON" "$CONTENT/pilots/cse-pilot/scripts/refresh-workspace-controls.py"
-    --composer "$STACK_COMPOSER"
-    --blueprint "$CONTENT/pilots/cse-pilot"
-    --values "$BUILD_VALUES"
-    --workspace "$BUILD_WORKSPACE"
-    --scope startup
-  )
-  "${cse_refresh[@]}" --dry-run
-  "${cse_refresh[@]}"
-
-  cd "$BUILD_WORKSPACE"
-  export CSE_PERMISSION_JOBS=4
-  printf '\nStartup update complete. Opening the updated CSE session.\n'
-  exec ./cse-build login shell
-)
-```
-
-Continue only after `Startup update complete` appears and the new prepared
-shell opens. That shell inherits `CSE_DIAG_DIR`. The guide is now also available
-as `WORKSPACE-RECOVERY.md` in the build workspace. If the checkout has local edits
-or unpublished rollout commits, the block stops; preserve those edits and
-return to section 0's reconciliation rules before retrying the update.
+Each new finite launcher invocation uses the refreshed controls. Continue
+through the checks below; the agent remains in charge of execution. Completion:
+source pull and reconciliation finished, required tests passed, startup preview
+reviewed and refresh applied, original build inputs preserved.
 
 ## 2. Check that entry and status are now fast
 
-Run from the newly opened shell. The compiler name comes from its recorded
-values; confirm the printed environment is the intended CCE Serial environment.
+Run from the existing workspace in the agent's saved operator-session context.
+Confirm the printed environment is the intended CCE Serial environment.
 
 ```bash
-export CSE_SERIAL_ENV="${PLATFORM_COMPILER_NAME:?Prepared CSE shell required}/serial"
 printf 'Workspace: %s\nSerial: %s\nEvidence: %s\n' \
   "$CSE_BUILD_WORKSPACE" "$CSE_SERIAL_ENV" "$CSE_DIAG_DIR"
 test -r "environments/$CSE_SERIAL_ENV/spack.yaml"
@@ -244,7 +254,8 @@ on a rejected command and 1.5 seconds for concretization cleanup. These are
 prior live observations, not a timing guarantee for the new upstream controls;
 retain new timings and the exact commands in `BUILD-PROGRESS.md`.
 
-If either command fails, retain its log and proceed to the diagnostic agent.
+If either command fails, retain its log and diagnose the failure in this same
+agent session. Continue independent read-only checks where possible.
 A stale/missing overlay inventory is different from a permission failure.
 Do not reconcile or remove overlays just to get past the error.
 
@@ -287,7 +298,8 @@ all environments to work around this error.
 Run this selected check only if status and overlay inspection are clear. It
 keeps an existing lock. If no lock exists, it performs the ordinary selected
 solve and may create that missing Serial lock. It never forces replacement of
-an existing lock. If you want inspection alone, skip the command and go to step 4.
+an existing lock. If preflight rejects it, retain that error and continue the diagnosis; do not
+force a new solve.
 
 ```bash
 { time ./cse-build login concretize --environment "$CSE_SERIAL_ENV"; } \
@@ -351,36 +363,14 @@ baseline proposal must identify which edits were experimental versus accepted,
 retain complete recipes and patches, and isolate the comparison from completed
 builds. The agent will propose that plan without executing it.
 
-## 4. Point the Codex session that is already running at this guide
+## 4. Complete the agent handoff report
 
-Keep your existing Codex session. No launcher, container entry, gateway update
-or agent-start script is needed.
-
-The source copy of this single file is
-`$CONTENT/pilots/cse-pilot/templates/WORKSPACE-RECOVERY.md`. Step 1 also installs
-it as `$BUILD_WORKSPACE/WORKSPACE-RECOVERY.md`. The workspace directory comes
-from the **existing saved Fran operator session**; do not guess a replacement
-path. If Codex was started before that session was activated, give it the
-printed workspace and guide paths explicitly because its environment will not
-inherit variables exported later in another shell.
-
-From the prepared shell, print the exact paths to paste into your existing
-Codex chat:
-
-```bash
-printf 'Workspace: %s\nRead: %s\nEvidence: %s\n' \
-  "$CSE_BUILD_WORKSPACE" "$CSE_BUILD_WORKSPACE/WORKSPACE-RECOVERY.md" "$CSE_DIAG_DIR"
-```
-
-Then paste this one-sentence instruction, replacing `WORKSPACE_PATH` and
-`EVIDENCE_PATH` with those printed paths:
-
-> Work in WORKSPACE_PATH, read its WORKSPACE-RECOVERY.md, and diagnose the Fran CCE Serial workspace using EVIDENCE_PATH and the existing configs, overlays, locks and build logs; verify the controls update and fast permission path, then report findings and a proposed baseline plan without changing recipes, specs, locks, packages, permissions, configuration or repository history.
-
-If step 1 stopped before installing the guide, keep using the freshly fetched
-guide from section 0 and the retained existing workspace; the source copy may
-still be old. Report the failed update step first.
-This is an instruction to diagnose, not to restart or complete a build.
+Continue in the same agent session. Record the source revision before and after,
+any checkpoint/merge commits, each conflict decision, test command/results,
+refresh evidence and timings. Update the existing `BUILD-PROGRESS.md` with this
+controls-update evidence while retaining prior entries. Diagnose remaining
+Serial issues using the map and scope below, then return the findings to the
+operator. No separate agent launch or manual terminal handoff is needed.
 
 ## Workspace map for the agent
 
@@ -412,11 +402,12 @@ is a navigation index, not an input to edit or a new blueprint to render.
 
 ## Agent task and stopping point
 
-The controls update, checkpoints and nonforced selected checks above are
-authorized. After that, the investigation phase authorizes inspection and a
-report. It supersedes any broader finish-the-build wording in older handoff
-documents. Read the actual manifests,
-configuration, recipes and logs above as evidence; no other Markdown guide is
+The source pull/reconciliation and local integration commits, controls update,
+checkpoints, test setup and nonforced selected checks above are authorized.
+After that, the investigation phase authorizes inspection and a report. It
+supersedes any broader finish-the-build wording in older handoff documents.
+Read the actual manifests, configuration, recipes and logs above as evidence;
+no other Markdown guide is
 required to understand the task.
 
 1. Confirm this is Fran, the existing restricted build workspace and the
@@ -445,7 +436,9 @@ required to understand the task.
 6. Propose the smallest next repair and, separately, a reversible clean-baseline
    experiment for Serial if useful. Explain shared-repository/store impact and
    what would be retained. No reinstall, full rebuild, forced solve, overlay
-   removal, compiler change, commit or push is authorized in this agent phase.
+   removal, compiler change or further source commit is authorized in this
+   diagnostic phase; the source integration commits above are permitted. Do not
+   push from Fran.
 
 Direct manual Spack commands bypass CSE's output tracker and ownership
 preflight, and do not automatically participate in its maintenance lock.
@@ -465,7 +458,7 @@ outputs. Report a missing live measurement and the exact proposed operator
 command rather than loosening permissions.
 
 Return the findings **in the agent's final response**, so they can be brought
-back here without creating or editing a workspace report. Include:
+back here. Retain the update evidence in the existing `BUILD-PROGRESS.md`. Include:
 
 - Whether the startup refresh and fast permission path are verified, and the
   evidence or limitation for that conclusion.
