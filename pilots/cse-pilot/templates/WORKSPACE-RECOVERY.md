@@ -6,8 +6,10 @@ Source the existing saved operator `activate.sh`, then enter the existing
 workspace. Stop all writers first. If a Spack environment is active, run
 `spack env deactivate`. Paste this Bash block to pull the published fixes and
 refresh controls; existing recipes, specs, locks and installed packages are
-retained. Git stops on overlapping edits or divergence so those can be reviewed
-before replacement. Keep that exact error rather than forcing a reset.
+retained. The Git merge retains local commits and stops on conflicts or
+overlapping edits before controls are replaced. If it stops, keep that exact
+error and resolve the source differences; do not force a reset or replace
+whole files with `ours`/`theirs`.
 
 ```bash
 (
@@ -21,7 +23,8 @@ before replacement. Keep that exact error rather than forcing a reset.
   git -C "$CONTENT" fetch https://github.com/ray12514/stack-content.git \
     refs/heads/codex/cse-fast-login:refs/remotes/origin/codex/cse-fast-login
   git -C "$CONTENT" checkout codex/cse-fast-login
-  git -C "$CONTENT" merge --ff-only origin/codex/cse-fast-login
+  git -C "$CONTENT" -c user.name="Ravon Venters" \
+    -c user.email="ray12514@gmail.com" merge --no-edit origin/codex/cse-fast-login
   cse_update=(
     "$CSE_PYTHON" "$CONTENT/pilots/cse-pilot/scripts/refresh-workspace-controls.py"
     --composer "$STACK_COMPOSER" --blueprint "$CONTENT/pilots/cse-pilot"
@@ -39,9 +42,49 @@ startup controls and their bounded metadata. The status check avoids recursive
 permission maintenance. Do not repeat the full `permissions` repair or full
 `verify` scan for this controls-only update; those remain explicit handoff and
 release operations when needed later.
-This update delivers both the receiving-builder snapshot handoff and the MPI
-namespace fix. The remaining sections give the complete checks and workspace
-map, plus an optional prompt for a future agent session.
+This update delivers the receiving-builder snapshot handoff, MPI namespace
+fix and live Spack dashboard support during resume. The remaining sections
+give the complete checks and workspace map, plus an optional prompt for a
+future agent session.
+
+## MPI resume: live job server and build logs
+
+Fran's reported `Inappropriate ioctl for device` during MPI resume stopped
+occurring when the operator appended `< /dev/null`, but that workaround also
+disables Spack's keyboard controls. The previous resume wrapper redirected the
+dashboard into a file while starting Spack in a separate session without its
+own controlling terminal. Updated controls give interactive commands their
+own terminal, forward keyboard input and display the dashboard live while
+retaining both output streams in the command log. Terminal dimensions follow
+resizes, and the operator terminal settings are restored on exit.
+
+Let an already running build finish before refreshing controls. After the
+controls update, run resume normally in an interactive terminal. Replace the
+placeholder with the exact recorded environment name:
+
+```bash
+./cse-build login resume --environment '<compiler>/<mpi-lane>'
+```
+
+Spack's `+` / `-` keys change the target job count; `n` / `p` select package
+logs, `v` switches between the overview and selected logs, and `/` filters by
+package name or hash prefix. Spack can adjust the job count when it owns the
+job server; an inherited parent job server can limit those adjustments.
+
+Updated controls print `Spack resume log: PATH` before starting the child. In
+a second terminal, you can also follow the printed path:
+
+```bash
+tail -f '/exact/path/printed/for/the/resume.log'
+```
+
+The logs live under `.cse-build-recovery/<record>/logs/`; package-specific
+build logs also remain available. Redirecting stdin or stdout intentionally
+selects the noninteractive logged path instead of the dashboard; commands
+capturing structured results use that path too. The abbreviated Fran error
+does not identify the exact Spack terminal-control call that failed. No lock
+change, reconcretization or full permission scan is required for this
+terminal-handling correction.
 
 ## Optional: prompt for an existing agent session
 

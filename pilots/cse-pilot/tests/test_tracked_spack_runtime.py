@@ -119,6 +119,102 @@ print('LOCKED_MPI_ROOTS_VALIDATED')
     assert (selected / "spack.lock").read_bytes() == before
 
 
+def test_logged_tracked_spack_child_skips_interactive_terminal_input(pinned_runtime):
+    import pty
+
+    root, selected, spack, environment, _ = pinned_runtime
+    runner = root / 'terminal.py'
+    runner.write_text('''import importlib.util, json, os, sys
+from pathlib import Path
+root = Path(os.environ['CSE_BUILD_WORKSPACE'])
+spec = importlib.util.spec_from_file_location('workspace_build', root / 'scripts/workspace-build.py')
+helper = importlib.util.module_from_spec(spec)
+spec.loader.exec_module(helper)
+assert sys.stdin.isatty(), 'fixture must supply terminal input to the parent'
+directory = root / '.cse-build-recovery/terminal'
+directory.mkdir(parents=True)
+record = {'spack': os.environ['CSE_TEST_PINNED_SPACK'], 'commands': []}
+code = ('import json,os,sys; from spack.new_installer import TerminalState; '
+        'print(json.dumps({"interactive":TerminalState.stdin_is_interactive(),'
+        '"eof":sys.stdin.read() == "","separate_session":os.getsid(0) == os.getpid()}))')
+output = helper._recovery().command(record, directory,
+    ['-e', str(root / 'environments/cce/mpi'), 'python', '-c', code], 'resume-terminal', capture=True)
+reported = json.loads(next(line for line in output.splitlines() if line.startswith('{')))
+assert reported == {'interactive': False, 'eof': True, 'separate_session': True}, reported
+assert record['commands'][0]['session_checked']
+print('TRACKED_SPACK_INPUT_ISOLATED')
+''')
+    environment['PYTHONPATH'] = str(root / 'scripts') + (
+        os.pathsep + environment['PYTHONPATH'] if environment.get('PYTHONPATH') else '')
+    before = (selected / 'spack.lock').read_bytes()
+    master, slave = pty.openpty()
+    try:
+        result = subprocess.run([str(spack), 'python', '-m', 'workspace_output_tracker',
+                                 'python', str(runner)], stdin=slave, env=environment,
+                                capture_output=True, text=True, timeout=30)
+    finally:
+        os.close(master)
+        os.close(slave)
+    assert result.returncode == 0, result.stdout + result.stderr
+    assert 'TRACKED_SPACK_INPUT_ISOLATED' in result.stdout
+    assert (selected / 'spack.lock').read_bytes() == before
+
+
+def test_logged_tracked_spack_keeps_dashboard_and_job_adjustment(pinned_runtime):
+    from test_overlay_recovery import run_with_terminal
+
+    root, selected, spack, environment, _ = pinned_runtime
+    probe = root / 'dashboard.py'
+    probe.write_text('''import json, os, selectors, sys
+from spack.new_installer import BuildStatus, JobServer, TerminalState
+assert sys.stdin.isatty() and sys.stdout.isatty()
+assert os.tcgetpgrp(0) == os.getpgrp()
+selector = selectors.DefaultSelector()
+status = BuildStatus(0)
+jobs = JobServer(2)
+terminal = TerminalState(selector, status)
+try:
+    terminal.setup()
+    reader = terminal.create_stdin_reader()
+    print('JOB_SERVER_READY', flush=True)
+    assert any(key.data == 'stdin' for key, events in selector.select(10))
+    assert reader.read() == '+'
+    jobs.increase_parallelism()
+    status.set_jobs(jobs.num_jobs, jobs.target_jobs)
+    status.update(finalize=True)
+    print('TRACKED_SPACK_DASHBOARD_OK', flush=True)
+    assert jobs.num_jobs == jobs.target_jobs == 3
+finally:
+    terminal.teardown_input()
+    jobs.close()
+    selector.close()
+''')
+    runner = root / 'dashboard-runner.py'
+    runner.write_text('''import importlib.util, os
+from pathlib import Path
+root = Path(os.environ['CSE_BUILD_WORKSPACE'])
+spec = importlib.util.spec_from_file_location('workspace_build', root / 'scripts/workspace-build.py')
+helper = importlib.util.module_from_spec(spec)
+spec.loader.exec_module(helper)
+directory = root / '.cse-build-recovery/dashboard'
+directory.mkdir(parents=True)
+record = {'spack': os.environ['CSE_TEST_PINNED_SPACK'], 'commands': []}
+helper._recovery().command(record, directory,
+    ['-e', str(root / 'environments/cce/mpi'), 'python', str(root / 'dashboard.py')], 'resume')
+assert record['commands'][0]['session_checked']
+''')
+    environment['PYTHONPATH'] = str(root / 'scripts') + (
+        os.pathsep + environment['PYTHONPATH'] if environment.get('PYTHONPATH') else '')
+    before = (selected / 'spack.lock').read_bytes()
+    result, output, sent = run_with_terminal(
+        [str(spack), 'python', '-m', 'workspace_output_tracker', 'python', str(runner)], environment)
+    assert result == 0, output
+    assert sent and 'TRACKED_SPACK_DASHBOARD_OK' in output
+    log = (root / '.cse-build-recovery/dashboard/logs/0000-resume.log').read_text()
+    assert 'TRACKED_SPACK_DASHBOARD_OK' in log
+    assert (selected / 'spack.lock').read_bytes() == before
+
+
 def test_handoff_allows_real_spack_provenance_copy_without_foreign_chmod(pinned_runtime):
     root, selected, spack, environment, _ = pinned_runtime
     runner = root / 'handoff.py'

@@ -6,6 +6,9 @@ from pathlib import Path
 import subprocess
 import sys
 import signal
+import select
+import struct
+import termios
 import time
 
 import pytest
@@ -115,6 +118,212 @@ def record(recovery):
 
 def fingerprint(root):
     return {p.relative_to(root).as_posix(): (hashlib.sha256(p.read_bytes()).hexdigest(), p.stat().st_mtime_ns) for p in root.rglob('*') if p.is_file()}
+
+
+def run_with_terminal(argv, environment, trigger=b'JOB_SERVER_READY', keys=b'+', resize=None):
+    import errno
+    import fcntl
+    import pty
+
+    master, slave = pty.openpty()
+    before = termios.tcgetattr(slave)
+    fcntl.ioctl(slave, termios.TIOCSWINSZ, struct.pack('HHHH', 33, 101, 0, 0))
+    process = subprocess.Popen(argv, stdin=slave, stdout=slave, stderr=slave, env=environment)
+    output = bytearray()
+    sent = False
+    try:
+        deadline = time.monotonic() + 30
+        while time.monotonic() < deadline:
+            readable, _, _ = select.select([master], [], [], 0.05)
+            if readable:
+                try:
+                    data = os.read(master, 65536)
+                except OSError as error:
+                    if error.errno != errno.EIO:
+                        raise
+                    break
+                if not data:
+                    break
+                output.extend(data)
+                if not sent and trigger in output:
+                    if resize:
+                        columns, rows = resize
+                        fcntl.ioctl(slave, termios.TIOCSWINSZ, struct.pack('HHHH', rows, columns, 0, 0))
+                    os.write(master, keys)
+                    sent = True
+            elif process.poll() is not None:
+                break
+        assert process.poll() is not None, 'interactive command did not finish: ' + output.decode(errors='replace')
+        after = termios.tcgetattr(slave)
+        # macOS can set PENDIN when restoring cooked input; it is transient
+        # kernel input-queue state, not an operator terminal mode we changed.
+        for settings in (before, after):
+            settings[3] &= ~getattr(termios, 'PENDIN', 0)
+        assert after == before, 'operator terminal settings were not restored'
+        return process.returncode, output.decode(errors='replace'), sent
+    finally:
+        if process.poll() is None:
+            process.kill()
+            process.wait()
+        os.close(master)
+        os.close(slave)
+
+
+@pytest.mark.parametrize('child_exit,resize', [(0, None), (7, None), (0, (120, 40))])
+def test_logged_command_keeps_live_dashboard_keyboard_and_output(tmp_path, child_exit, resize):
+    candidate = tmp_path / 'candidate'
+    candidate.mkdir()
+    probe = tmp_path / 'probe.py'
+    probe.write_text('''import json, os, sys, tty
+assert sys.stdin.isatty() and sys.stdout.isatty() and sys.stderr.isatty(), 'dashboard requires terminal input/output'
+assert os.tcgetpgrp(0) == os.getpgrp(), 'child must own its controlling terminal'
+tty.setcbreak(0)
+print('JOB_SERVER_READY', flush=True)
+key = os.read(0, 1).decode()
+print(json.dumps({'key': key, 'columns': os.get_terminal_size().columns,
+                  'rows': os.get_terminal_size().lines,
+                  'separate_session': os.getsid(0) == os.getpid()}), flush=True)
+print('PACKAGE_BUILD_DIAGNOSTIC', file=sys.stderr, flush=True)
+sys.exit(int(sys.argv[1]))
+''')
+    runner = tmp_path / 'runner.py'
+    runner.write_text('''import importlib.util, sys
+from pathlib import Path
+spec = importlib.util.spec_from_file_location('recovery', sys.argv[1])
+helper = importlib.util.module_from_spec(spec)
+spec.loader.exec_module(helper)
+record = {'spack': sys.executable, 'commands': []}
+try:
+    helper.command(record, Path(sys.argv[2]), [sys.argv[3], sys.argv[4]], 'resume')
+except helper.RecoveryError:
+    assert int(sys.argv[4]) != 0
+else:
+    assert int(sys.argv[4]) == 0
+''')
+    environment = os.environ.copy()
+    environment.pop('CSE_OUTPUT_RECEIPT', None)
+    result, output, sent = run_with_terminal(
+        [sys.executable, str(runner), str(HELPER), str(candidate), str(probe), str(child_exit)],
+        environment, resize=resize)
+    assert result == 0, output
+    assert sent, output
+    state = json.loads((candidate / 'recovery.json').read_text())
+    entry = state['commands'][0]
+    log = (candidate / entry['log']).read_text()
+    reported = json.loads(next(line for line in log.splitlines() if line.startswith('{')))
+    columns, rows = resize or (101, 33)
+    assert reported == {'key': '+', 'columns': columns, 'rows': rows, 'separate_session': True}
+    assert 'PACKAGE_BUILD_DIAGNOSTIC' in log and 'PACKAGE_BUILD_DIAGNOSTIC' in output
+    assert 'Spack resume log: ' + str(candidate / entry['log']) in output
+    assert entry['returncode'] == child_exit
+    assert entry['session_checked'] is True and entry['workers_remaining'] == []
+
+
+def test_live_dashboard_ctrl_c_stops_separate_worker_and_restores_terminal(tmp_path):
+    candidate = tmp_path / 'candidate'
+    candidate.mkdir()
+    marker = tmp_path / 'worker.json'
+    probe = tmp_path / 'probe.py'
+    probe.write_text('''import json, os, subprocess, sys, time
+worker = subprocess.Popen([sys.executable, '-c', 'import os,time; os.setpgrp(); time.sleep(60)'])
+time.sleep(0.1)
+open(sys.argv[1], 'w').write(json.dumps({'pid': worker.pid, 'pgid': os.getpgid(worker.pid)}))
+print('JOB_SERVER_READY', flush=True)
+worker.wait()
+''')
+    runner = tmp_path / 'runner.py'
+    runner.write_text('''import importlib.util, sys
+from pathlib import Path
+spec = importlib.util.spec_from_file_location('recovery', sys.argv[1])
+helper = importlib.util.module_from_spec(spec)
+spec.loader.exec_module(helper)
+record = {'spack': sys.executable, 'commands': []}
+try:
+    helper.command(record, Path(sys.argv[2]), [sys.argv[3], sys.argv[4]], 'resume')
+except helper.RecoveryError:
+    print('INTERRUPTED_BUILD_STOPPED', flush=True)
+else:
+    raise AssertionError('interrupt did not reach the build')
+''')
+    environment = os.environ.copy()
+    environment.pop('CSE_OUTPUT_RECEIPT', None)
+    worker = None
+    try:
+        result, output, sent = run_with_terminal(
+            [sys.executable, str(runner), str(HELPER), str(candidate), str(probe), str(marker)],
+            environment, keys=b'\x03')
+        assert result == 0 and sent and 'INTERRUPTED_BUILD_STOPPED' in output, output
+        worker = json.loads(marker.read_text())
+        entry = json.loads((candidate / 'recovery.json').read_text())['commands'][0]
+        assert entry['returncode'] != 0
+        assert entry['session_checked'] is True and entry['workers_remaining'] == []
+        live = subprocess.run(['ps', '-p', str(worker['pid']), '-o', 'stat='], capture_output=True, text=True)
+        assert not live.stdout.strip() or live.stdout.strip().startswith('Z')
+    finally:
+        if worker is None and marker.exists():
+            worker = json.loads(marker.read_text())
+        if worker:
+            try:
+                os.killpg(worker['pgid'], signal.SIGKILL)
+            except ProcessLookupError:
+                pass
+
+
+@pytest.mark.parametrize('child_exit', [0, 7])
+def test_logged_command_detaches_terminal_input_and_retains_exit_status(tmp_path, child_exit):
+    import pty
+
+    candidate = tmp_path / 'candidate'
+    candidate.mkdir()
+    probe = tmp_path / 'probe.py'
+    probe.write_text('''import json, os, sys
+terminal = sys.stdin.isatty()
+print(json.dumps({'terminal': terminal,
+                  'eof': not terminal and sys.stdin.read() == '',
+                  'separate_session': os.getsid(0) == os.getpid()}))
+print('PACKAGE_BUILD_PROGRESS', flush=True)
+print('PACKAGE_BUILD_DIAGNOSTIC', file=sys.stderr, flush=True)
+sys.exit(int(sys.argv[1]))
+''')
+    runner = tmp_path / 'runner.py'
+    runner.write_text('''import importlib.util, json, sys
+from pathlib import Path
+spec = importlib.util.spec_from_file_location('recovery', sys.argv[1])
+helper = importlib.util.module_from_spec(spec)
+spec.loader.exec_module(helper)
+candidate = Path(sys.argv[2])
+record = {'spack': sys.executable, 'commands': []}
+assert sys.stdin.isatty(), 'fixture must supply an interactive parent'
+try:
+    helper.command(record, candidate, [sys.argv[3], sys.argv[4]], 'resume')
+except helper.RecoveryError as error:
+    assert int(sys.argv[4]) != 0, str(error)
+else:
+    assert int(sys.argv[4]) == 0, 'child failure was swallowed'
+print(json.dumps(record))
+''')
+    environment = os.environ.copy()
+    environment.pop('CSE_OUTPUT_RECEIPT', None)
+    master, slave = pty.openpty()
+    try:
+        result = subprocess.run([sys.executable, str(runner), str(HELPER), str(candidate),
+                                 str(probe), str(child_exit)], stdin=slave,
+                                capture_output=True, text=True, env=environment, timeout=15)
+    finally:
+        os.close(master)
+        os.close(slave)
+    ok(result)
+    state = json.loads(result.stdout.splitlines()[-1])
+    entry = state['commands'][0]
+    log = (candidate / entry['log']).read_text()
+    report = json.loads(next(line for line in log.splitlines() if line.startswith('{')))
+    assert report == {'terminal': False, 'eof': True, 'separate_session': True}
+    assert 'PACKAGE_BUILD_PROGRESS' in log
+    assert 'PACKAGE_BUILD_DIAGNOSTIC' in log
+    assert 'Spack resume log: ' + str(candidate / entry['log']) in result.stdout
+    assert entry['returncode'] == child_exit
+    assert entry['session_checked'] is True
+    assert entry['workers_remaining'] == []
 
 
 @pytest.mark.parametrize('recovery', [6, 7], indirect=True, ids=['lock-v6', 'grouped-lock-v7'])

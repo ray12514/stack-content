@@ -7,18 +7,23 @@ No command changes the source workspace, its locks, views, modules or prefixes.
 import argparse
 import ast
 import contextlib
+import errno
 import fcntl
 import hashlib
 import importlib.util
 import json
 import os
 from pathlib import Path
+import pty
 import re
+import select
 import signal
 import shutil
 import subprocess
 import sys
+import termios
 import time
+import tty
 
 try:
     import spack.util.spack_yaml as yaml
@@ -277,6 +282,106 @@ def terminate_session(process, session_id):
     return sorted(members())
 
 
+def _write_all(fd, data):
+    while data:
+        written = os.write(fd, data)
+        if written == 0:
+            raise RecoveryError("terminal relay write made no progress")
+        data = data[written:]
+
+
+def _terminal_window(master, previous):
+    size = fcntl.ioctl(sys.stdout.fileno(), termios.TIOCGWINSZ, b"\0" * 8)
+    if size != previous:
+        fcntl.ioctl(master, termios.TIOCSWINSZ, size)
+    return size
+
+
+def _spawn_logged_command(argv, environment, candidate, output, interactive):
+    if not interactive:
+        return subprocess.Popen(argv, stdin=subprocess.DEVNULL, stdout=output,
+                                stderr=subprocess.STDOUT, env=environment,
+                                cwd=str(candidate), start_new_session=True), None
+    master, slave = pty.openpty()
+    try:
+        termios.tcsetattr(slave, termios.TCSANOW, termios.tcgetattr(sys.stdin.fileno()))
+        _terminal_window(slave, None)
+        # After setsid, acquire this child's own terminal before exec. A Python
+        # bootstrap avoids preexec_fn locks in a potentially threaded parent.
+        bootstrap = ("import fcntl,os,sys,termios; "
+                     "fcntl.ioctl(0,termios.TIOCSCTTY,0); "
+                     "os.tcsetpgrp(0,os.getpgrp()); "
+                     "os.execvpe(sys.argv[1],sys.argv[1:],os.environ)")
+        process = subprocess.Popen([sys.executable, "-c", bootstrap] + argv,
+                                   stdin=slave, stdout=slave, stderr=slave,
+                                   env=environment, cwd=str(candidate), start_new_session=True)
+    except BaseException:
+        os.close(master)
+        raise
+    finally:
+        os.close(slave)
+    return process, master
+
+
+def _relay_terminal(process, master, output):
+    """Keep Spack's live dashboard/keys while retaining its output in the log."""
+    input_fd, output_fd = sys.stdin.fileno(), sys.stdout.fileno()
+    original = termios.tcgetattr(input_fd)
+    input_open = True
+    size = None
+    try:
+        sys.stdout.flush()
+        tty.setraw(input_fd)
+        while process.poll() is None:
+            size = _terminal_window(master, size)
+            readers = [master, input_fd] if input_open else [master]
+            readable, _, _ = select.select(readers, [], [], 0.1)
+            # Resize before forwarding a key; the child's dashboard must see
+            # the current dimensions even if the operator resized mid-wait.
+            size = _terminal_window(master, size)
+            if master in readable:
+                try:
+                    data = os.read(master, 65536)
+                except OSError as error:
+                    if error.errno != errno.EIO:
+                        raise
+                    break
+                if not data:
+                    break
+                output.write(data)
+                output.flush()
+                _write_all(output_fd, data)
+            if input_open and input_fd in readable:
+                data = os.read(input_fd, 65536)
+                if data:
+                    try:
+                        _write_all(master, data)
+                    except OSError as error:
+                        if error.errno != errno.EIO or process.poll() is None:
+                            raise
+                        break
+                else:
+                    input_open = False
+        # Drain the exited child's remaining output without waiting on an
+        # orphan that inherited the terminal. Session cleanup handles workers.
+        deadline = time.monotonic() + 1
+        while time.monotonic() < deadline and select.select([master], [], [], 0)[0]:
+            try:
+                data = os.read(master, 65536)
+            except OSError as error:
+                if error.errno != errno.EIO:
+                    raise
+                break
+            if not data:
+                break
+            output.write(data)
+            output.flush()
+            _write_all(output_fd, data)
+        return process.wait()
+    finally:
+        termios.tcsetattr(input_fd, termios.TCSANOW, original)
+
+
 def command(record, candidate, args, label, capture=False):
     environment = os.environ.copy()
     environment.pop("SPACK_ENV", None)
@@ -298,14 +403,15 @@ def command(record, candidate, args, label, capture=False):
              "started": time.time()}
     record["commands"].append(entry)
     save(candidate, record)
-    with logfile.open("w") as output:
-        process = subprocess.Popen(entry["argv"], stdout=output, stderr=subprocess.STDOUT,
-                                   env=environment, cwd=str(candidate), start_new_session=True)
-        entry["pid"] = process.pid
-        entry["session_id"] = process.pid
-        save(candidate, record)
+    print("Spack {} log: {}".format(label, logfile), flush=True)
+    interactive = not capture and sys.stdin.isatty() and sys.stdout.isatty()
+    with logfile.open("wb") as output:
+        process, master = _spawn_logged_command(entry["argv"], environment, candidate, output, interactive)
         try:
-            result = process.wait()
+            entry["pid"] = process.pid
+            entry["session_id"] = process.pid
+            save(candidate, record)
+            result = _relay_terminal(process, master, output) if master is not None else process.wait()
         except BaseException:
             previous_handler = signal.signal(signal.SIGTERM, signal.SIG_IGN)
             try:
@@ -322,6 +428,9 @@ def command(record, candidate, args, label, capture=False):
                     .format(remaining)
                 )
             raise
+        finally:
+            if master is not None:
+                os.close(master)
     remaining = session_members(entry["session_id"])
     if remaining is None:
         raise RecoveryError(
