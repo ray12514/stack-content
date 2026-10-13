@@ -148,49 +148,114 @@ def _environment(workspace, name):
 
 
 def _check_snapshot_ownership(environment_path):
-    """Check only the selected live provenance tree before Spack rewrites it.
+    """Plan copy-on-write for foreign files in the selected live provenance.
 
-    Group write access cannot authorize Spack's chmod on another owner's files.
-    Never follow links or inspect journals and historical recovery snapshots.
+    Existing shared directories can remain owned by the previous builder. Spack
+    needs writable directories and owned files for its provenance-file chmod.
+    This preflight never modifies files or inspects historical snapshots.
     """
     anchor = environment_path / ".spack-env"
     try:
         info = anchor.lstat()
     except FileNotFoundError:
-        return
+        return []
     except OSError as error:
         raise BuildError("cannot inspect environment snapshot {}: {}".format(anchor, error))
     if not stat.S_ISDIR(info.st_mode):
         raise BuildError("environment snapshot parent is not a safe directory: " + str(anchor))
-    pending = [anchor / "repos"]
+    root = anchor / "repos"
+    pending = [root]
     uid = os.geteuid()
+    foreign = []
     while pending:
         path = pending.pop()
         try:
             info = path.lstat()
         except FileNotFoundError:
-            if path == anchor / "repos":
-                return
+            if path == root:
+                return []
             raise BuildError("environment snapshot changed during ownership preflight: " + str(path))
         except OSError as error:
             raise BuildError("cannot inspect environment snapshot {}: {}".format(path, error))
         if stat.S_ISLNK(info.st_mode):
             raise BuildError("environment snapshot contains an unsafe symlink: " + str(path))
-        if info.st_uid != uid:
-            raise BuildError(
-                "foreign-owned environment recipe snapshot: {} (owner uid {}, builder uid {}). "
-                "Spack may chmod provenance files even when group-writable. Stop writers; "
-                "ask the owning builder to perform the selected solve, or have an administrator "
-                "transfer ownership of only {} to the receiving builder. Group permission repair "
-                "alone cannot resolve this. Preserve the snapshot and lock; see WORKSPACE-RECOVERY.md."
-                .format(path, info.st_uid, uid, anchor / "repos")
-            )
         if stat.S_ISDIR(info.st_mode):
+            if not os.access(str(path), os.R_OK | os.W_OK | os.X_OK):
+                raise BuildError(
+                    "environment snapshot directory needs read/write/search access: {} "
+                    "(owner uid {}). Stop writers and ask its owner to run permissions; "
+                    "preserve the snapshot and lock.".format(path, info.st_uid)
+                )
             try:
                 with os.scandir(str(path)) as entries:
                     pending.extend(Path(entry.path) for entry in entries)
             except OSError as error:
                 raise BuildError("cannot inspect environment snapshot {}: {}".format(path, error))
+        elif stat.S_ISREG(info.st_mode) and path != root:
+            if not os.access(str(path), os.R_OK):
+                raise BuildError("environment snapshot file is not readable: " + str(path))
+            if info.st_uid != uid:
+                parent = path.parent.lstat()
+                if parent.st_mode & stat.S_ISVTX and parent.st_uid != uid:
+                    raise BuildError("sticky snapshot directory prevents builder handoff: " + str(path.parent))
+                foreign.append((path, info))
+        else:
+            raise BuildError("environment snapshot contains an unsafe entry: " + str(path))
+    return sorted(foreign, key=lambda item: str(item[0]))
+
+
+def _snapshot_identity(info):
+    return (info.st_dev, info.st_ino, info.st_size, info.st_mtime_ns, info.st_ctime_ns)
+
+
+def _share_snapshot_files(environment_path, foreign, record_dir, record, recovery):
+    """Replace foreign provenance files with byte-identical builder-owned files.
+
+    Each replacement is atomic in its existing shared parent directory. A
+    partial handoff is safe to retry: recipe bytes are unchanged, and the prior
+    bytes/ownership metadata are retained in the selected solve's record.
+    """
+    root = environment_path / ".spack-env/repos"
+    for path, before in foreign:
+        relative = path.relative_to(root)
+        backup_root = record_dir / "snapshot-handoff.before"
+        staged_root = record_dir / "snapshot-handoff.staged"
+        if (backup_root / relative).exists():
+            attempt = secrets.token_hex(4)
+            backup_root = record_dir / ("snapshot-handoff.before-" + attempt)
+            staged_root = record_dir / ("snapshot-handoff.staged-" + attempt)
+        backup = backup_root / relative
+        staged = staged_root / relative
+        try:
+            flags = os.O_RDONLY | getattr(os, "O_NOFOLLOW", 0)
+            with os.fdopen(os.open(str(path), flags), "rb") as source:
+                if _snapshot_identity(os.fstat(source.fileno())) != _snapshot_identity(before):
+                    raise BuildError("environment snapshot changed before builder handoff: " + str(path))
+                content = source.read()
+                if _snapshot_identity(os.fstat(source.fileno())) != _snapshot_identity(before):
+                    raise BuildError("environment snapshot changed during builder handoff: " + str(path))
+            backup.parent.mkdir(parents=True, exist_ok=True)
+            recovery.atomic_write(backup, content)
+            staged.parent.mkdir(parents=True, exist_ok=True)
+            recovery.atomic_write(staged, content)
+            os.chmod(str(staged), 0o770 if before.st_mode & 0o111 else 0o660)
+            entry = {
+                "path": str(path), "backup": str(backup), "staged": str(staged),
+                "owner_uid": before.st_uid, "group_gid": before.st_gid,
+                "mode": stat.S_IMODE(before.st_mode), "sha256": recovery.digest(content),
+                "receiving_uid": os.geteuid(), "status": "prepared",
+            }
+            record.setdefault("snapshot_handoff", []).append(entry)
+            recovery.save(record_dir, record)
+            if _snapshot_identity(path.lstat()) != _snapshot_identity(before):
+                raise BuildError("environment snapshot changed before atomic handoff: " + str(path))
+            os.replace(str(staged), str(path))
+            entry["status"] = "replaced"
+            recovery.save(record_dir, record)
+        except OSError as error:
+            raise BuildError("cannot hand off environment snapshot file {}: {}".format(path, error))
+    if foreign:
+        print("Prepared {} recipe snapshot files for receiving builder".format(len(foreign)))
 
 
 def _record_paths(workspace):
@@ -541,7 +606,7 @@ def concretize(args):
     recovery = _recovery()
     overlay = _workspace_overlay()
     overlay.check_workspace(workspace, [args.environment], action="concretize")
-    _check_snapshot_ownership(environment_path)
+    snapshot_handoff = _check_snapshot_ownership(environment_path)
     record_dir, record = _select_record(workspace, "concretize", args.environment, args.spack, recovery)
     _resume_interrupted(record_dir, record, environment_path, recovery)
     if not record.get("baseline"):
@@ -573,6 +638,7 @@ def concretize(args):
         command.append("-f")
     command += ["--fresh", "-j", "1"]
     try:
+        _share_snapshot_files(environment_path, snapshot_handoff, record_dir, record, recovery)
         recovery.atomic_write(manifest, manifest_before)
         _isolate_manifest(manifest, record_dir, recovery)
         record["temporary_manifest_sha256"] = _sha256(manifest)

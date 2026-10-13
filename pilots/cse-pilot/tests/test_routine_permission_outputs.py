@@ -3,6 +3,7 @@ import os
 import stat
 import subprocess
 from pathlib import Path
+import pytest
 
 from test_startup_refresh_cli import make_workspace, runtime_fixture
 
@@ -233,7 +234,8 @@ def test_launcher_reconcile_shares_selected_live_edits_not_old_recipes(tmp_path,
     assert stat.S_IMODE(old_cache.stat().st_mode) == 0o600
 
 
-def test_multiprocessing_build_workers_record_source_outputs(tmp_path):
+@pytest.mark.parametrize("entry_point", ["script", "module"])
+def test_multiprocessing_build_workers_record_source_outputs(tmp_path, entry_point):
     import json
     import sys
     from test_toolchain_templates import TEMPLATE_ROOT
@@ -260,10 +262,13 @@ if __name__ == '__main__':
     workspace.mkdir()
     receipt = tmp_path / 'receipt'
     receipt.write_text('')
-    result = subprocess.run([sys.executable, str(TEMPLATE_ROOT / 'scripts/workspace-output-tracker.py'),
-                             'python', str(script)],
+    entry = ([str(TEMPLATE_ROOT / 'scripts/workspace-output-tracker.py')] if entry_point == 'script'
+             else ['-m', 'workspace_output_tracker'])
+    result = subprocess.run([sys.executable] + entry + ['python', str(script)],
                             env=dict(os.environ, CSE_BUILD_WORKSPACE=str(workspace),
-                                     CSE_OUTPUT_RECEIPT=str(receipt), PYTHONDONTWRITEBYTECODE='1'),
+                                     CSE_OUTPUT_RECEIPT=str(receipt), PYTHONDONTWRITEBYTECODE='1',
+                                     PYTHONPATH=str(TEMPLATE_ROOT / 'scripts') +
+                                     (os.pathsep + os.environ['PYTHONPATH'] if os.environ.get('PYTHONPATH') else '')),
                             capture_output=True, text=True, timeout=60)
     assert result.returncode == 0, result.stdout + result.stderr
     entries = set()

@@ -623,10 +623,13 @@ show_status() {
 
 cse_run_spack() {
 {% if values.workspace.role == 'build' and values.permissions.write == 'group' %}
-  [ -r "$CSE_WORKSPACE_ROOT/scripts/workspace-output-tracker.py" ] || fail \
+  [ -r "$CSE_WORKSPACE_ROOT/scripts/workspace_output_tracker.py" ] || fail \
     "output tracker is missing; refresh workspace startup controls"
   cse_start_output_tracking
-  spack python "$CSE_WORKSPACE_ROOT/scripts/workspace-output-tracker.py" "$@"
+  # Spack's script entry eagerly loads repositories before trailing -e flags.
+  # Its module entry leaves them lazy until the tracked selected command starts.
+  PYTHONPATH="$CSE_WORKSPACE_ROOT/scripts${PYTHONPATH:+:$PYTHONPATH}" \
+    spack python -m workspace_output_tracker "$@"
 {% else %}
   spack "$@"
 {% endif %}

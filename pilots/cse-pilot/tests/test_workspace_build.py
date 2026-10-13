@@ -203,34 +203,120 @@ def test_snapshot_ownership_checks_only_selected_live_repos(workspace, monkeypat
     assert len(visited) == 4
 
 
-def test_foreign_snapshot_rejects_solve_before_any_input_or_journal_write(workspace, monkeypatch):
+def test_receiving_builder_reconcretizes_foreign_snapshot_without_chmodding_it(workspace, monkeypatch):
     root, spack = workspace
+    monkeypatch.setenv("PATH", str(root.parent / "test-bin") + os.pathsep + os.environ.get("PATH", ""))
     selected = root / "environments/cce/common"
     recipe = selected / ".spack-env/repos/cse_trials/packages/tiny/package.py"
     write(recipe, "original recipe")
     recipe.chmod(0o660)  # Group write does not authorize another builder's chmod.
-    before = fingerprint(root)
+    directories = [path for path in recipe.parents if path == selected / ".spack-env"
+                   or selected / ".spack-env" in path.parents]
+    for path in directories:
+        path.chmod(0o2770)
+    inode_before = recipe.stat().st_ino
+    other = root / "environments/gcc/common/spack.lock"
+    other_before = other.read_bytes()
     original = Path.lstat
 
     def foreign_owner(path):
         info = original(path)
-        if path == recipe:
-            fields = list(info)
-            fields[4] = os.geteuid() + 1
-            return os.stat_result(fields)
+        if path in directories or (path == recipe and info.st_ino == inode_before):
+            return SimpleNamespace(**{
+                name: os.geteuid() + 1 if name == "st_uid" else getattr(info, name)
+                for name in ("st_mode", "st_uid", "st_gid", "st_dev", "st_ino", "st_size",
+                             "st_mtime_ns", "st_ctime_ns")
+            })
         return info
 
     monkeypatch.setattr(Path, "lstat", foreign_owner)
+    original_chmod = os.chmod
+
+    def owner_chmod(path, *arguments, **kwargs):
+        assert Path(path).lstat().st_uid == os.geteuid(), "chmod on another builder's file"
+        return original_chmod(path, *arguments, **kwargs)
+
+    monkeypatch.setattr(WORKSPACE_BUILD.os, "chmod", owner_chmod)
     args = SimpleNamespace(workspace=root, environment="cce/common", spack=str(spack), reconcretize=True)
-    with pytest.raises(WORKSPACE_BUILD.BuildError, match="foreign-owned environment recipe snapshot") as error:
-        WORKSPACE_BUILD.concretize(args)
-    assert str(recipe) in str(error.value)
-    assert "Group permission repair alone cannot resolve this" in str(error.value)
-    assert fingerprint(root) == before
-    assert records(root) == []
+    WORKSPACE_BUILD.concretize(args)
+    assert recipe.read_text() == "original recipe"
+    assert recipe.stat().st_ino != inode_before
+    assert recipe.lstat().st_uid == os.geteuid()
+    assert other.read_bytes() == other_before
+    assert NEW in json.loads((selected / "spack.lock").read_text())["concrete_specs"]
+    directory = records(root)[0].parent
+    assert (directory / "snapshot-handoff.before/cse_trials/packages/tiny/package.py").read_text() == "original recipe"
+    record = json.loads((directory / "recovery.json").read_text())
+    assert record["snapshot_handoff"][0]["owner_uid"] == os.geteuid() + 1
     args.reconcretize = False
     WORKSPACE_BUILD.concretize(args)  # An unchanged retained lock does not rewrite provenance.
+    assert len(records(root)) == 1
+
+
+def test_snapshot_access_failure_leaves_inputs_and_journal_untouched(workspace, monkeypatch):
+    root, spack = workspace
+    snapshot = root / "environments/cce/common/.spack-env/repos"
+    write(snapshot / "cse_trials/packages/tiny/package.py", "recipe")
+    before = fingerprint(root)
+    original = os.access
+    monkeypatch.setattr(WORKSPACE_BUILD.os, "access", lambda path, mode:
+                        False if Path(path) == snapshot else original(path, mode))
+    args = SimpleNamespace(workspace=root, environment="cce/common", spack=str(spack), reconcretize=True)
+    with pytest.raises(WORKSPACE_BUILD.BuildError, match="needs read/write/search access"):
+        WORKSPACE_BUILD.concretize(args)
+    assert fingerprint(root) == before
     assert records(root) == []
+
+
+def test_partial_snapshot_handoff_is_byte_preserving_and_retryable(workspace, monkeypatch):
+    root, spack = workspace
+    monkeypatch.setenv("PATH", str(root.parent / "test-bin") + os.pathsep + os.environ.get("PATH", ""))
+    selected = root / "environments/cce/common"
+    snapshot = selected / ".spack-env/repos"
+    first = snapshot / "cse_trials/packages/tiny/a.patch"
+    second = snapshot / "cse_trials/packages/tiny/package.py"
+    for path in (first, second):
+        write(path, "original " + path.name)
+    original_inodes = {path: path.stat().st_ino for path in (first, second)}
+    before = fingerprint(root)
+    original_stat = Path.lstat
+
+    def foreign_owner(path):
+        info = original_stat(path)
+        if path in original_inodes and info.st_ino == original_inodes[path]:
+            return SimpleNamespace(**{
+                name: os.geteuid() + 1 if name == "st_uid" else getattr(info, name)
+                for name in ("st_mode", "st_uid", "st_gid", "st_dev", "st_ino", "st_size",
+                             "st_mtime_ns", "st_ctime_ns")
+            })
+        return info
+
+    monkeypatch.setattr(Path, "lstat", foreign_owner)
+    original_replace = os.replace
+
+    def fail_second(source, destination, *args, **kwargs):
+        if Path(destination) == second:
+            raise PermissionError("injected replacement failure")
+        return original_replace(source, destination, *args, **kwargs)
+
+    monkeypatch.setattr(WORKSPACE_BUILD.os, "replace", fail_second)
+    args = SimpleNamespace(workspace=root, environment="cce/common", spack=str(spack), reconcretize=True)
+    with pytest.raises(WORKSPACE_BUILD.BuildError, match="injected replacement failure"):
+        WORKSPACE_BUILD.concretize(args)
+    assert fingerprint(root) == before  # Partial replacement changes ownership, never recipe bytes.
+    assert first.lstat().st_uid == os.geteuid()
+    assert second.lstat().st_uid == os.geteuid() + 1
+    assert not list(snapshot.glob("*/*/*/.cse-snapshot-*"))
+    failed = json.loads(records(root)[0].read_text())
+    assert failed["status"] == "concretize_failed"
+    assert [entry["status"] for entry in failed["snapshot_handoff"]] == ["replaced", "prepared"]
+    monkeypatch.setattr(WORKSPACE_BUILD.os, "replace", original_replace)
+    WORKSPACE_BUILD.concretize(args)
+    assert first.read_text() == "original a.patch"
+    assert second.read_text() == "original package.py"
+    assert second.lstat().st_uid == os.geteuid()
+    assert len(records(root)) == 2
+    assert NEW in json.loads((selected / "spack.lock").read_text())["concrete_specs"]
 
 
 @pytest.mark.parametrize("location", [".spack-env", ".spack-env/repos", ".spack-env/repos/linked"])

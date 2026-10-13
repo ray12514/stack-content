@@ -297,4 +297,7 @@ def main(argv=None):
 
 
 if __name__ == '__main__':
-    sys.exit(main())
+    # Keep worker targets importable when Spack runs this module as __main__.
+    # A nested runpy script temporarily replaces __main__ during tracked work.
+    from workspace_output_tracker import main as dispatch
+    sys.exit(dispatch())

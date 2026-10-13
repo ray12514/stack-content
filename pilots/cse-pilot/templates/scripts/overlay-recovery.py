@@ -290,7 +290,10 @@ def command(record, candidate, args, label, capture=False):
     if environment.get("CSE_OUTPUT_RECEIPT"):
         # The child Spack process must record its own cache/environment writes;
         # a parent-side tracker cannot observe its Python filesystem calls.
-        argv = [record["spack"], "python", str(Path(__file__).with_name("workspace-output-tracker.py"))] + args
+        environment["PYTHONPATH"] = str(Path(__file__).parent) + (
+            os.pathsep + environment["PYTHONPATH"] if environment.get("PYTHONPATH") else ""
+        )
+        argv = [record["spack"], "python", "-m", "workspace_output_tracker"] + args
     entry = {"argv": argv, "log": str(logfile.relative_to(candidate)),
              "started": time.time()}
     record["commands"].append(entry)

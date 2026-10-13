@@ -1,4 +1,4 @@
-# Fran: agent-led controls update and Serial diagnosis
+# Fran: agent-led controls update and CCE Serial/MPI diagnosis
 
 ## Copy this prompt into the agent already running on Fran
 
@@ -9,6 +9,35 @@ human shell commands, path substitutions or agent launcher are required.
 ```text
 Update the existing Fran CCE workspace using this single guide: locate its saved operator session and Stack Content checkout from the current workspace context, fetch https://github.com/ray12514/stack-content.git branch codex/cse-fast-login, and read pilots/cse-pilot/templates/WORKSPACE-RECOVERY.md from the fetched revision before changing files. Preserve BUILD-PROGRESS.md, local source/control edits, overlays, manifests and locks; compare our Fran permission fixes with upstream, perform the Git pull/merge and resolve conflicts hunk by hunk using the behavior and tests in the guide, retaining useful local fixes. Test the reconciled controls, finish any merge, preview and apply only the startup-controls refresh to the existing workspace, then run syntax, status, rejected-preflight, selected Serial concretization, permission and final verify checks as directed. Carry the authorized update through completion without handing terminal steps back to me; report the commits, reconciliation decisions, timings, test results and remaining Serial issues. Preserve existing specs, locks, overlays, versions, runtime pins and installed packages; propose any forced solve, ownership transfer or rebuild for later review. Do not push from Fran.
 ```
+
+## Temporary MPI build using its existing lock
+
+The teammate may finish the unchanged CCE MPI lock with direct Spack commands
+before applying the controls update. Use the existing prepared CSE shell on the
+appropriate build node; direct `spack -e` sees that environment's repositories
+before initializing them and bypasses the reproduced tracked-dispatch bug.
+
+```bash
+cse_manual_mpi="${PLATFORM_COMPILER_NAME:?Prepared CSE shell required}/mpi-${PLATFORM_MPI_NAME:?Prepared CSE shell required}"
+test -r "$CSE_BUILD_WORKSPACE/environments/$cse_manual_mpi/spack.lock" && \
+spack -e "$CSE_BUILD_WORKSPACE/environments/$cse_manual_mpi" \
+  install --only-concrete --no-add --fail-fast -j "$BUILD_JOBS"
+```
+
+Keep the selected lock and overlays unchanged for this temporary build. A
+package build failure alone does not require a new solve: diagnose it first.
+Raw reconcretization still has Spack's foreign-file chmod limitation until the
+copy-on-write fix below is delivered or the original owner performs that solve.
+An overlay change can make the lock stale; its inventory/pending-solve warning
+is not automatically benign. Record any manual edits and exact commands for
+later review instead of bypassing graph consistency checks silently.
+
+After the build and all other writers stop, the owning builder can run explicit
+`./cse-build login permissions --permission-jobs 4`. Apply the controls update
+and inspect/reconcile any reviewed manual overlay changes after the active
+build, then use `verify` as the final check. Permissions repair shares modes;
+it does not itself reconcile overlay inventory or prove the lock incorporates
+a recipe edit. No full rebuild is required by either wrapper bug.
 
 ## 0. Agent entry and checkpoint
 
@@ -133,8 +162,11 @@ the following required behavior, using tests to settle the result:
   subtree may be traversed; unrelated environments, cache/view/module trees and
   historical recovery snapshots are excluded. Keep the original failure code.
 - A selected solve touches only its chosen environment. Before changing inputs,
-  check ownership only in its live `.spack-env/repos`; a foreign owner gets an
-  actionable recovery error. An unchanged retained lock skips that scan.
+  check access and ownership only in its live `.spack-env/repos`. Readable
+  foreign-owned regular files are backed up and atomically replaced with
+  byte-identical receiving-builder-owned files before Spack rewrites provenance;
+  existing shared directories retain their owners. A real read/directory-access
+  failure gets an actionable error. An unchanged retained lock skips that scan.
 - Only explicit writer-stop `permissions` performs full recursive handoff
   repair; final `verify` retains the full read-only release check. Raw Spack
   commands remain outside CSE's output tracking and maintenance-lock guards.
@@ -156,7 +188,8 @@ index entries remain and run `git diff --check`. The core regression command is:
 
 ```bash
 cd "$CONTENT"
-PYTHONDONTWRITEBYTECODE=1 "$CSE_PYTHON" -m pytest \
+CSE_SPACK_TEST_ROOT="${SPACK_ROOT:?Saved operator session required}" \
+  PYTHONDONTWRITEBYTECODE=1 "$CSE_PYTHON" -m pytest \
   pilots/cse-pilot/tests/test_routine_permission_outputs.py \
   pilots/cse-pilot/tests/test_workspace_permissions.py \
   pilots/cse-pilot/tests/test_workspace_build.py \
@@ -164,7 +197,8 @@ PYTHONDONTWRITEBYTECODE=1 "$CSE_PYTHON" -m pytest \
   pilots/cse-pilot/tests/test_overlay_recovery.py \
   pilots/cse-pilot/tests/test_toolchain_templates.py \
   pilots/cse-pilot/tests/test_startup_refresh_cli.py \
-  pilots/cse-pilot/tests/test_refresh_workspace_controls.py -q
+  pilots/cse-pilot/tests/test_refresh_workspace_controls.py \
+  pilots/cse-pilot/tests/test_tracked_spack_runtime.py -q
 ```
 
 Use an existing suitable test Python, or create an isolated test environment in
@@ -172,8 +206,11 @@ Use an existing suitable test Python, or create an isolated test environment in
 recorded Composer source if the build Python lacks them. Preserve the live
 Spack/runtime Python. Some tests need process-session inspection and local
 multiprocessing sockets; retain an actual host-policy block as a limitation,
-not as a passing test. The upstream suite passed 261 tests before this handoff;
-that does not replace validation of a locally reconciled implementation.
+not as a passing test. Passing upstream tests do not replace validation of a
+locally reconciled implementation. The
+pinned-runtime checks exercise the selected `cse_trials` namespace, its store/
+cache paths and MPI resume's locked-root validation using private test state.
+They skip when `CSE_SPACK_TEST_ROOT` is absent; a skipped check is not a pass.
 
 Once source integration is complete and tests pass, preview and apply the
 startup refresh together. This updates controls and the guide without
@@ -214,7 +251,21 @@ compiler = context['surfaces']['platform']['compiler']
 print(compiler + '/serial')
 PYTHON
 )"
+export CSE_MPI_ENV
+CSE_MPI_ENV="$("$CSE_PYTHON" - <<'PYTHON'
+import os
+from pathlib import Path
+import yaml
+context = yaml.safe_load((Path(os.environ['BUILD_WORKSPACE']) / 'BUILD-CONTEXT.yaml').read_text())
+surface = context['surfaces']['platform']
+choices = [name for name in surface['environments'] if name.startswith(surface['compiler'] + '/mpi-')]
+if len(choices) != 1:
+    raise SystemExit('Expected one recorded platform MPI environment; inspect BUILD-CONTEXT.yaml')
+print(choices[0])
+PYTHON
+)"
 printf 'Updated workspace: %s\nSelected Serial: %s\n' "$BUILD_WORKSPACE" "$CSE_SERIAL_ENV"
+printf 'Selected MPI: %s\n' "$CSE_MPI_ENV"
 ```
 
 Each new finite launcher invocation uses the refreshed controls. Continue
@@ -240,6 +291,11 @@ printf 'status exit: %s\n' "$cse_status_rc"
 cse_overlay_rc=$?
 cat "$CSE_DIAG_DIR/overlay-status.log"
 printf 'overlay status exit: %s\n' "$cse_overlay_rc"
+{ time ./cse-build login status --environment "$CSE_MPI_ENV"; } \
+  > "$CSE_DIAG_DIR/mpi-status.log" 2>&1
+cse_mpi_status_rc=$?
+cat "$CSE_DIAG_DIR/mpi-status.log"
+printf 'MPI status exit: %s\n' "$cse_mpi_status_rc"
 ```
 
 Entry, status and shell exit no longer recursively repair the workspace and
@@ -278,20 +334,38 @@ prefixes. Retain the named paths/owners for the report if it fails. Never delete
 `.cse-maintenance.lock`; its presence is normal. A lock-in-use error needs the
 other operation to finish, not removal of its lock file.
 
-A real selected solve also checks ownership only under that environment's live
-`.spack-env/repos` tree. An unchanged retained-lock check does not scan it. If
-preflight names a foreign owner, it stops before creating a solve record or
-changing the manifest/lock. Group-writable modes do not fix Spack's explicit
-chmod when it replaces provenance files. With writers stopped, inspect just
-the named path and its parent using `stat -c '%U %u %G %g %a %n' PATH`; retain
-that output. The recovery choices are for the owning builder to perform the
-reviewed selected solve, or for a site administrator to transfer ownership of
-only the selected `.spack-env/repos` tree to the receiving builder while
-preserving its bytes and group. Then retry the same selected action. Ownership
-transfer and a fresh solve are proposed follow-up actions during this
-diagnostic visit, not actions for the agent to execute now. Do not repeatedly
-run `permissions` as a different owner, delete `.spack-env`/snapshots, or rebuild
-all environments to work around this error.
+A real selected solve checks access and ownership only under that environment's
+live `.spack-env/repos` tree. An unchanged retained-lock check skips this scan.
+Group write permits file replacement but not chmod of another builder's inode;
+Spack explicitly chmods copied provenance files. The updated wrapper therefore
+automatically backs up each readable foreign-owned regular file in the selected
+solve record, retains its prior ownership/mode/hash metadata, and atomically
+replaces it with a byte-identical file owned by the receiving builder before
+running Spack. It leaves the group-accessible directories owned by their
+existing builders. This mechanical handoff changes no recipe content and does
+not require an administrator or full rebuild. If copying is interrupted, each
+live file still contains its original bytes and the handoff can be retried;
+ordinary solve failures retain the existing manifest/lock rollback behavior.
+
+An old launcher that still reports the blanket foreign-owner rejection needs
+the source pull and startup refresh in section 1, not another full permissions
+pass. If current preflight instead reports unreadable files or directories
+lacking read/write/search access, inspect only the named path and parent using
+`stat -c '%U %u %G %g %a %n' PATH`, retain that output, and have the owner repair
+the named access issue with writers stopped. Ownership differences alone no
+longer block the normal selected reconcretize action. Keep a forced solve as a
+separate reviewed action during this diagnostic visit; future normal builder
+handoffs need no special snapshot command. Preserve `.spack-env`, existing
+snapshots and completed locks; a full rebuild is not the recovery path.
+
+The reported MPI `Unknown namespace: cse_trials` error was reproduced in the
+tracked launch path: `spack python SCRIPT -e ENV ...` eagerly initialized the
+base repositories before seeing the environment. The updated controls enter
+the tracker with `spack python -m workspace_output_tracker`, which keeps the
+repositories lazy until the selected environment's config has been loaded.
+This corrects both direct launcher actions and resume's child validation/install
+commands, including their selected store and caches. Preserve the MPI lock and
+overlay repository; do not delete them or force a new solve to fix dispatch.
 
 ## 3. Check Serial without forcing a new baseline
 
@@ -420,6 +494,10 @@ required to understand the task.
    pending selected solves, missing source artifacts, runtime/module issues
    and package defects. Use the retained input checksums to distinguish the
    original state from this visit's permitted control update.
+   Include the reported CCE MPI resume log: distinguish the fixed tracked
+   namespace dispatch error from any subsequent package failure. Inspect that
+   environment's current lock and repository config without installing it or
+   forcing a new solve in this diagnostic phase.
 3. Trace current overlay files against recorded inventory and recovery backups.
    Identify accepted changes, intentional but unregistered changes, missing
    support files and uncertain provenance. Report exact package paths and
