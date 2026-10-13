@@ -1,4 +1,4 @@
-# Fran: agent-led controls update and CCE Serial/MPI diagnosis
+# Fran: controls update and CCE Serial/MPI diagnosis
 
 ## Manual update now
 
@@ -31,18 +31,19 @@ before replacement. Keep that exact error rather than forcing a reset.
   "${cse_update[@]}"
   cd "$BUILD_WORKSPACE"
   ./cse-build login status
-  ./cse-build login verify
 )
 ```
 
-The refresh journals the previous control bytes for recovery. `verify` is the
-explicit complete check and may report genuinely unfinished environments;
-retain those findings without reconcretizing or rebuilding other environments.
+The refresh journals the previous control bytes and replaces only the selected
+startup controls and their bounded metadata. The status check avoids recursive
+permission maintenance. Do not repeat the full `permissions` repair or full
+`verify` scan for this controls-only update; those remain explicit handoff and
+release operations when needed later.
 This update delivers both the receiving-builder snapshot handoff and the MPI
 namespace fix. The remaining sections give the complete checks and workspace
 map, plus an optional prompt for a future agent session.
 
-## Copy this prompt into the agent already running on Fran
+## Optional: prompt for an existing agent session
 
 Copy the entire text block below into your existing agent. The agent performs
 all terminal commands, source reconciliation, refresh and checks. No separate
