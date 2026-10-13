@@ -1,5 +1,47 @@
 # Fran: agent-led controls update and CCE Serial/MPI diagnosis
 
+## Manual update now
+
+Source the existing saved operator `activate.sh`, then enter the existing
+workspace. Stop all writers first. If a Spack environment is active, run
+`spack env deactivate`. Paste this Bash block to pull the published fixes and
+refresh controls; existing recipes, specs, locks and installed packages are
+retained. Git stops on overlapping edits or divergence so those can be reviewed
+before replacement. Keep that exact error rather than forcing a reset.
+
+```bash
+(
+  set -e
+  : "${CONTENT:?Source your saved operator activate.sh first}"
+  : "${BUILD_WORKSPACE:?Source your saved operator activate.sh first}"
+  : "${CSE_PYTHON:?Source your saved operator activate.sh first}"
+  : "${STACK_COMPOSER:?Source your saved operator activate.sh first}"
+  : "${BUILD_VALUES:?Source your saved operator activate.sh first}"
+  test -z "${SPACK_ENV:-}" || { printf 'Run spack env deactivate first.\n' >&2; exit 1; }
+  git -C "$CONTENT" fetch https://github.com/ray12514/stack-content.git \
+    refs/heads/codex/cse-fast-login:refs/remotes/origin/codex/cse-fast-login
+  git -C "$CONTENT" checkout codex/cse-fast-login
+  git -C "$CONTENT" merge --ff-only origin/codex/cse-fast-login
+  cse_update=(
+    "$CSE_PYTHON" "$CONTENT/pilots/cse-pilot/scripts/refresh-workspace-controls.py"
+    --composer "$STACK_COMPOSER" --blueprint "$CONTENT/pilots/cse-pilot"
+    --values "$BUILD_VALUES" --workspace "$BUILD_WORKSPACE" --scope startup
+  )
+  "${cse_update[@]}" --dry-run
+  "${cse_update[@]}"
+  cd "$BUILD_WORKSPACE"
+  ./cse-build login status
+  ./cse-build login verify
+)
+```
+
+The refresh journals the previous control bytes for recovery. `verify` is the
+explicit complete check and may report genuinely unfinished environments;
+retain those findings without reconcretizing or rebuilding other environments.
+This update delivers both the receiving-builder snapshot handoff and the MPI
+namespace fix. The remaining sections give the complete checks and workspace
+map, plus an optional prompt for a future agent session.
+
 ## Copy this prompt into the agent already running on Fran
 
 Copy the entire text block below into your existing agent. The agent performs
@@ -7,7 +49,7 @@ all terminal commands, source reconciliation, refresh and checks. No separate
 human shell commands, path substitutions or agent launcher are required.
 
 ```text
-Update the existing Fran CCE workspace using this single guide: locate its saved operator session and Stack Content checkout from the current workspace context, fetch https://github.com/ray12514/stack-content.git branch codex/cse-fast-login, and read pilots/cse-pilot/templates/WORKSPACE-RECOVERY.md from the fetched revision before changing files. Preserve BUILD-PROGRESS.md, local source/control edits, overlays, manifests and locks; compare our Fran permission fixes with upstream, perform the Git pull/merge and resolve conflicts hunk by hunk using the behavior and tests in the guide, retaining useful local fixes. Test the reconciled controls, finish any merge, preview and apply only the startup-controls refresh to the existing workspace, then run syntax, status, rejected-preflight, selected Serial concretization, permission and final verify checks as directed. Carry the authorized update through completion without handing terminal steps back to me; report the commits, reconciliation decisions, timings, test results and remaining Serial issues. Preserve existing specs, locks, overlays, versions, runtime pins and installed packages; propose any forced solve, ownership transfer or rebuild for later review. Do not push from Fran.
+Update the existing Fran CCE workspace using this single guide: locate its saved operator session and Stack Content checkout from the current workspace context, fetch https://github.com/ray12514/stack-content.git branch codex/cse-fast-login, and read pilots/cse-pilot/templates/WORKSPACE-RECOVERY.md from the fetched revision before changing files. Preserve BUILD-PROGRESS.md, local source/control edits, overlays, manifests and locks; compare our Fran permission fixes with upstream, perform the Git pull/merge and resolve conflicts hunk by hunk using the behavior and tests in the guide, retaining useful local fixes. Test the reconciled controls, finish any merge, preview and apply only the startup-controls refresh to the existing workspace, then run syntax, Serial/MPI status, rejected-preflight, retained-lock, pinned MPI repository/locked-root regression, permission and final verify checks as directed. Prioritize the reported CCE MPI resume failure; preserve all existing live locks and skip a live solve if its lock is missing or a new solve is required. Carry the authorized update through completion without handing terminal steps back to me; report the commits, reconciliation decisions, timings, test results and remaining CCE MPI/Serial issues. Preserve existing specs, locks, overlays, versions, runtime pins and installed packages; propose any forced solve, ownership transfer or rebuild for later review. Do not push from Fran.
 ```
 
 ## Temporary MPI build using its existing lock
@@ -367,15 +409,16 @@ This corrects both direct launcher actions and resume's child validation/install
 commands, including their selected store and caches. Preserve the MPI lock and
 overlay repository; do not delete them or force a new solve to fix dispatch.
 
-## 3. Check Serial without forcing a new baseline
+## 3. Check the retained Serial lock without a new solve
 
-Run this selected check only if status and overlay inspection are clear. It
-keeps an existing lock. If no lock exists, it performs the ordinary selected
-solve and may create that missing Serial lock. It never forces replacement of
-an existing lock. If preflight rejects it, retain that error and continue the diagnosis; do not
-force a new solve.
+Run this selected check only if status and overlay inspection are clear and
+the Serial lock already exists. It keeps that lock. If the lock is missing,
+record that finding and skip this check; this controls update does not need
+a live solver run. If preflight rejects it, retain that error and continue
+the diagnosis.
 
 ```bash
+test -f "environments/$CSE_SERIAL_ENV/spack.lock" && \
 { time ./cse-build login concretize --environment "$CSE_SERIAL_ENV"; } \
   > "$CSE_DIAG_DIR/serial-concretize.log" 2>&1
 cse_solve_rc=$?
