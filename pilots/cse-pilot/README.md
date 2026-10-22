@@ -1,5 +1,10 @@
 # CSE Initial Conversion Trials workspace
 
+For the October 2026 eMudhra response, use the
+[Miniforge certificate update](templates/MINIFORGE-CERTIFICATE-UPDATE.md).
+It delivers the corrected installer and version pin into existing workspaces,
+including those with older launchers, without running installed trial software.
+
 For an already built system, start with [module maintenance and tool requirements](CONTROL-REFRESH.md#do-the-tools-need-updating-first)
 and [isolated module presentation previews](MODULE-PRESENTATION.md). For a failed
 package or a teammate's existing correction, start with

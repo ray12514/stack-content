@@ -35,7 +35,7 @@ specs:
   # Binary distribution with no Spack compiler-language dependency. It remains
   # a Core package, but `%compiler` and `needs: [compiler]` are invalid for it.
   core_independent:
-    - miniforge3@26.1.1-3
+    - miniforge3@26.7.2-1
 
   common:
     - netlib-lapack@3.10.1 ^cmake@3.31.12

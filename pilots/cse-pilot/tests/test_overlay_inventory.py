@@ -53,7 +53,7 @@ def inventory_command(workspace, *arguments):
                            *map(str, arguments)], capture_output=True, text=True)
 
 
-@pytest.mark.parametrize("package", ["cce", "cmake", "dakota", "hdf5", "ncurses", "zlib"])
+@pytest.mark.parametrize("package", ["cce", "cmake", "dakota", "hdf5", "miniforge3", "ncurses", "zlib"])
 def test_workspace_gate_detects_a_changed_recipe(workspace, package):
     current = verify(workspace)
     assert current.returncode == 0, current.stderr
