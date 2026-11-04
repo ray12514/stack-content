@@ -4,6 +4,36 @@ Use this page on Raider. It finds this system's existing saved session, updates 
 
 Work from a fresh login prompt after builds and maintenance have stopped. Exit old prepared CSE shells, including shells inside tmux. Run one block at a time and stop at a failure.
 
+## Where to start
+
+Run the first update block from a fresh login prompt in Bash. Your current
+folder does not matter. The block finds the saved operator session, reads its
+BUILD_WORKSPACE path, updates that existing workspace, then enters its prepared
+shell. Run the later blocks in that shell.
+
+WORK_ROOT is the operator area containing source checkouts and saved sessions;
+BUILD_WORKSPACE is the existing CSE build workspace. The block reads these
+values from the saved activation file. It asks for the file's path if it cannot
+find it. It does not create a new session or choose new deployment roots.
+
+A workspace made by init-workspace should already contain
+workspace-manifest.yaml. This is the workspace's identity/input record, not
+an environment's spack.yaml or spack.lock. The optional older-workspace gap is
+inputs/cse-trials-build-values.yaml; the update already falls back to the
+recorded BUILD_VALUES file when that snapshot is absent.
+
+To check the manifest now, go to the workspace you normally build from and run:
+
+```bash
+pwd
+ls -l ./cse-build ./workspace-manifest.yaml
+```
+
+If the manifest is missing or unreadable, stop before the update and retain the
+workspace path and command output. Check the saved session's workspace path
+and any retained copy/backup first. Do not create a guessed manifest or rerun
+init-workspace over an existing build to make this check pass.
+
 ## 1 Update the existing workspace
 
 Enter Bash first:
@@ -55,7 +85,13 @@ The preparation Python and Composer artifact from the original setup must alread
   }
 
   printf '\nUpdating workspace: %s\nUsing values: %s\n' "$BUILD_WORKSPACE" "$BUILD_VALUES"
-  test -r "$BUILD_WORKSPACE/workspace-manifest.yaml"
+  if [ ! -r "$BUILD_WORKSPACE/workspace-manifest.yaml" ]; then
+    printf 'Stopped: workspace manifest is missing or unreadable: %s\n' \
+      "$BUILD_WORKSPACE/workspace-manifest.yaml" >&2
+    printf 'Check the saved session path or retained workspace records. No controls were refreshed.\n' >&2
+    printf 'Do not reinitialize this existing build or create a guessed manifest.\n' >&2
+    exit 1
+  fi
   test -x "$CSE_PYTHON"
   test -r "$STACK_COMPOSER"
   "$CSE_PYTHON" -c 'import yaml'

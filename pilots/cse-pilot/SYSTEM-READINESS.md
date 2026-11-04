@@ -41,6 +41,13 @@ Start in Bash at a fresh login prompt. Let builds and maintenance finish, and
 exit old prepared build shells before refreshing their controls. Detaching
 tmux leaves its shell running.
 
+The first per-system block can start in any folder at a fresh Bash login.
+It reads the saved session and enters its BUILD_WORKSPACE at the end. Later
+blocks run in that prepared workspace shell. A missing workspace-manifest.yaml
+stops the update; check the selected path and retained records instead of
+reinitializing a built workspace. Missing optional retained values snapshots
+already have the BUILD_VALUES fallback described below.
+
 Source this system's existing session:
 
 ```bash
