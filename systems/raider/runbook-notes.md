@@ -1,5 +1,7 @@
 # Raider system notes
 
+Start with [the copy-and-paste update for Raider](UPDATE.md) for the current launcher, build and module pass.
+
 For the current update, follow [the four-system readiness procedure](../../pilots/cse-pilot/SYSTEM-READINESS.md).
 Retain the AOCC/GCC package corrections and verify the built MPI provider before cache admission.
 

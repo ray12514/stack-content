@@ -19,6 +19,12 @@ For a delegated CCE build, point the on-system agent at the generated
 include `cse-agent-workspace` for group-correct container entry and
 `overlay prepare` for complete recipe copies without an editor prompt.
 
+Copy-and-paste update pages: [Blueback](../../systems/blueback/UPDATE.md),
+[Raider](../../systems/raider/UPDATE.md), [Wheat](../../systems/wheat/UPDATE.md),
+and [Fran](../../systems/fran/UPDATE.md). Each includes the existing
+[Miniforge overlay update](templates/MINIFORGE-CERTIFICATE-UPDATE.md);
+the [payload assessment](MINIFORGE-PAYLOAD-ASSESSMENT.md) records why it is needed.
+
 For an already built system, start with [module maintenance and tool requirements](CONTROL-REFRESH.md#do-the-tools-need-updating-first)
 and [isolated module presentation previews](MODULE-PRESENTATION.md). For a failed
 package or a teammate's existing correction, start with

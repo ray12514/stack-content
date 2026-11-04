@@ -1,5 +1,7 @@
 # Blueback system notes
 
+Start with [the copy-and-paste update for Blueback](UPDATE.md) for the current launcher, build and module pass.
+
 For the current update, follow [the four-system readiness procedure](../../pilots/cse-pilot/SYSTEM-READINESS.md).
 Capture the existing Blueback-local module changes before adopting the shared `cse/` package names. Check both compiler surfaces and retain native MPI holds.
 

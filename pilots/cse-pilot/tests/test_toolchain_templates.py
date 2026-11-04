@@ -1127,7 +1127,7 @@ class ToolchainTemplateTests(unittest.TestCase):
             "specs": {
                 "foundation": ["zlib@1.3.1"],
                 "core": ["cmake@3.31.12"],
-                "core_independent": ["miniforge3@26.1.1-3"],
+                "core_independent": ["miniforge3@26.9.4-1"],
                 "build_tools": ["cmake@3.31.12"],
             }
         }
@@ -1445,7 +1445,7 @@ class ToolchainTemplateTests(unittest.TestCase):
         roster = {
             "specs": {
                 "core": ["pkgconf", "python@3.12.13"],
-                "core_independent": ["miniforge3@26.1.1-3"],
+                "core_independent": ["miniforge3@26.9.4-1"],
             }
         }
 

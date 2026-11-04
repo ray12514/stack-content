@@ -74,7 +74,7 @@ def test_inspection_cache_is_separate_changes_with_recipe_and_does_not_admit(wor
     assert inventory_command(workspace, "--check", "--allow-unverified").returncode != 0
 
 
-@pytest.mark.parametrize("package", ["cce", "cmake", "dakota", "hdf5", "ncurses", "zlib"])
+@pytest.mark.parametrize("package", ["cce", "cmake", "dakota", "hdf5", "miniforge3", "ncurses", "zlib"])
 def test_workspace_gate_detects_a_changed_recipe(workspace, package):
     current = verify(workspace)
     assert current.returncode == 0, current.stderr

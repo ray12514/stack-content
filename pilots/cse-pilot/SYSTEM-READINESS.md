@@ -4,7 +4,7 @@ Run this procedure on Blueback, Raider, Wheat and Fran. Use each system's
 existing workspace and recorded inputs. The sequence is:
 
 **Update `cse-build` → check the builds → finish only the affected work →
-generate and review modules → push accepted binaries to the private build cache.**
+update Miniforge through its overlay → generate and review modules → push accepted binaries to the private build cache.**
 
 The package-module naming policy is `cse/<package>/<version>`, including CSE-built
 compiler and MPI provider modules. Compiler entrances remain `cse/init-GCC`,
@@ -15,6 +15,18 @@ This pass ends at the private build cache. A separate publication workspace,
 public release, release selection/rollback and ReFrame rollout follow later.
 Changing compiler flags is a separate package-input change; first assess what
 the existing locks and build logs contain.
+
+For the copy-and-paste starting block, open the page for the current machine:
+
+| System | Starting instructions |
+|---|---|
+| Blueback | [Update Blueback](../../systems/blueback/UPDATE.md) |
+| Raider | [Update Raider](../../systems/raider/UPDATE.md) |
+| Wheat | [Update Wheat](../../systems/wheat/UPDATE.md) |
+| Fran | [Update Fran](../../systems/fran/UPDATE.md) |
+
+Each page includes the Miniforge overlay update before module and cache
+acceptance. Keep the current system's own catalog, values, locks and store.
 
 ## 1 Use the matching source branches
 
@@ -332,7 +344,7 @@ Run a representative consumer build/run. MPI needs its native launcher and
 multi-node acceptance; module availability alone does not pass it. Refine names
 and help text through another private preview, then repeat the selected checks.
 
-Verify retained lock checksums after module-only changes. A deliberate Fran
+Verify retained lock checksums after module-only changes. A deliberate Fran or Miniforge
 graph correction gets its own before/after record and a new accepted checksum
 record; do not compare it to the old record and call the expected difference
 a module defect.
@@ -340,8 +352,8 @@ a module defect.
 ## 8 Push only accepted environments to the private build cache
 
 Carry all existing holds forward, including unresolved package corrections,
-flags decisions and runtime checks. The current Miniforge maintenance record
-also needs its explicit disposition before the affected Core build is accepted.
+flags decisions and runtime checks. Complete the [Miniforge overlay update](templates/MINIFORGE-CERTIFICATE-UPDATE.md)
+and installed-payload checks before the affected Core build is accepted.
 An environment can pass while another remains held.
 
 Use the system's configured cache endpoint and authorized signing key. From a

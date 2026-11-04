@@ -1,5 +1,7 @@
 # Fran system notes
 
+Start with [the copy-and-paste update for Fran](UPDATE.md) for the current launcher, build and module pass.
+
 For the current update, follow [the four-system readiness procedure](../../pilots/cse-pilot/SYSTEM-READINESS.md).
 Inspect `cce/serial` for the reported HDF5 discrepancy before any rebuild. HDF5 1.10.6 and 2.1.0 are both intentional Serial roots; compare concrete identities and consumers. Keep the existing source-transfer checkpoint.
 
@@ -11,7 +13,7 @@ file records only Fran-specific facts and open checks.
 For an existing trial with setup errors or interrupted CCE builds, use the
 complete [startup rollout](../../pilots/cse-pilot/STARTUP-PERMISSIONS.md#copy-and-paste-on-each-system)
 from a fresh Bash login with writers stopped. It selects the existing saved
-operator session, fetches `codex/cse-fast-login`, previews `--scope startup`
+operator session, fetches `codex/cse-system-readiness`, previews `--scope startup`
 and installs the current controls without replacing specs, locks, recipes,
 catalog or installed packages. Composer and Inspector need no rebuild for this
 update. The older initial-catalog sync below is not the existing-trial rollout.
@@ -24,10 +26,11 @@ diagnostic handoff. Use this agent prompt:
 
 > Read WORKSPACE-RECOVERY.md in the existing Fran workspace, diagnose CCE Serial using the retained inputs, overlays and command logs, verify the startup update and fast permission path, and report findings and a proposed baseline plan without changing build inputs or packages.
 
-Identify the two environments from live state and the assignment. Current
-reports mention HDF5/NetCDF compression failures, but that is a lead to inspect,
-not an established diagnosis. A workspace-wide rebuild is not the starting
-step. Preserve matching installed hashes and repair the demonstrated failure.
+The current reported discrepancy is in `cce/serial`. Inspect its actual HDF5
+identities and NetCDF dependency choices before selecting a correction.
+HDF5/NetCDF compression failures remain a lead to inspect, not an established
+diagnosis. Preserve matching installed hashes and repair the demonstrated
+failure.
 
 Manual Spack inspection can use the prepared shell and an explicit environment
 directory. Raw Spack mutations bypass CSE guards and recovery bookkeeping.

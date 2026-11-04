@@ -1,5 +1,7 @@
 # Wheat system notes
 
+Start with [the copy-and-paste update for Wheat](UPDATE.md) for the current launcher, build and module pass.
+
 For the current update, follow [the four-system readiness procedure](../../pilots/cse-pilot/SYSTEM-READINESS.md).
 Verify Intel/GCC identities, the recorded external module chains and the built MPI provider before cache admission.
 

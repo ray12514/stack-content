@@ -1,0 +1,280 @@
+# Update Raider for CSE Builds and Modules
+
+Use this page on Raider. It finds this system's existing saved session, updates the CSE launcher and recovery files, and checks the retained builds. The system name is already filled in. You only choose the existing trial when more than one is available.
+
+Work from a fresh login prompt after builds and maintenance have stopped. Exit old prepared CSE shells, including shells inside tmux. Run one block at a time and stop at a failure.
+
+## 1 Update the existing workspace
+
+Enter Bash first:
+
+```bash
+bash
+```
+
+Copy this entire block. It fetches the public Stack Content update over HTTPS, preserves local edits, and stops if the rollout branch has unpublished commits. The refresh previews its changes before applying them. It keeps the existing package requests, locks, recipes, catalog and installed packages.
+
+The preparation Python and Composer artifact from the original setup must already be present. This launcher update needs no Inspector or Composer rebuild. If they are missing, use the [preparation-tool instructions](../../pilots/cse-pilot/CONTROL-REFRESH.md#2-select-the-maintenance-tools-and-values) before continuing.
+
+```bash
+(
+  set -e
+  set -o pipefail
+  cse_update_git() {
+    GIT_TERMINAL_PROMPT=0 GIT_ASKPASS=false GIT_EDITOR=false GIT_MERGE_AUTOEDIT=no \
+      command git --no-pager "$@"
+  }
+
+  if [ -n "${SPACK_ENV:-}" ]; then
+    printf 'Start from a fresh login shell with no active Spack environment.\n' >&2
+    exit 1
+  fi
+
+  shopt -s nullglob
+  cse_session_root="${WORK_ROOT:-$HOME/STACK_TESTING}/operator-sessions"
+  cse_sessions=("$cse_session_root"/raider/*/activate.sh)
+  case ${#cse_sessions[@]} in
+    0)
+      read -r -p 'Full path to your existing activate.sh: ' cse_session
+      ;;
+    1)
+      cse_session="${cse_sessions[0]}"
+      ;;
+    *)
+      PS3='Select the system/trial to update: '
+      select cse_session in "${cse_sessions[@]}"; do
+        [ -n "$cse_session" ] && break
+      done
+      ;;
+  esac
+  test -r "$cse_session"
+  source "$cse_session"
+  test "$SYSTEM_NAME" = raider || {
+    printf 'Stopped: the selected session is not Raider.\n' >&2
+    exit 1
+  }
+
+  printf '\nUpdating workspace: %s\nUsing values: %s\n' "$BUILD_WORKSPACE" "$BUILD_VALUES"
+  test -r "$BUILD_WORKSPACE/workspace-manifest.yaml"
+  test -x "$CSE_PYTHON"
+  test -r "$STACK_COMPOSER"
+  "$CSE_PYTHON" -c 'import yaml'
+
+  cse_recorded_values="$BUILD_WORKSPACE/inputs/cse-trials-build-values.yaml"
+  if [ ! -r "$cse_recorded_values" ]; then
+    cse_recorded_values="$BUILD_VALUES"
+  fi
+  test -r "$cse_recorded_values"
+  export CSE_ROLLOUT_RECORD="$BUILD_EVIDENCE/readiness-$(date -u +%Y%m%dT%H%M%SZ)"
+  install -d -m 2770 -g "$CSE_GROUP" "$CSE_ROLLOUT_RECORD"
+  cp -p "$cse_recorded_values" "$CSE_ROLLOUT_RECORD/recorded-build-values.yaml"
+  export REFRESH_VALUES="$CSE_ROLLOUT_RECORD/recorded-build-values.yaml"
+  find "$BUILD_WORKSPACE/environments" -name spack.lock -type f \
+    -exec sha256sum {} + > "$CSE_ROLLOUT_RECORD/locks.before.sha256"
+  sha256sum "$STACK_COMPOSER" "$BUILD_WORKSPACE/cse-build" \
+    > "$CSE_ROLLOUT_RECORD/tools.before.sha256"
+  printf 'Update records: %s\n' "$CSE_ROLLOUT_RECORD"
+
+  if ! cse_update_git -C "$CONTENT" diff --quiet || ! cse_update_git -C "$CONTENT" diff --cached --quiet; then
+    cse_update_git -C "$CONTENT" status --short
+    printf 'Stopped: stack-content has tracked local edits; no refresh was applied.\n' >&2
+    exit 1
+  fi
+
+  cse_update_git -C "$CONTENT" -c credential.helper= -c credential.interactive=false \
+    fetch https://github.com/ray12514/stack-content.git \
+    refs/heads/codex/cse-system-readiness:refs/remotes/origin/codex/cse-system-readiness
+  if cse_update_git -C "$CONTENT" show-ref --verify --quiet refs/heads/codex/cse-system-readiness; then
+    if ! cse_update_git -C "$CONTENT" merge-base --is-ancestor \
+      refs/heads/codex/cse-system-readiness refs/remotes/origin/codex/cse-system-readiness; then
+      printf 'Stopped: the local rollout branch contains unpublished commits; preserve/review them before updating.\n' >&2
+      exit 1
+    fi
+    cse_update_git -C "$CONTENT" checkout --no-overwrite-ignore codex/cse-system-readiness
+  else
+    cse_update_git -C "$CONTENT" checkout --no-overwrite-ignore -b codex/cse-system-readiness --track origin/codex/cse-system-readiness
+  fi
+  cse_update_git -C "$CONTENT" merge --ff-only --no-edit --no-overwrite-ignore origin/codex/cse-system-readiness
+
+  cse_refresh=(
+    "$CSE_PYTHON" "$CONTENT/pilots/cse-pilot/scripts/refresh-workspace-controls.py"
+    --composer "$STACK_COMPOSER"
+    --blueprint "$CONTENT/pilots/cse-pilot"
+    --values "$REFRESH_VALUES"
+    --workspace "$BUILD_WORKSPACE"
+    --scope startup
+  )
+  "${cse_refresh[@]}" --dry-run
+  "${cse_refresh[@]}"
+
+  git -C "$CONTENT" rev-parse HEAD > "$CSE_ROLLOUT_RECORD/content.commit"
+  cd "$BUILD_WORKSPACE"
+  export CSE_PERMISSION_JOBS=4
+  printf '\nStartup update complete. Opening the updated CSE session.\n'
+  exec ./cse-build login shell
+)
+```
+
+The block opens the updated prepared shell. Run the next blocks there. It prints the record directory and workspace path; keep them for this visit. A nonstandard saved-session location is requested interactively.
+
+## 2 Check shared access and the locks
+
+```bash
+(
+  set -e
+  set -o pipefail
+  ./cse-build login permissions 2>&1 | tee "$CSE_ROLLOUT_RECORD/permissions.log"
+  ./cse-build login status 2>&1 | tee "$CSE_ROLLOUT_RECORD/status.log"
+  ./cse-build login verify 2>&1 | tee "$CSE_ROLLOUT_RECORD/verify.log"
+  sha256sum --check "$CSE_ROLLOUT_RECORD/locks.before.sha256"
+)
+```
+
+Each owner of shared output runs the permissions pass with writers stopped. If verification reports recipe changes, inspect them before registering or rebuilding anything. A passing verification checks the inputs and locks; it does not establish that every package is installed.
+
+## 3 Check installation in all eight environments
+
+```bash
+(
+  set -e
+  cse_missing_environments=0
+  for cse_environment in \
+    "$SHARED_COMPILER_NAME/core" \
+    "$SHARED_COMPILER_NAME/common" \
+    "$SHARED_COMPILER_NAME/serial" \
+    "$SHARED_COMPILER_NAME/mpi-$SHARED_MPI_NAME" \
+    "$PLATFORM_COMPILER_NAME/core" \
+    "$PLATFORM_COMPILER_NAME/common" \
+    "$PLATFORM_COMPILER_NAME/serial" \
+    "$PLATFORM_COMPILER_NAME/mpi-$PLATFORM_MPI_NAME"; do
+    printf '\nChecking installed packages: %s\n' "$cse_environment"
+    if ! spack -e "$CSE_BUILD_WORKSPACE/environments/$cse_environment" python -c '
+import os, sys
+import spack.environment as ev
+missing = [s for s in ev.active_environment().all_specs()
+           if not s.external and (not s.installed or not os.path.isdir(str(s.prefix)))]
+for spec in missing:
+    print("MISSING", spec, spec.dag_hash())
+if not missing:
+    print("All non-external locked prefixes are installed.")
+sys.exit(1 if missing else 0)
+'; then
+      cse_missing_environments=$((cse_missing_environments + 1))
+    fi
+  done
+  printf '\nEnvironments needing installation or inspection: %s\n' "$cse_missing_environments"
+  test "$cse_missing_environments" -eq 0
+)
+```
+
+A zero count means all non-external locked prefixes were found. External compiler/MPI paths and actual consumer behavior still need their recorded system checks. If a package is missing, resume only its named environment from its accepted lock, in a site-permitted build context.
+
+## 4 Check AOCC and the built MPI provider
+
+Retain the existing AOCC/GCC recipe corrections. Check the platform MPI environment and its HDF5 selection against the current locks. The earlier AOCC HDF5 parallel-Fortran correction is recorded in the system notes; this update does not call for rebuilding a successful locked package.
+
+```bash
+export RAIDER_MPI_ENV="$CSE_BUILD_WORKSPACE/environments/$PLATFORM_COMPILER_NAME/mpi-$PLATFORM_MPI_NAME"
+spack -e "$RAIDER_MPI_ENV" find -c -d -l -v hdf5
+spack -e "$RAIDER_MPI_ENV" config get packages
+./cse-build login overlay status
+```
+
+Keep the output with the update records. Review the [system notes](runbook-notes.md) for the package/runtime checks that apply here.
+
+## 5 Update Miniforge in both Core environments
+
+Use the existing [Miniforge overlay procedure](../../pilots/cse-pilot/templates/MINIFORGE-CERTIFICATE-UPDATE.md).
+This branch includes the reviewed recipe for Miniforge 26.9.4-1 and the existing
+root-update helper. Pulling Content makes those files available; it does not
+replace the Miniforge already installed in the shared store.
+
+In this prepared shell, select the shared Core environment and preview the
+overlay once for the workspace:
+
+```bash
+export UPDATE_SCRIPTS="$CONTENT/pilots/cse-pilot/templates/scripts"
+export MINIFORGE_SOURCE="$CONTENT/pilots/cse-pilot/templates/package-repos/spack_repo/cse_trials/packages/miniforge3"
+export ENVIRONMENT="$SHARED_COMPILER_NAME/core"
+export ENV_DIR="$CSE_BUILD_WORKSPACE/environments/$ENVIRONMENT"
+spack -e "$ENV_DIR" find -c -d -L -N -v miniforge3
+spack python "$UPDATE_SCRIPTS/workspace-overlay.py" apply \
+  --workspace "$CSE_BUILD_WORKSPACE" --environment "$ENVIRONMENT" \
+  --package miniforge3 --from "$MINIFORGE_SOURCE" --dry-run
+```
+
+Review the recipe diff and any existing local Miniforge changes. If the exact
+overlay is already admitted, retain its existing record and continue with the
+root checks. Otherwise apply that reviewed overlay, then preview both Core pins:
+
+```bash
+(
+  set -e
+  spack python "$UPDATE_SCRIPTS/workspace-overlay.py" apply \
+    --workspace "$CSE_BUILD_WORKSPACE" --environment "$ENVIRONMENT" \
+    --package miniforge3 --from "$MINIFORGE_SOURCE"
+  spack -e "$ENV_DIR" location --package-dir miniforge3
+  for core in "$SHARED_COMPILER_NAME/core" "$PLATFORM_COMPILER_NAME/core"; do
+    spack python "$UPDATE_SCRIPTS/update-miniforge-roots.py" \
+      --workspace "$CSE_BUILD_WORKSPACE" --environment "$core"
+  done
+)
+```
+
+After reviewing those root changes, apply and solve only the two Core
+environments. Review each graph comparison before proceeding to installation:
+
+```bash
+(
+  set -e
+  for core in "$SHARED_COMPILER_NAME/core" "$PLATFORM_COMPILER_NAME/core"; do
+    spack python "$UPDATE_SCRIPTS/update-miniforge-roots.py" \
+      --workspace "$CSE_BUILD_WORKSPACE" --environment "$core" --apply
+    ./cse-build login concretize --environment "$core" --reconcretize
+  done
+)
+```
+
+Stage the newly locked installer through the existing source-fetch/transfer
+procedure before an offline build. Fran uses its retained source-mirror
+transfer route. In the permitted compute allocation, enter this same
+workspace's prepared compute shell and resume only Core:
+
+```bash
+(
+  set -e
+  ./cse-build compute resume --environment "$SHARED_COMPILER_NAME/core"
+  ./cse-build compute resume --environment "$PLATFORM_COMPILER_NAME/core"
+)
+```
+
+The installer runs as part of Spack installation. Do not activate or run the
+installed Miniforge, Conda, Mamba, pip or trial Python for this update. Complete
+the [static installed-payload check](../../pilots/cse-pilot/templates/MINIFORGE-CERTIFICATE-UPDATE.md#5-inspect-build-records-and-retire-the-old-installation)
+with the maintenance interpreter. Record the new hashes, package versions and
+CA bundle checks before module/cache acceptance. Keep the old prefix until its
+live workspace, module, view and workflow references have been checked.
+
+## 6 Adopt and emit the module names
+
+The launcher update does not change package-module policy. Follow [module policy review and adoption](../../pilots/cse-pilot/SYSTEM-READINESS.md#6-review-and-adopt-the-cse-module-names) to adopt the matching cse/ package names and provider loads. Review any existing local presentation changes first.
+
+After that adoption and the installation checks pass, generate modules from the existing packages. These commands use the login context for module work. If the site requires an allocation for this work, enter it first and use compute in place of login.
+
+```bash
+(
+  set -e
+  ./cse-build login modules --surface shared
+  ./cse-build login modules --surface platform
+  ./cse-build login verify
+  ./cse-build login publish-modules
+)
+```
+
+This copies entrances only to the restricted module root recorded by the build values. It does not publish the software release to users. Keep held MPI selectors held. Run the [clean consumer module checks](../../pilots/cse-pilot/SYSTEM-READINESS.md#7-emit-modules-and-check-the-user-experience) before accepting the result.
+
+## 7 Push accepted environments to the private cache
+
+Use the [signed cache-upload steps](../../pilots/cse-pilot/SYSTEM-READINESS.md#8-push-only-accepted-environments-to-the-private-build-cache) only for environments that passed their package, flags, module and runtime checks. The consumer test command and signing identity must be the ones accepted for this system. A generic command cannot replace those checks.
+
+Record passed, failed or held for each environment, with its logs and next command. Public publication, release selection and rollback are later steps.

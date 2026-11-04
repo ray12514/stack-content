@@ -9,6 +9,7 @@
         "packages/dakota/package.py": "cf346ea2e0e20b10cc37127db610af75b6f5c71276aff5c54339bc8b7283b5d5",
         "packages/hdf5/package.py": "5c226cbedc1127ec4b5f9d1ee0de9f6059ca73bcb355dc15df01230afa02882d",
         "packages/hdf5/parallel-fortran-module-dir.patch": "0fc599895fa8c32872540d22701d994d91d98f7b8a54515683f8b5f583b98ec2",
+        "packages/miniforge3/package.py": "514f6a23cd7698743790c7e178ff3278fb64b7957d64bce274d75456c1faea84",
         "packages/ncurses/package.py": "74470cca38915d92396170492f9008da4ab98bf59b41d7dfdbc145420509fafa",
         "packages/zlib/cce-lld-version-map.patch": "efffb89974d3b907276efe4e4091d5b57d5447a6e36d53ad425cf02028dc2dda",
         "packages/zlib/package.py": "409e57d36bfab6f06a8fd6182954366663b66e854ef5cd54fdb83d7758fcbc46",

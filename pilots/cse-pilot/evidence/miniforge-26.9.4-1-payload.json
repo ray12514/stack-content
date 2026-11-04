@@ -1,0 +1,240 @@
+{
+  "chains": {
+    "count": 16,
+    "sha256": "afb9d69e8e5fc9eb0c08d5fe4baafc67edbcced2d63af2f9deb62edb6431d4a9",
+    "sha256_by_file": {
+      "dv-g3b-aaa-emudhra.we-have-a-problem.com.pem": "3641ff8e872e4c90d5691edb09894914121b267e6a50455347c5f28708fa1af2",
+      "dv-g3b-aaa-noct-emudhra.we-have-a-problem.com.pem": "a360266958b7dfc04250553f6a5f55be769457f126bfd4de415bbaffc9cf62ad",
+      "dv-g3b-aaa-noct-rollover-emudhra.we-have-a-problem.com.pem": "cd2ebacf9344134bf594c0070bf1c796b17aa595b5ec4af02f7c65e72a4b08b2",
+      "dv-g3b-emudhra.we-have-a-problem.com.pem": "ab6483de0cb01d53d59275baf74d2766f3599e57a48d3319e4a5536c268ac696",
+      "dv-g3b-noct-emudhra.we-have-a-problem.com.pem": "de597b4e346d6e84d264a6bc62f5cb5bf4a4d64ec5e587edc446016e4aa693c5",
+      "dv-g3b-noct-rollover-emudhra.we-have-a-problem.com.pem": "f99e2264b22c979670d0a11eb528d3fbe2e2a76318ad3643ba63a62a9d6bcc6e",
+      "dv-g3c-aaa-emudhra.we-have-a-problem.com.pem": "23641e6de1b0c5a452bd0aaaaa1647863cf5daf27e0b62611ea9289dc0106d39",
+      "dv-g3c-emudhra.we-have-a-problem.com.pem": "370e97ac882a900d25bda5b8ffe0136197e41d1ab424c3f04adad77825283803",
+      "ev-g3b-aaa-emudhra.we-have-a-problem.com.pem": "19fcef2a9fa3ecc88294736d1bdcc2cd7c8753960ff67e8890affa13bd5ea4e5",
+      "ev-g3b-emudhra.we-have-a-problem.com.pem": "000c2f6b03a9903488ee18e09c6b86e22c2476d0052e11888e5f924de6ad0d44",
+      "ev-g3c-aaa-emudhra.we-have-a-problem.com.pem": "6a3019bee019f96570bffca9002637655e7fa8221a370021ca6e0b0fd66f576d",
+      "ev-g3c-emudhra.we-have-a-problem.com.pem": "636f60b161812118b0474d5fdc1e194aaa1913ebc06331e0f24b324f08ba9a73",
+      "ov-g3b-aaa-emudhra.we-have-a-problem.com.pem": "402cc78d8effe1157b92fbe23ffdb860a6ac754bd126692f98d4b1d2df66e35d",
+      "ov-g3b-emudhra.we-have-a-problem.com.pem": "c80265d7a38b7378544488d35c317598d5d8b9a1444468f68aa96b134d561d0b",
+      "ov-g3c-aaa-emudhra.we-have-a-problem.com.pem": "4cf2e52ff28f08d690046a75def341abf6508d18c197c6825c7820e0899e1c63",
+      "ov-g3c-emudhra.we-have-a-problem.com.pem": "45e16413868da62601227eb792c9d8a2172f0765fde3e7f21524e188bd3a1f41"
+    },
+    "url": "https://emudhra.we-have-a-problem.com/chains.zip"
+  },
+  "checked_on": "2026-11-04",
+  "installers": [
+    {
+      "bundle_checks": [
+        {
+          "accepted_chains": [
+            "dv-g3b-emudhra.we-have-a-problem.com.pem",
+            "dv-g3b-noct-emudhra.we-have-a-problem.com.pem",
+            "dv-g3b-noct-rollover-emudhra.we-have-a-problem.com.pem",
+            "dv-g3c-emudhra.we-have-a-problem.com.pem",
+            "ev-g3b-emudhra.we-have-a-problem.com.pem",
+            "ev-g3c-emudhra.we-have-a-problem.com.pem",
+            "ov-g3b-emudhra.we-have-a-problem.com.pem",
+            "ov-g3c-emudhra.we-have-a-problem.com.pem"
+          ],
+          "issuer_rejections": [
+            "dv-g3b-aaa-emudhra.we-have-a-problem.com.pem",
+            "dv-g3b-aaa-noct-emudhra.we-have-a-problem.com.pem",
+            "dv-g3b-aaa-noct-rollover-emudhra.we-have-a-problem.com.pem",
+            "dv-g3c-aaa-emudhra.we-have-a-problem.com.pem",
+            "ev-g3b-aaa-emudhra.we-have-a-problem.com.pem",
+            "ev-g3c-aaa-emudhra.we-have-a-problem.com.pem",
+            "ov-g3b-aaa-emudhra.we-have-a-problem.com.pem",
+            "ov-g3c-aaa-emudhra.we-have-a-problem.com.pem"
+          ],
+          "other_rejections": [],
+          "package": "pkgs/ca-certificates-2026.2.25-hbd8a1cb_0.conda",
+          "path_in_package": "ssl/cacert.pem",
+          "sha256": "fc9165a12403263e7ebfbdad7be7a3eac0fa5d325d3c70465f28d3690072ca28"
+        },
+        {
+          "accepted_chains": [
+            "dv-g3b-emudhra.we-have-a-problem.com.pem",
+            "dv-g3b-noct-emudhra.we-have-a-problem.com.pem",
+            "dv-g3b-noct-rollover-emudhra.we-have-a-problem.com.pem",
+            "dv-g3c-emudhra.we-have-a-problem.com.pem",
+            "ev-g3b-emudhra.we-have-a-problem.com.pem",
+            "ev-g3c-emudhra.we-have-a-problem.com.pem",
+            "ov-g3b-emudhra.we-have-a-problem.com.pem",
+            "ov-g3c-emudhra.we-have-a-problem.com.pem"
+          ],
+          "issuer_rejections": [
+            "dv-g3b-aaa-emudhra.we-have-a-problem.com.pem",
+            "dv-g3b-aaa-noct-emudhra.we-have-a-problem.com.pem",
+            "dv-g3b-aaa-noct-rollover-emudhra.we-have-a-problem.com.pem",
+            "dv-g3c-aaa-emudhra.we-have-a-problem.com.pem",
+            "ev-g3b-aaa-emudhra.we-have-a-problem.com.pem",
+            "ev-g3c-aaa-emudhra.we-have-a-problem.com.pem",
+            "ov-g3b-aaa-emudhra.we-have-a-problem.com.pem",
+            "ov-g3c-aaa-emudhra.we-have-a-problem.com.pem"
+          ],
+          "other_rejections": [],
+          "package": "pkgs/certifi-2026.2.25-pyhd8ed1ab_0.conda",
+          "path_in_package": "site-packages/certifi/cacert.pem",
+          "sha256": "fc9165a12403263e7ebfbdad7be7a3eac0fa5d325d3c70465f28d3690072ca28"
+        },
+        {
+          "accepted_chains": [
+            "dv-g3b-emudhra.we-have-a-problem.com.pem",
+            "dv-g3b-noct-emudhra.we-have-a-problem.com.pem",
+            "dv-g3b-noct-rollover-emudhra.we-have-a-problem.com.pem",
+            "dv-g3c-emudhra.we-have-a-problem.com.pem",
+            "ev-g3b-emudhra.we-have-a-problem.com.pem",
+            "ev-g3c-emudhra.we-have-a-problem.com.pem",
+            "ov-g3b-emudhra.we-have-a-problem.com.pem",
+            "ov-g3c-emudhra.we-have-a-problem.com.pem"
+          ],
+          "issuer_rejections": [
+            "dv-g3b-aaa-emudhra.we-have-a-problem.com.pem",
+            "dv-g3b-aaa-noct-emudhra.we-have-a-problem.com.pem",
+            "dv-g3b-aaa-noct-rollover-emudhra.we-have-a-problem.com.pem",
+            "dv-g3c-aaa-emudhra.we-have-a-problem.com.pem",
+            "ev-g3b-aaa-emudhra.we-have-a-problem.com.pem",
+            "ev-g3c-aaa-emudhra.we-have-a-problem.com.pem",
+            "ov-g3b-aaa-emudhra.we-have-a-problem.com.pem",
+            "ov-g3c-aaa-emudhra.we-have-a-problem.com.pem"
+          ],
+          "other_rejections": [],
+          "package": "pkgs/pip-26.0.1-pyh145f28c_0.conda",
+          "path_in_package": "site-packages/pip/_vendor/certifi/cacert.pem",
+          "sha256": "4f3975ff30abbf35443b486064ae8bcb41dff707ffdf576c76d292fb458aa0a9"
+        }
+      ],
+      "installer": "Miniforge3-26.1.1-3-Linux-x86_64.sh",
+      "installer_sha256": "b25b828b702df4dd2a6d24d4eb56cfa912471dd8e3342cde2c3d86fe3dc2d870",
+      "packages": {
+        "ca-certificates": {
+          "build": "hbd8a1cb_0",
+          "subdir": "noarch",
+          "version": "2026.2.25"
+        },
+        "certifi": {
+          "build": "pyhd8ed1ab_0",
+          "subdir": "noarch",
+          "version": "2026.2.25"
+        },
+        "pip": {
+          "build": "pyh145f28c_0",
+          "subdir": "noarch",
+          "version": "26.0.1"
+        }
+      }
+    },
+    {
+      "bundle_checks": [
+        {
+          "accepted_chains": [],
+          "issuer_rejections": [
+            "dv-g3b-aaa-emudhra.we-have-a-problem.com.pem",
+            "dv-g3b-aaa-noct-emudhra.we-have-a-problem.com.pem",
+            "dv-g3b-aaa-noct-rollover-emudhra.we-have-a-problem.com.pem",
+            "dv-g3b-emudhra.we-have-a-problem.com.pem",
+            "dv-g3b-noct-emudhra.we-have-a-problem.com.pem",
+            "dv-g3b-noct-rollover-emudhra.we-have-a-problem.com.pem",
+            "dv-g3c-aaa-emudhra.we-have-a-problem.com.pem",
+            "dv-g3c-emudhra.we-have-a-problem.com.pem",
+            "ev-g3b-aaa-emudhra.we-have-a-problem.com.pem",
+            "ev-g3b-emudhra.we-have-a-problem.com.pem",
+            "ev-g3c-aaa-emudhra.we-have-a-problem.com.pem",
+            "ev-g3c-emudhra.we-have-a-problem.com.pem",
+            "ov-g3b-aaa-emudhra.we-have-a-problem.com.pem",
+            "ov-g3b-emudhra.we-have-a-problem.com.pem",
+            "ov-g3c-aaa-emudhra.we-have-a-problem.com.pem",
+            "ov-g3c-emudhra.we-have-a-problem.com.pem"
+          ],
+          "other_rejections": [],
+          "package": "pkgs/ca-certificates-2026.10.23-hbd8a1cb_0.conda",
+          "path_in_package": "ssl/cacert.pem",
+          "sha256": "2ef52ad56b4803e264045c915e55c236cbfa045b84b81efefc218a19eb44bd2b"
+        },
+        {
+          "accepted_chains": [],
+          "issuer_rejections": [
+            "dv-g3b-aaa-emudhra.we-have-a-problem.com.pem",
+            "dv-g3b-aaa-noct-emudhra.we-have-a-problem.com.pem",
+            "dv-g3b-aaa-noct-rollover-emudhra.we-have-a-problem.com.pem",
+            "dv-g3b-emudhra.we-have-a-problem.com.pem",
+            "dv-g3b-noct-emudhra.we-have-a-problem.com.pem",
+            "dv-g3b-noct-rollover-emudhra.we-have-a-problem.com.pem",
+            "dv-g3c-aaa-emudhra.we-have-a-problem.com.pem",
+            "dv-g3c-emudhra.we-have-a-problem.com.pem",
+            "ev-g3b-aaa-emudhra.we-have-a-problem.com.pem",
+            "ev-g3b-emudhra.we-have-a-problem.com.pem",
+            "ev-g3c-aaa-emudhra.we-have-a-problem.com.pem",
+            "ev-g3c-emudhra.we-have-a-problem.com.pem",
+            "ov-g3b-aaa-emudhra.we-have-a-problem.com.pem",
+            "ov-g3b-emudhra.we-have-a-problem.com.pem",
+            "ov-g3c-aaa-emudhra.we-have-a-problem.com.pem",
+            "ov-g3c-emudhra.we-have-a-problem.com.pem"
+          ],
+          "other_rejections": [],
+          "package": "pkgs/certifi-2026.10.23-pyhd8ed1ab_0.conda",
+          "path_in_package": "site-packages/certifi/cacert.pem",
+          "sha256": "2ef52ad56b4803e264045c915e55c236cbfa045b84b81efefc218a19eb44bd2b"
+        },
+        {
+          "accepted_chains": [],
+          "issuer_rejections": [
+            "dv-g3b-aaa-emudhra.we-have-a-problem.com.pem",
+            "dv-g3b-aaa-noct-emudhra.we-have-a-problem.com.pem",
+            "dv-g3b-aaa-noct-rollover-emudhra.we-have-a-problem.com.pem",
+            "dv-g3b-emudhra.we-have-a-problem.com.pem",
+            "dv-g3b-noct-emudhra.we-have-a-problem.com.pem",
+            "dv-g3b-noct-rollover-emudhra.we-have-a-problem.com.pem",
+            "dv-g3c-aaa-emudhra.we-have-a-problem.com.pem",
+            "dv-g3c-emudhra.we-have-a-problem.com.pem",
+            "ev-g3b-aaa-emudhra.we-have-a-problem.com.pem",
+            "ev-g3b-emudhra.we-have-a-problem.com.pem",
+            "ev-g3c-aaa-emudhra.we-have-a-problem.com.pem",
+            "ev-g3c-emudhra.we-have-a-problem.com.pem",
+            "ov-g3b-aaa-emudhra.we-have-a-problem.com.pem",
+            "ov-g3b-emudhra.we-have-a-problem.com.pem",
+            "ov-g3c-aaa-emudhra.we-have-a-problem.com.pem",
+            "ov-g3c-emudhra.we-have-a-problem.com.pem"
+          ],
+          "other_rejections": [],
+          "package": "pkgs/pip-26.2.2-pyh145f28c_0.conda",
+          "path_in_package": "site-packages/pip/_vendor/certifi/cacert.pem",
+          "sha256": "50f79f98dac192b20dbf73f35c56f0b0c557ab267ff5199d1117cc1180b70785"
+        }
+      ],
+      "installer": "Miniforge3-26.9.4-1-Linux-x86_64.sh",
+      "installer_sha256": "571b410272cc434f28bc6c5c49ca8ffd4a4d1bcba9f57f1b6baccdb46446cfcc",
+      "packages": {
+        "ca-certificates": {
+          "build": "hbd8a1cb_0",
+          "depends": [
+            "__unix"
+          ],
+          "subdir": "noarch",
+          "version": "2026.10.23"
+        },
+        "certifi": {
+          "build": "pyhd8ed1ab_0",
+          "depends": [
+            "python >=3.11"
+          ],
+          "subdir": "noarch",
+          "version": "2026.10.23"
+        },
+        "pip": {
+          "build": "pyh145f28c_0",
+          "depends": [
+            "python >=3.13.0a0"
+          ],
+          "subdir": "noarch",
+          "version": "26.2.2"
+        }
+      }
+    }
+  ],
+  "method": "Static extraction of verified installer payloads; no installer or payload executable was run.",
+  "openssl": "OpenSSL 3.6.4 25 Aug 2026 (Library: OpenSSL 3.6.4 25 Aug 2026)",
+  "platform": "Linux-x86_64",
+  "schema_version": 1
+}
