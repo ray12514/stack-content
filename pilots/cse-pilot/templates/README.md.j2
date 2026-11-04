@@ -61,8 +61,13 @@ After the accepted release's **entrance root**
 ```bash
 module load cse/{{ values.shared.compiler.public_name }}  # or cse/{{ values.platform.compiler.public_name }}
 module load Serial                                        # or MPI
-module load <package>/<version>
+module load cse/<package>/<version>
 ```
+
+CSE package modules use the `cse/` prefix, including compiler-independent tools
+and CSE-built compiler/MPI providers. Version-specific NetCDF/Python suffixes
+remain where needed to distinguish dependency chains. Site-owned external
+compiler and MPI module names retain their recorded spelling.
 
 For a private check, use `module use {{ values.paths.modules_root }}/entrances`
 once in a clean consumer shell. Before loading an entrance, only the two CSE

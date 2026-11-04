@@ -1,5 +1,11 @@
 # Iterate on modules for an existing build
 
+The current package naming policy is `cse/<package>/<version>`. Apply it to
+the default, compiler-independent, built-compiler and built-MPI module sets.
+Preserve the longer NetCDF and Python projections that distinguish dependency
+versions. Dependency loads, provider loads and version conflicts must use the
+same `cse/` names. Site-owned external module names remain unchanged.
+
 Use the existing locks and installed prefixes to review the compiler entrance,
 Serial/MPI selectors, package names, and dependency loading. A presentation
 change does not require reconcretization, package installation, a new catalog,
@@ -121,7 +127,7 @@ The CSE entrance exposes its Core/Common modules and available lanes; selecting
 a lane exposes that lane's packages. **Core and Common are package groups, not
 user-selectable lane modules.** After loading the compiler entrance,
 `module avail` shows their individual package names (for example
-`cmake/<version>` and `lapack/<version>`) alongside the `Serial` and `MPI`
+`cse/cmake/<version>` and `cse/netlib-lapack/<version>`) alongside the `Serial` and `MPI`
 selectors. Those packages are available to load, not all loaded automatically.
 There is no `module load Core` or `module load Common` step. Their separate
 build environments are an implementation detail of building the stack.
@@ -190,9 +196,9 @@ projection fields. This is a fragment to merge into the candidate's existing
 
 ```yaml
 projections:
-  netcdf-cxx4: '{name}/{version}-netcdf{^netcdf-c.version}-hdf5{^hdf5.version}'
-  '^mpi': '{name}/{version}-{^mpi.name}-{^mpi.version}-{compiler.name}-{compiler.version}'
-  all: '{name}/{version}-{compiler.name}-{compiler.version}'
+  netcdf-cxx4: 'cse/{name}/{version}-netcdf{^netcdf-c.version}-hdf5{^hdf5.version}'
+  '^mpi': 'cse/{name}/{version}-{^mpi.name}-{^mpi.version}-{compiler.name}-{compiler.version}'
+  all: 'cse/{name}/{version}-{compiler.name}-{compiler.version}'
 ```
 
 The dependency-specific rules apply only to specs that have those

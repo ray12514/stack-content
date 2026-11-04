@@ -1,5 +1,8 @@
 # Raider system notes
 
+For the current update, follow [the four-system readiness procedure](../../pilots/cse-pilot/SYSTEM-READINESS.md).
+Retain the AOCC/GCC package corrections and verify the built MPI provider before cache admission.
+
 Use `stack-planning/docs/runbook.md` for every command and common promotion
 gate. This file records only Raider-specific facts, choices, and findings.
 

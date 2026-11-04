@@ -1,5 +1,9 @@
 # Updating an existing trial without rebuilding its packages
 
+For the current Blueback, Raider, Wheat and Fran pass, follow
+[the system update sequence](SYSTEM-READINESS.md). Use this page for the detailed
+refresh operations it references.
+
 
 For slow interactive startup at **any build stage**, use the narrow
 [`--scope startup` procedure](STARTUP-PERMISSIONS.md). It supplies the complete
@@ -108,9 +112,9 @@ test -x "$PREP_PYTHON"
 The preparation Python must be 3.9 or newer and have PyYAML. Updating Git does
 not rebuild `stack-composer.pyz`; use [the tool update procedure](STACK-COMPOSER-UPDATE.md)
 when selecting a changed Composer implementation. Stack Content's
-`codex/cse-fast-login` includes the recovery/hardening controls plus the current
+`codex/cse-system-readiness` includes the recovery/hardening controls plus the current
 startup and login-resume changes; Composer uses `codex/recovery-hardening`.
-See the [complete matching branch/update sequence](BLUEBACK-UPDATE.md).
+See the [current matching branch/update sequence](SYSTEM-READINESS.md).
 The saved session may still report the original
 `STACK_BRANCH`; activation does not switch branches or select the new delivery.
 

@@ -22,7 +22,7 @@ if { [info exists env(STACK_INIT_MODULE)] && $env(STACK_INIT_MODULE) ne $cseExpe
 unset cseExpectedRelease cseExpectedInitModule
 {% if surface.compiler.source == 'build' %}
 prepend-path MODULEPATH {{ values.paths.modules_root }}/{{ surface.compiler.name }}/compiler
-module load {{ surface.compiler.name }}/{{ surface.compiler.version }}
+module load cse/{{ surface.compiler.name }}/{{ surface.compiler.version }}
 {% else %}
 {% for module in surface.compiler.modules %}
 module load {{ module }}

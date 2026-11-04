@@ -54,7 +54,7 @@ bash
 ```
 
 Paste this complete block. It selects an existing saved session (asks which
-one when several exist), checks out and fast-forwards `codex/cse-fast-login`,
+one when several exist), checks out and fast-forwards `codex/cse-system-readiness`,
 previews the startup refresh, applies it only if the preview succeeds, and opens
 the updated session. Permission handoff remains a separate maintenance command. All commands
 run in a subshell so an error stops the update without closing your login shell.
@@ -138,18 +138,18 @@ or edited, follow the registration block immediately below the update block.
 
   cse_update_git -C "$CONTENT" -c credential.helper= -c credential.interactive=false \
     fetch https://github.com/ray12514/stack-content.git \
-    refs/heads/codex/cse-fast-login:refs/remotes/origin/codex/cse-fast-login
-  if cse_update_git -C "$CONTENT" show-ref --verify --quiet refs/heads/codex/cse-fast-login; then
+    refs/heads/codex/cse-system-readiness:refs/remotes/origin/codex/cse-system-readiness
+  if cse_update_git -C "$CONTENT" show-ref --verify --quiet refs/heads/codex/cse-system-readiness; then
     if ! cse_update_git -C "$CONTENT" merge-base --is-ancestor \
-      refs/heads/codex/cse-fast-login refs/remotes/origin/codex/cse-fast-login; then
+      refs/heads/codex/cse-system-readiness refs/remotes/origin/codex/cse-system-readiness; then
       printf 'Stopped: the local rollout branch contains unpublished commits; preserve/review them before updating.\n' >&2
       exit 1
     fi
-    cse_update_git -C "$CONTENT" checkout --no-overwrite-ignore codex/cse-fast-login
+    cse_update_git -C "$CONTENT" checkout --no-overwrite-ignore codex/cse-system-readiness
   else
-    cse_update_git -C "$CONTENT" checkout --no-overwrite-ignore -b codex/cse-fast-login --track origin/codex/cse-fast-login
+    cse_update_git -C "$CONTENT" checkout --no-overwrite-ignore -b codex/cse-system-readiness --track origin/codex/cse-system-readiness
   fi
-  cse_update_git -C "$CONTENT" merge --ff-only --no-edit --no-overwrite-ignore origin/codex/cse-fast-login
+  cse_update_git -C "$CONTENT" merge --ff-only --no-edit --no-overwrite-ignore origin/codex/cse-system-readiness
 
   cse_refresh=(
     "$CSE_PYTHON" "$CONTENT/pilots/cse-pilot/scripts/refresh-workspace-controls.py"
@@ -344,7 +344,7 @@ cannot detect direct Spack commands inside a shell or older unguarded launchers.
 Use the saved operator session to restore `CONTENT`, `STACK_COMPOSER`,
 `CSE_PYTHON`, `BUILD_VALUES`, and `BUILD_WORKSPACE`, following
 [Control refresh](CONTROL-REFRESH.md#1-restore-this-systems-operator-session).
-Select a clean `stack-content` checkout at `codex/cse-fast-login` (built on the
+Select a clean `stack-content` checkout at `codex/cse-system-readiness` (built on the
 committed recovery controls). Existing Composer/Inspector binaries need no
 change for this fix. Use the original values for this exact workspace, including
 its existing paths, runtime and group; do not create a new trial or re-render

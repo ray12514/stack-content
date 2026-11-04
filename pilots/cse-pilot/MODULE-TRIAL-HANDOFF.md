@@ -8,9 +8,9 @@ environment locks, and installed prefixes before treating that report as an
 accepted build. This pass is for the **consumer module entrance and module
 layout**. It starts with a private preview of the existing build.
 
-Use the matching `codex/recovery-hardening` branches of `stack-content`,
-`stack-composer`, and `stack-planning`. The preview helper and its procedure are
-in this repo. Stack Composer is needed only if the workspace must adopt newly
+Use the source branch set in [the system update sequence](SYSTEM-READINESS.md).
+The preview helper and its procedure are in this repo. Stack Composer is needed
+only if the workspace must adopt newly
 rendered controls or policy. The current trial workspace, its recorded Spack,
 locks, install tree, and selected build values remain the source of truth.
 

@@ -29,7 +29,7 @@ error "CSE-built compiler plus external MPI is missing reviewed consumer metadat
 {% endif %}
 {% elif surface.mpi.source == 'build' %}
 prepend-path MODULEPATH {{ values.paths.modules_root }}/{{ surface.compiler.name }}/mpi-{{ surface.mpi.name }}-provider
-module load {{ surface.mpi.name }}/{{ surface.mpi.version }}
+module load cse/{{ surface.mpi.name }}/{{ surface.mpi.version }}
 {% else %}
 {% for module in surface.mpi.modules %}
 prereq {{ module }}

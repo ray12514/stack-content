@@ -1,5 +1,8 @@
 # Blueback system notes
 
+For the current update, follow [the four-system readiness procedure](../../pilots/cse-pilot/SYSTEM-READINESS.md).
+Capture the existing Blueback-local module changes before adopting the shared `cse/` package names. Check both compiler surfaces and retain native MPI holds.
+
 Use `stack-planning/docs/runbook.md` for every command and common promotion
 gate. This file records only Blueback-specific facts, choices, and findings.
 

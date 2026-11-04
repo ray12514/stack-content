@@ -1,5 +1,10 @@
 # Update Blueback and continue the CCE build on the login node
 
+For the current four-system module/cache pass, use
+[SYSTEM-READINESS.md](SYSTEM-READINESS.md). It selects the current Content branch
+and adds the module namespace and cache-admission checks. The procedure below
+records the earlier CCE recovery update.
+
 Use the existing unfinished trial. This procedure updates the four source
 checkouts, rebuilds the preparation tools, and installs the current CSE launcher
 and recovery helpers into that workspace. It preserves its recorded Spack and

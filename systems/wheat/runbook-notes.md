@@ -1,5 +1,8 @@
 # Wheat system notes
 
+For the current update, follow [the four-system readiness procedure](../../pilots/cse-pilot/SYSTEM-READINESS.md).
+Verify Intel/GCC identities, the recorded external module chains and the built MPI provider before cache admission.
+
 Use `stack-planning/docs/runbook.md` for every common command and gate. This
 file records only Wheat-specific facts and open checks.
 

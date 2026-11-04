@@ -211,7 +211,7 @@ class ToolchainTemplateTests(unittest.TestCase):
             values=test_values,
         )
 
-        self.assertIn("module load gcc/12.5.0", shared)
+        self.assertIn("module load cse/gcc/12.5.0", shared)
         self.assertIn("set foundation /views/gcc/foundation", shared)
         self.assertIn("set modulebase /modules/gcc", shared)
         self.assertIn('setenv STACK_INIT_MODULE "cse/init-GCC"', shared)
@@ -531,8 +531,8 @@ class ToolchainTemplateTests(unittest.TestCase):
                 for lane in ("core", "common", "serial", mpi):
                     (modules / compiler / lane).mkdir(parents=True)
                 for provider, relative in (
-                    (surface["compiler"], "compiler/" + compiler),
-                    (surface["mpi"], mpi + "-provider/" + surface["mpi"]["name"]),
+                    (surface["compiler"], "compiler/cse/" + compiler),
+                    (surface["mpi"], mpi + "-provider/cse/" + surface["mpi"]["name"]),
                 ):
                     if provider["source"] == "build":
                         target = modules / compiler / relative / provider["version"]
@@ -1396,6 +1396,49 @@ class ToolchainTemplateTests(unittest.TestCase):
             2,
         )
 
+    def test_package_names_and_provider_loads_use_the_cse_namespace(self) -> None:
+        test_values = values()
+        roster = yaml.safe_load(ROSTER_PATH.read_text(encoding="utf-8"))
+        for surface in ("shared", "platform"):
+            compiler = "{{ values." + surface + ".compiler.name }}"
+            mpi = "mpi-{{ values." + surface + ".mpi.name }}"
+            for kind in ("core", "common", "serial", mpi):
+                with self.subTest(surface=surface, kind=kind):
+                    modules = render(
+                        "configs/environments/" + compiler + "/" + kind + "/modules.yaml.j2",
+                        values=test_values,
+                        data={"roster": roster},
+                    )["modules"]
+                    for name, settings in modules.items():
+                        if name == "prefix_inspections":
+                            continue
+                        projections = settings["tcl"]["projections"]
+                        self.assertTrue(all(p.startswith("cse/") for p in projections.values()))
+                    self.assertEqual(
+                        modules["default"]["tcl"]["all"]["conflict"], ["cse/{name}"]
+                    )
+                    if kind != "core":
+                        self.assertEqual(
+                            modules["default"]["tcl"]["projections"]["netcdf-cxx4"],
+                            "cse/{name}/{version}-netcdf{^netcdf-c.version}-hdf5{^hdf5.version}",
+                        )
+
+        entrance = render_text(
+            "modulefiles/cse/{{ values.shared.compiler.public_name }}.j2", values=test_values
+        )
+        mpi_lane = render_text(
+            "modulefiles/{{ values.shared.compiler.name }}/lanes/MPI.j2", values=test_values
+        )
+        self.assertIn("module load cse/gcc/12.5.0", entrance)
+        self.assertIn("module load cse/openmpi/4.1.8", mpi_lane)
+        self.assertNotIn("module load gcc/12.5.0", entrance)
+        self.assertNotIn("module load openmpi/4.1.8", mpi_lane)
+        launcher_values = yaml.safe_load(SITE_VALUES_PATH.read_text(encoding="utf-8"))
+        launcher_values["paths"]["modules_root"] = "/modules"
+        launcher = render_text("cse-build.j2", values=launcher_values)
+        self.assertIn("/modules/gcc/compiler/cse/gcc/12.5.0", launcher)
+        self.assertIn("/modules/gcc/mpi-openmpi-provider/cse/openmpi/4.1.8", launcher)
+
     def test_module_sets_select_only_their_intended_roots(self) -> None:
         test_values = values()
         test_values["paths"]["modules_root"] = "/modules"
@@ -1428,7 +1471,7 @@ class ToolchainTemplateTests(unittest.TestCase):
         )
         self.assertEqual(shared["default"]["tcl"]["all"]["autoload"], "direct")
         self.assertEqual(
-            shared["default"]["tcl"]["all"]["conflict"], ["{name}"]
+            shared["default"]["tcl"]["all"]["conflict"], ["cse/{name}"]
         )
 
         test_values["platform"]["compiler"].update(

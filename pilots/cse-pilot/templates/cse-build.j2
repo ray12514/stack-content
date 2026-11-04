@@ -778,11 +778,11 @@ publish_presentation_modules() {
   require_presentation_directory \
     {{ (values.paths.modules_root ~ '/' ~ surface.compiler.name ~ '/mpi-' ~ surface.mpi.name) | yaml_scalar }}
 {% if surface.compiler.source == 'build' %}
-  [ -f {{ (values.paths.modules_root ~ '/' ~ surface.compiler.name ~ '/compiler/' ~ surface.compiler.name ~ '/' ~ surface.compiler.version) | yaml_scalar }} ] || fail \
+  [ -f {{ (values.paths.modules_root ~ '/' ~ surface.compiler.name ~ '/compiler/cse/' ~ surface.compiler.name ~ '/' ~ surface.compiler.version) | yaml_scalar }} ] || fail \
     "generated compiler module is missing for {{ surface.compiler.name }}@{{ surface.compiler.version }}"
 {% endif %}
 {% if surface.mpi.source == 'build' %}
-  [ -f {{ (values.paths.modules_root ~ '/' ~ surface.compiler.name ~ '/mpi-' ~ surface.mpi.name ~ '-provider/' ~ surface.mpi.name ~ '/' ~ surface.mpi.version) | yaml_scalar }} ] || fail \
+  [ -f {{ (values.paths.modules_root ~ '/' ~ surface.compiler.name ~ '/mpi-' ~ surface.mpi.name ~ '-provider/cse/' ~ surface.mpi.name ~ '/' ~ surface.mpi.version) | yaml_scalar }} ] || fail \
     "generated MPI provider module is missing for {{ surface.mpi.name }}@{{ surface.mpi.version }}"
 {% endif %}
 {% endfor %}

@@ -1,5 +1,8 @@
 # Fran system notes
 
+For the current update, follow [the four-system readiness procedure](../../pilots/cse-pilot/SYSTEM-READINESS.md).
+Inspect `cce/serial` for the reported HDF5 discrepancy before any rebuild. HDF5 1.10.6 and 2.1.0 are both intentional Serial roots; compare concrete identities and consumers. Keep the existing source-transfer checkpoint.
+
 Use `stack-planning/docs/runbook.md` for every common command and gate. This
 file records only Fran-specific facts and open checks.
 

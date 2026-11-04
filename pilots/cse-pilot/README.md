@@ -1,5 +1,14 @@
 # CSE Initial Conversion Trials workspace
 
+For the current four-system update, start with
+[Update CSE systems through module and build cache checks](SYSTEM-READINESS.md).
+It preserves the existing builds, updates the launcher, adopts the `cse/`
+package-module names, checks Fran CCE Serial, and stops at the private build cache.
+
+The user-facing package modules use `cse/<package>/<version>`. The CSE-built
+compiler and MPI provider modules use that prefix too; site external modules
+retain their recorded names. Foundation libraries remain in their views.
+
 For the current Blueback update, use [the complete source/tool update and
 login-node recovery sequence](BLUEBACK-UPDATE.md). It includes the matching
 branches, tool rebuilds, scoped workspace refresh and an agent handoff.
