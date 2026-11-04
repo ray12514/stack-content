@@ -717,16 +717,16 @@ refresh_selected_modules() {
   verify_locks
   note "module refresh surface: $REQUESTED_SURFACE"
   for environment in "${CSE_ACTION_ENVIRONMENTS[@]}"; do
-    spack -e "$CSE_WORKSPACE_ROOT/environments/$environment" python -c '
+    spack -e "$CSE_WORKSPACE_ROOT/environments/$environment" python -c 'exec("""
 import sys
 import os
 import spack.environment as ev
 missing = [spec for spec in ev.active_environment().all_specs()
            if not spec.external and (not spec.installed or not os.path.isdir(str(spec.prefix)))]
 if missing:
-    sys.stderr.write("Missing installed specs: " + ", ".join(str(spec) for spec in missing) + "\n")
+    sys.stderr.write("Missing installed specs: " + ", ".join(str(spec) for spec in missing) + "\\n")
     sys.exit(1)
-' || fail "finish installing $environment before refreshing package modules"
+""")' || fail "installation check failed for $environment; inspect the error before refreshing package modules"
   done
   for environment in "${CSE_ACTION_ENVIRONMENTS[@]}"; do
     refresh_environment_modules "$environment"

@@ -158,6 +158,45 @@ Do not register unexplained recipe changes merely to clear a check.
 
 ## 4 Check installed packages and the existing flags
 
+### Preparation Python and Spack Python
+
+`CSE_PYTHON` is the saved preparation interpreter for Composer and maintenance
+scripts. `spack python` uses `SPACK_PYTHON`. Spack's shell setup selects and
+exports that interpreter; loading another Python module later does not
+automatically change it. Check the actual selection inside the prepared shell:
+
+```bash
+printf 'CSE_PYTHON=%s\nSPACK_PYTHON=%s\n' "${CSE_PYTHON:-}" "${SPACK_PYTHON:-}"
+spack python --path
+spack python -V
+```
+
+A path containing Python 3.6 does not by itself explain the error
+`multiple statements found while compiling a single statement`. Spack 1.2.2
+compiles its `python -c` argument as one statement. The installation checks
+below use one `exec(...)` statement around the script to meet that requirement.
+Changing the interpreter alone does not fix an older copy of these commands.
+See [Spack's command implementation](https://github.com/spack/spack/blob/v1.2.2/lib/spack/spack/cmd/python.py).
+
+If you intentionally want Spack to use the existing working preparation
+interpreter, check it and select it explicitly in this shell:
+
+```bash
+test -x "$CSE_PYTHON"
+"$CSE_PYTHON" -c 'import sys; print(sys.executable); print(sys.version)'
+export SPACK_PYTHON="$CSE_PYTHON"
+spack python --path
+spack python -V
+```
+
+Stop if those checks fail. This selection does not replace `python3` elsewhere
+in the launcher. Do not load or activate the installed trial Miniforge to run
+these maintenance checks; use the existing preparation runtime. A syntax or
+interpreter error means the installation check failed, not that a package needs
+rebuilding.
+
+### Check the retained installations
+
 Enter the prepared shell, select one environment, and inspect its locked graph:
 
 ```bash
@@ -165,7 +204,7 @@ Enter the prepared shell, select one environment, and inspect its locked graph:
 export ENV_DIR="$CSE_BUILD_WORKSPACE/environments/<compiler>/<environment>"
 spack -e "$ENV_DIR" find -c -d -l -v
 spack -e "$ENV_DIR" config get packages
-spack -e "$ENV_DIR" python -c '
+spack -e "$ENV_DIR" python -c 'exec("""
 import os, sys
 import spack.environment as ev
 missing = [s for s in ev.active_environment().all_specs()
@@ -173,7 +212,7 @@ missing = [s for s in ev.active_environment().all_specs()
 for spec in missing:
     print("MISSING", spec, spec.dag_hash())
 sys.exit(1 if missing else 0)
-'
+""")'
 ```
 
 Repeat for Core, Common, Serial and MPI on both compiler surfaces. Retain the

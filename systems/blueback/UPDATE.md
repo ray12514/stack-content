@@ -170,6 +170,22 @@ Each owner of shared output runs the permissions pass with writers stopped. If v
 
 ## 3 Check installation in all eight environments
 
+This check uses Spack's selected Python. You do not need to load or activate
+trial Miniforge. Check the selected interpreter from this prepared shell:
+
+```bash
+spack python --path
+spack python -V
+```
+
+If an earlier copy failed with `multiple statements found while compiling a
+single statement`, use the corrected block below. That error occurs before
+packages are inspected; it is not evidence that they need rebuilding. If you
+completed step one before this correction, repeat it from a fresh login so the
+launcher's module check receives the same fix, then return here. See
+[preparation Python and Spack Python](../../pilots/cse-pilot/SYSTEM-READINESS.md#preparation-python-and-spack-python)
+if you need to select a different interpreter.
+
 ```bash
 (
   set -e
@@ -184,7 +200,7 @@ Each owner of shared output runs the permissions pass with writers stopped. If v
     "$PLATFORM_COMPILER_NAME/serial" \
     "$PLATFORM_COMPILER_NAME/mpi-$PLATFORM_MPI_NAME"; do
     printf '\nChecking installed packages: %s\n' "$cse_environment"
-    if ! spack -e "$CSE_BUILD_WORKSPACE/environments/$cse_environment" python -c '
+    if ! spack -e "$CSE_BUILD_WORKSPACE/environments/$cse_environment" python -c 'exec("""
 import os, sys
 import spack.environment as ev
 missing = [s for s in ev.active_environment().all_specs()
@@ -194,7 +210,8 @@ for spec in missing:
 if not missing:
     print("All non-external locked prefixes are installed.")
 sys.exit(1 if missing else 0)
-'; then
+""")'; then
+      printf 'Check failed for %s; inspect the error above before deciding on a rebuild.\n' "$cse_environment" >&2
       cse_missing_environments=$((cse_missing_environments + 1))
     fi
   done
@@ -205,9 +222,9 @@ sys.exit(1 if missing else 0)
 
 A zero count means all non-external locked prefixes were found. External compiler/MPI paths and actual consumer behavior still need their recorded system checks. If a package is missing, resume only its named environment from its accepted lock, in a site-permitted build context.
 
-## 4 Keep the current Blueback module changes
+## 4 Review Blueback's existing module changes
 
-Both CCE and GCC need the shared cse/ package names. Before adopting new module policy, compare it with the Blueback-local work and retain any accepted changes that are absent from source. Keep the native Cray MPI checks and any held MPI selector in place.
+Blueback has local module changes. Treat the cse/ package prefix as pending until the effective configuration below confirms it. Both CCE and GCC need those names. Before adopting new module policy, compare it with the Blueback-local work and retain any accepted changes that are absent from source. Keep the native Cray MPI checks and any held MPI selector in place.
 
 ```bash
 spack -e "$CSE_BUILD_WORKSPACE/environments/$SHARED_COMPILER_NAME/core" config get modules

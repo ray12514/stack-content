@@ -12,6 +12,23 @@ import pytest
 PILOT = Path(__file__).resolve().parents[1]
 
 
+@pytest.mark.parametrize("guide", [
+    *[f"systems/{system}/UPDATE.md" for system in ("blueback", "raider", "wheat", "fran")],
+    "pilots/cse-pilot/SYSTEM-READINESS.md",
+    "pilots/cse-pilot/CONTROL-REFRESH.md",
+    "pilots/cse-pilot/templates/cse-build.j2",
+])
+def test_installed_prefix_checks_compile_as_spack_python_commands(guide):
+    # Spack 1.2.2 passes -c to InteractiveConsole.runsource(), which compiles
+    # one statement. Plain exec() in a mock would miss the operator's error.
+    text = (PILOT.parents[1] / guide).read_text()
+    checks = [expression for expression in re.findall(r"\bpython -c '([^']*)'", text, re.S)
+              if "active_environment().all_specs()" in expression]
+    assert checks, guide
+    for expression in checks:
+        compile(expression, guide, "single")
+
+
 @pytest.mark.parametrize("guide", ["BLUEBACK-UPDATE.md", "STARTUP-PERMISSIONS.md"])
 def test_update_git_does_not_open_configured_pager_or_leak_settings(tmp_path, guide):
     text = (PILOT / guide).read_text()

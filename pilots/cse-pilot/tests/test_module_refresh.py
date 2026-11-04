@@ -49,7 +49,9 @@ def launcher_fixture(
         "    api.active_environment = lambda: types.SimpleNamespace(all_specs=lambda: specs)\n"
         "    sys.modules['spack'] = types.ModuleType('spack')\n"
         "    sys.modules['spack.environment'] = api\n"
-        "    exec(args[4])\n",
+        # Spack 1.2.2 uses InteractiveConsole.runsource(), whose default is
+        # single-statement compilation, rather than ordinary Python -c.
+        "    exec(compile(args[4], '<input>', 'single'))\n",
         encoding="utf-8",
     )
     executable.chmod(0o755)
@@ -180,7 +182,9 @@ def test_modules_action_checks_every_selected_install_before_any_refresh(
         capture_output=True, text=True, env=environment,
     )
     assert result.returncode != 0
-    assert "finish installing gcc/mpi-openmpi" in result.stderr
+    assert "Missing installed specs:" in result.stderr
+    assert "installation check failed for gcc/mpi-openmpi" in result.stderr
+    assert "SyntaxError" not in result.stderr
     commands = [json.loads(line) for line in log.read_text().splitlines()]
     assert not any(argument in ("fetch", "install", "concretize", "module", "regenerate")
                    for command in commands for argument in command)

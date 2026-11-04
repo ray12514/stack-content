@@ -433,15 +433,15 @@ cd "$BUILD_WORKSPACE"
 ENV_DIR="$CSE_BUILD_WORKSPACE/environments/gcc/core"  # choose an existing environment
 test -f "$ENV_DIR/spack.lock"
 spack -e "$ENV_DIR" config get modules
-spack -e "$ENV_DIR" python -c '
+spack -e "$ENV_DIR" python -c 'exec("""
 import os, sys
 import spack.environment as ev
 missing = [s for s in ev.active_environment().all_specs()
            if not s.external and (not s.installed or not os.path.isdir(str(s.prefix)))]
 if missing:
-    sys.stderr.write("Missing installed specs: " + ", ".join(str(s) for s in missing) + "\n")
+    sys.stderr.write("Missing installed specs: " + ", ".join(str(s) for s in missing) + "\\n")
     sys.exit(1)
-'
+""")'
 ```
 
 Require that check to pass before continuing. If the module policy or named
