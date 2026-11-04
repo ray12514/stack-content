@@ -5,6 +5,12 @@ Start with [the copy-and-paste update for Blueback](UPDATE.md) for the current l
 For the current update, follow [the four-system readiness procedure](../../pilots/cse-pilot/SYSTEM-READINESS.md).
 Capture the existing Blueback-local module changes before adopting the shared `cse/` package names. Check both compiler surfaces and retain native MPI holds.
 
+Earlier shared recipe corrections found during CCE work were not incorporated
+into the already-built GCC environments. Include all four GCC environments in
+the [overlay review/build pass](UPDATE.md#5a-check-earlier-overlays-across-all-environments),
+check all four CCE environments too, and finish changed hashes before modules
+or private-cache uploads. Core-only Miniforge work does not complete this pass.
+
 Use `stack-planning/docs/runbook.md` for every command and common promotion
 gate. This file records only Blueback-specific facts, choices, and findings.
 

@@ -180,6 +180,14 @@ environment manifests with newly rendered templates. An environment without
 Miniforge needs no Miniforge root edit. Review any additional affected locks
 reported by the overlay helper before building those environments again.
 
+The two-Core root edit does not limit the full rebuild scope. Earlier shared
+overlays found during CCE work can also change GCC Common, Serial and MPI hashes,
+even if those environments built successfully beforehand. Blueback and Fran
+need a complete four-environment GCC review/build pass and the corresponding
+CCE review. Check all eight environments on Raider and Wheat as well through
+the [shared overlay catch-up procedure](../SYSTEM-READINESS.md#check-earlier-overlays-in-all-eight-environments)
+before emitting modules or accepting private-cache uploads.
+
 ## 4. Explicitly reconcretize and install the selected environment
 
 For a current launcher:

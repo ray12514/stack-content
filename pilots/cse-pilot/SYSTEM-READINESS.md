@@ -236,6 +236,95 @@ build context and select only that environment:
 Enter the compute allocation first. `compute` selects the recorded context; it
 does not obtain a node. Use `login` only where the site permits compilation.
 
+### Check earlier overlays in all eight environments
+
+The operator reported shared recipe changes made during CCE builds on Blueback
+and Fran after GCC had already built. Those corrections can also change GCC
+package hashes and dependent hashes. A successful older build, or a passing
+installation check against its older lock, does not complete this catch-up pass.
+The two-Core Miniforge update is only one part of the work.
+
+On Blueback and Fran, include **all four GCC environments** in the review and
+build pass: Core, Common, Serial and MPI. Check all four CCE environments too.
+The reported CCE run rebuilt only Miniforge; retain that observation and confirm
+the remaining graphs. Raider and Wheat need the same all-eight review rather
+than an assumption that only Core can be affected.
+
+After reviewing/admitting the intended recipe changes and updating the
+Miniforge roots, inspect the existing overlay records in the prepared shell:
+
+```bash
+./cse-build login overlay status
+./cse-build login overlay check --action concretize \
+  --environment "$SHARED_COMPILER_NAME/core" \
+  --environment "$SHARED_COMPILER_NAME/common" \
+  --environment "$SHARED_COMPILER_NAME/serial" \
+  --environment "$SHARED_COMPILER_NAME/mpi-$SHARED_MPI_NAME" \
+  --environment "$PLATFORM_COMPILER_NAME/core" \
+  --environment "$PLATFORM_COMPILER_NAME/common" \
+  --environment "$PLATFORM_COMPILER_NAME/serial" \
+  --environment "$PLATFORM_COMPILER_NAME/mpi-$PLATFORM_MPI_NAME"
+```
+
+This check reports pending solves without changing locks or installing packages.
+An overlay's `--environment` selects the suggested next step; its recipe files
+are shared across the workspace. The affected list can include both compiler
+surfaces. If earlier edits were made outside the helper, inspect their actual
+files and history through the [existing-correction procedure](templates/PACKAGE-OVERLAY-QUICKSTART.md#inspect-an-existing-correction-with-the-installed-tools).
+An empty pending list is not proof that unrecorded historical edits were built.
+Register only reviewed changes; reconciliation conservatively flags all locks
+when the previous recipe bytes are unavailable.
+
+Work through each affected environment, including one whose old packages are
+all installed. If the earlier recipe/lock history is uncertain, explicitly
+reconcretize that environment for comparison as well. For example, start with
+GCC Common, then repeat with each remaining environment in the review:
+
+```bash
+export CSE_RECHECK_ENVIRONMENT="$SHARED_COMPILER_NAME/common"
+./cse-build login concretize --environment "$CSE_RECHECK_ENVIRONMENT" --reconcretize
+```
+
+Open `record.json` in the printed `Recovery record` directory. Review
+`graph_delta`: roots before/after, added and removed hashes, and retained hashes.
+Explain changes to versions, variants, compilers, providers and dependencies
+before installation. Keep a record for each of the eight environments. A
+successful selected solve with the complete current overlay set can be reused
+for this review; do not solve it again simply to repeat the Miniforge step.
+
+Stage sources for every changed package through the system's existing route.
+Fran may need additional sources beyond the Miniforge installer. In the allowed
+compute allocation, resume each reviewed environment using its exact name:
+
+```bash
+export CSE_RECHECK_ENVIRONMENT="$SHARED_COMPILER_NAME/common"
+./cse-build compute resume --environment "$CSE_RECHECK_ENVIRONMENT"
+```
+
+For Blueback and Fran this includes the complete four-environment GCC build
+pass, plus affected CCE environments. Spack reuses installed matching hashes
+and builds missing changed hashes and their affected dependents. A whole-surface
+pass does not require deleting prefixes or forcing identical hashes to rebuild.
+An unchanged graph can finish without new compilation.
+
+After the pass, rerun the all-eight overlay check with `--action build` instead
+of `--action concretize`, the installed-prefix check, and workspace verification.
+The build check must pass with no pending overlay solves. Retain the new lock
+checksums as the reviewed build baseline; expected graph changes must not be
+treated as a failed controls-only checksum comparison. Complete this step
+before module generation or private build-cache acceptance.
+
+After the overlay and installation checks pass, verify and record that baseline:
+
+```bash
+(
+  set -e
+  ./cse-build login verify
+  find "$CSE_BUILD_WORKSPACE/environments" -name spack.lock -type f \
+    -exec sha256sum {} + > "$CSE_ROLLOUT_RECORD/locks.after-overlay-review.sha256"
+)
+```
+
 ## 5 Inspect Fran CCE Serial before deciding on a rebuild
 
 The reported discrepancy is **`cce/serial` on Fran**. In Fran's prepared shell:
@@ -266,11 +355,12 @@ reviewed correction, explicitly reconcretize only `cce/serial` and resume it:
 ./cse-build compute resume --environment cce/serial
 ```
 
-These two commands are for a demonstrated graph correction, not routine update
-steps. Retain the before/after records and rerun whole-workspace verification.
-Leave the other seven locks and completed builds alone unless the comparison
-shows that they are affected. Add any newly required sources through Fran's
-existing connected-system transfer procedure.
+These two commands address the demonstrated Serial correction. Retain the
+before/after records and rerun whole-workspace verification. The HDF5 inspection
+does not replace the [all-eight overlay review](#check-earlier-overlays-in-all-eight-environments),
+including Fran's earlier GCC builds. Use each affected environment's own solve
+and build record. Add newly required sources through Fran's existing
+connected-system transfer procedure.
 
 ## 6 Review and adopt the cse module names
 
@@ -400,6 +490,8 @@ a module defect.
 Carry all existing holds forward, including unresolved package corrections,
 flags decisions and runtime checks. Complete the [Miniforge overlay update](templates/MINIFORGE-CERTIFICATE-UPDATE.md)
 and installed-payload checks before the affected Core build is accepted.
+Complete the [all-eight overlay review](#check-earlier-overlays-in-all-eight-environments)
+as well; older GCC build completion does not clear shared recipe changes.
 An environment can pass while another remains held.
 
 Use the system's configured cache endpoint and authorized signing key. From a

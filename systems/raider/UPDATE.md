@@ -220,6 +220,9 @@ sys.exit(1 if missing else 0)
 )
 ```
 
+This checks the retained locks. Step 5A checks whether those locks also
+incorporate the earlier shared recipe changes; complete both checks.
+
 A zero count means all non-external locked prefixes were found. External compiler/MPI paths and actual consumer behavior still need their recorded system checks. If a package is missing, resume only its named environment from its accepted lock, in a site-permitted build context.
 
 ## 4 Check AOCC and the built MPI provider
@@ -274,8 +277,9 @@ root checks. Otherwise apply that reviewed overlay, then preview both Core pins:
 )
 ```
 
-After reviewing those root changes, apply and solve only the two Core
-environments. Review each graph comparison before proceeding to installation:
+The following block updates the Miniforge roots and solves the two Core
+environments. Earlier shared overlays can require a broader pass in step 5A.
+Review each graph comparison before proceeding to installation:
 
 ```bash
 (
@@ -291,7 +295,7 @@ environments. Review each graph comparison before proceeding to installation:
 Stage the newly locked installer through the existing source-fetch/transfer
 procedure before an offline build. Fran uses its retained source-mirror
 transfer route. In the permitted compute allocation, enter this same
-workspace's prepared compute shell and resume only Core:
+workspace's prepared compute shell and resume these Core locks:
 
 ```bash
 (
@@ -307,6 +311,43 @@ the [static installed-payload check](../../pilots/cse-pilot/templates/MINIFORGE-
 with the maintenance interpreter. Record the new hashes, package versions and
 CA bundle checks before module/cache acceptance. Keep the old prefix until its
 live workspace, module, view and workflow references have been checked.
+
+## 5A Check earlier overlays across all environments
+
+Check both compiler surfaces for earlier shared recipe changes as part of
+this rollout. Review Core, Common, Serial and MPI on each surface. The same
+check is required on Blueback and Fran, where corrections found during CCE
+work can also change the already-built GCC graphs.
+
+The Miniforge version edit above covers two Core manifests. It does not finish
+the review of other overlays. In this prepared shell, report pending overlay
+solves for all eight environments:
+
+```bash
+./cse-build login overlay status
+./cse-build login overlay check --action concretize \
+  --environment "$SHARED_COMPILER_NAME/core" \
+  --environment "$SHARED_COMPILER_NAME/common" \
+  --environment "$SHARED_COMPILER_NAME/serial" \
+  --environment "$SHARED_COMPILER_NAME/mpi-$SHARED_MPI_NAME" \
+  --environment "$PLATFORM_COMPILER_NAME/core" \
+  --environment "$PLATFORM_COMPILER_NAME/common" \
+  --environment "$PLATFORM_COMPILER_NAME/serial" \
+  --environment "$PLATFORM_COMPILER_NAME/mpi-$PLATFORM_MPI_NAME"
+```
+
+Follow the [all-eight overlay review and selected rebuild procedure](../../pilots/cse-pilot/SYSTEM-READINESS.md#check-earlier-overlays-in-all-eight-environments).
+Review earlier edits and retained graph comparisons, explicitly solve each
+affected or uncertain environment, then resume its reviewed lock in an allowed
+build context. Keep recent successful solves that already include the complete
+overlay set. Matching installed hashes are reused; changed hashes build as
+needed. Keep original locks, recovery records and installed prefixes.
+
+Stage sources for every changed package, including additional transfers to
+Fran. Before continuing, repeat the overlay check with `--action build`, repeat
+step three's installed-prefix check, and run `./cse-build login verify`. Record
+the new reviewed lock checksums. Every environment needs a recorded result;
+modules and private-cache uploads wait for its recipe, graph and build checks.
 
 ## 6 Adopt and emit the module names
 

@@ -5,6 +5,12 @@ Start with [the copy-and-paste update for Fran](UPDATE.md) for the current launc
 For the current update, follow [the four-system readiness procedure](../../pilots/cse-pilot/SYSTEM-READINESS.md).
 Inspect `cce/serial` for the reported HDF5 discrepancy before any rebuild. HDF5 1.10.6 and 2.1.0 are both intentional Serial roots; compare concrete identities and consumers. Keep the existing source-transfer checkpoint.
 
+Earlier shared recipe corrections found during CCE work may also change the
+already-built GCC graphs. Include all four GCC environments and all four CCE
+environments in the [overlay review/build pass](UPDATE.md#5a-check-earlier-overlays-across-all-environments).
+This is broader than the HDF5 inspection or two-Core Miniforge update. Transfer
+sources for any additional changed packages before building and accepting them.
+
 Use `stack-planning/docs/runbook.md` for every common command and gate. This
 file records only Fran-specific facts and open checks.
 

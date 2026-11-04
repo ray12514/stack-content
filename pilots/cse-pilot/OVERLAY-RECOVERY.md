@@ -5,8 +5,10 @@
 If entry instead stops at `could not select a cache for the reviewed overlay
 inputs`, use the complete [startup update and registration instructions](STARTUP-PERMISSIONS.md#copy-and-paste-on-each-system).
 They install the repair entry while preserving the intentional recipes. The
-inspection procedure includes the CCE Core/GSL example and preserves completed
-GCC locks. Use the helper workflow below when those helpers are available.
+inspection procedure includes the CCE Core/GSL example and preserves GCC locks
+during inspection/registration. Affected GCC locks still need an explicit solve
+before the next build. Use the helper workflow below when those helpers are
+available.
 
 The normal loop is **edit/apply the complete package correction → explicitly
 reconcretize the selected environment → resume that same environment**. Keep the
@@ -24,6 +26,14 @@ modules/views or publishes anything. Other environments keep their lockfiles.
 The helper reports their possible exposure to the recipe change and blocks a
 future build with an affected stale lock until that environment is explicitly
 reconcretized. Their existing installed prefixes and modules remain usable.
+
+For the current four-system catch-up, check all eight environments. The operator
+reported earlier shared CCE corrections on Blueback and Fran that were not
+incorporated into the already-completed GCC builds. Include all four GCC
+environments in their review/build pass, check CCE too, and apply the same review
+to Raider and Wheat. Follow the [all-eight overlay checkpoint](SYSTEM-READINESS.md#check-earlier-overlays-in-all-eight-environments)
+before module/cache acceptance. The Core-only Miniforge root edit does not
+cover those earlier recipe changes.
 
 ## 1. Edit on the system or apply complete reviewed files
 
