@@ -383,89 +383,73 @@ Each document describes that package and its dependency graph. A CSE
 environment can have many roots, so collect its package documents together
 when you need the whole environment. [Spack SBOM documentation](https://spack.readthedocs.io/en/v1.2.0/advanced_topics.html#software-bill-of-materials-sbom)
 
-Use the existing **build** workspace on Blueback to get the originals. From
-Bash, source your saved Blueback `activate.sh`, change to `"$BUILD_WORKSPACE"`,
-and run `./cse-build login shell`. If you are already in that prepared shell,
-start below. You can skip the source update and build steps on this page.
+From a fresh Blueback login prompt in Bash, paste this whole block as one
+command. Change `gcc/core` on the first line to the one environment you built.
+The command restores your saved Blueback trial, fetches the exporter from the
+readiness branch using the same HTTPS source as the CSE update, and runs it in
+that trial's `cse-build login shell`. It fetches into your existing Stack Content
+checkout and reads the exporter from the fetched commit. You can skip the
+workspace update and build steps above.
 
 ```bash
-environment=gcc/core  # Change to the one environment you built.
-env_dir="$CSE_BUILD_WORKSPACE/environments/$environment"
-spack --version
-ls -l "$env_dir/spack.lock"
-```
-
-### Copy one package JSON
-
-List installed specs in the selected environment. Copy the full hash from the
-row for the package you want. A package can appear with several hashes.
-
-```bash
-(
-  set -e
-  umask 077
-  spack -e "$env_dir" find --format '{hash} {name}@{version}'
-  read -r -p 'Full package hash: ' hash
-  test -n "$hash"
-  prefix=$(spack -e "$env_dir" location -i "/$hash")
-  sbom="$prefix/.spack/sbom/spdx-2.3.json"
-  test -r "$sbom" || { printf 'No readable SPDX JSON at %s\n' "$sbom" >&2; exit 1; }
-  output=$(mktemp -d "$HOME/blueback-sbom.XXXXXX")
-  cp "$sbom" "$output/$hash.spdx.json"
-  printf 'Download %s\n' "$output/$hash.spdx.json"
-)
-```
-
-### Collect the original JSONs for the selected environment
-
-This reads the selected lock and copies available documents for its packages
-and dependencies into one archive. The collection log reports any external,
-uninstalled, or installed packages with missing SBOMs. Build-only dependencies
-may be absent after cache installation. For installed packages with a missing
-JSON, check the original producer prefix and the Spack version used there.
-
-```bash
-(
+bash -s -- gcc/core <<'BLUEBACK_SBOM'
   set -e
   set -o pipefail
-  umask 077
-  test -r "$env_dir/spack.lock"
-  export SBOM_EXPORT_DIR
-  SBOM_EXPORT_DIR=$(mktemp -d "$HOME/blueback-${environment//\//-}-sbom.XXXXXX")
-  spack -e "$env_dir" python -c 'exec("""
-import os
-from pathlib import Path
-from shutil import copyfile
+  cse_update_git() {
+    GIT_TERMINAL_PROMPT=0 GIT_ASKPASS=false \
+      command git --no-pager -c credential.helper= -c credential.interactive=false "$@"
+  }
 
-from spack.environment import active_environment
+  if [ -n "${SPACK_ENV:-}" ]; then
+    printf 'Start from a fresh login shell with no active Spack environment.\n' >&2
+    exit 1
+  fi
 
-output = Path(os.environ["SBOM_EXPORT_DIR"])
-copied = 0
-for spec in active_environment().all_specs():
-    key = f"{spec.name}-{spec.dag_hash()}"
-    if spec.external:
-        status = "EXTERNAL"
-    elif not spec.installed:
-        status = "NOT-INSTALLED"
-    else:
-        source = Path(str(spec.prefix)) / ".spack/sbom/spdx-2.3.json"
-        status = "MISSING-SBOM"
-        if source.is_file():
-            copyfile(source, output / f"{key}.spdx.json")
-            copied += 1
-            status = "COPIED"
-    print(status, key)
+  shopt -s nullglob
+  cse_session_root="${WORK_ROOT:-$HOME/STACK_TESTING}/operator-sessions"
+  cse_sessions=("$cse_session_root"/blueback/*/activate.sh)
+  case ${#cse_sessions[@]} in
+    0) read -r -p 'Full path to your existing activate.sh: ' cse_session </dev/tty ;;
+    1) cse_session="${cse_sessions[0]}" ;;
+    *)
+      PS3='Select the Blueback trial to export: '
+      select cse_session in "${cse_sessions[@]}"; do
+        [ -n "$cse_session" ] && break
+      done </dev/tty
+      ;;
+  esac
+  test -r "$cse_session"
+  source "$cse_session"
+  test "$SYSTEM_NAME" = blueback || {
+    printf 'Stopped: the selected session is not Blueback.\n' >&2
+    exit 1
+  }
 
-print(f"Copied {copied} SPDX documents.")
-if not copied:
-    raise SystemExit(1)
-""")' | tee "$SBOM_EXPORT_DIR/collection.log"
-  archive="$SBOM_EXPORT_DIR.tar.gz"
-  tar -czf "$archive" -C "$SBOM_EXPORT_DIR" .
-  sha256sum "$archive"
-  printf 'Download %s\n' "$archive"
-)
+  cse_sbom_ref=refs/remotes/origin/codex/cse-system-readiness
+  cse_update_git -C "$CONTENT" fetch https://github.com/ray12514/stack-content.git \
+    "refs/heads/codex/cse-system-readiness:$cse_sbom_ref"
+  cse_sbom_helper_dir=$(mktemp -d "$WORKDIR/blueback-sbom-helper.XXXXXX")
+  trap 'rm -f -- "$cse_sbom_helper_dir/export-sbom.sh"; rmdir -- "$cse_sbom_helper_dir"' EXIT
+  export CSE_SBOM_HELPER="$cse_sbom_helper_dir/export-sbom.sh"
+  export CSE_SBOM_ENVIRONMENT="$1" CSE_SBOM_HASH="${2:-}"
+  cse_update_git -C "$CONTENT" show "$cse_sbom_ref:systems/blueback/export-sbom.sh" \
+    > "$CSE_SBOM_HELPER"
+
+  cd "$BUILD_WORKSPACE"
+  ./cse-build login shell <<'CSE_EXPORT'
+exec bash "$CSE_SBOM_HELPER" "$CSE_SBOM_ENVIRONMENT" "$CSE_SBOM_HASH"
+CSE_EXPORT
+BLUEBACK_SBOM
 ```
+
+The command prints the archive path and its checksum. The archive contains the
+available SPDX JSONs from the selected environment and a collection log listing
+external or uninstalled specs and installed packages with missing SBOMs.
+Build-only dependencies may be absent after a cache install. For an installed
+package with a missing JSON, check the producer prefix and its Spack version.
+
+For a single raw package JSON, add its full Spack hash after `gcc/core` on the
+first line. The selected environment's collection log lists the hashes.
 
 From your own machine, use the same account and login host you normally use for
 Blueback. Substitute the full path printed by the command above. The file lives
