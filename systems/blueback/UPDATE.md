@@ -2,6 +2,8 @@
 
 Use this page on Blueback. It finds this system's existing saved session, updates the CSE launcher and recovery files, and checks the retained builds. The system name is already filled in. You only choose the existing trial when more than one is available.
 
+If you only need the SBOM from an existing build, go to [Download the SBOMs for one environment](#download-the-sboms-for-one-environment).
+
 Work from a fresh login prompt after builds and maintenance have stopped. Exit old prepared CSE shells, including shells inside tmux. Run one block at a time and stop at a failure.
 
 ## Where to start
@@ -372,3 +374,103 @@ This copies entrances only to the restricted module root recorded by the build v
 Use the [signed cache-upload steps](../../pilots/cse-pilot/SYSTEM-READINESS.md#8-push-only-accepted-environments-to-the-private-build-cache) only for environments that passed their package, flags, module and runtime checks. The consumer test command and signing identity must be the ones accepted for this system. A generic command cannot replace those checks.
 
 Record passed, failed or held for each environment, with its logs and next command. Public publication, release selection and rollback are later steps.
+
+## Download the SBOMs for one environment
+
+Spack 1.2.2 writes an SPDX 2.3 JSON document after installing each non-external
+package. The original file is `<package-prefix>/.spack/sbom/spdx-2.3.json`.
+Each document describes that package and its dependency graph. A CSE
+environment can have many roots, so collect its package documents together
+when you need the whole environment. [Spack SBOM documentation](https://spack.readthedocs.io/en/v1.2.0/advanced_topics.html#software-bill-of-materials-sbom)
+
+Use the existing **build** workspace on Blueback to get the originals. From
+Bash, source your saved Blueback `activate.sh`, change to `"$BUILD_WORKSPACE"`,
+and run `./cse-build login shell`. If you are already in that prepared shell,
+start below. You can skip the source update and build steps on this page.
+
+```bash
+environment=gcc/core  # Change to the one environment you built.
+env_dir="$CSE_BUILD_WORKSPACE/environments/$environment"
+spack --version
+ls -l "$env_dir/spack.lock"
+```
+
+### Copy one package JSON
+
+List installed specs in the selected environment. Copy the full hash from the
+row for the package you want. A package can appear with several hashes.
+
+```bash
+(
+  set -e
+  umask 077
+  spack -e "$env_dir" find --format '{hash} {name}@{version}'
+  read -r -p 'Full package hash: ' hash
+  test -n "$hash"
+  prefix=$(spack -e "$env_dir" location -i "/$hash")
+  sbom="$prefix/.spack/sbom/spdx-2.3.json"
+  test -r "$sbom" || { printf 'No readable SPDX JSON at %s\n' "$sbom" >&2; exit 1; }
+  output=$(mktemp -d "$HOME/blueback-sbom.XXXXXX")
+  cp "$sbom" "$output/$hash.spdx.json"
+  printf 'Download %s\n' "$output/$hash.spdx.json"
+)
+```
+
+### Collect the original JSONs for the selected environment
+
+This reads the selected lock and copies available documents for its packages
+and dependencies into one archive. The collection log reports any external,
+uninstalled, or installed packages with missing SBOMs. Build-only dependencies
+may be absent after cache installation. For installed packages with a missing
+JSON, check the original producer prefix and the Spack version used there.
+
+```bash
+(
+  set -e
+  set -o pipefail
+  umask 077
+  test -r "$env_dir/spack.lock"
+  export SBOM_EXPORT_DIR
+  SBOM_EXPORT_DIR=$(mktemp -d "$HOME/blueback-${environment//\//-}-sbom.XXXXXX")
+  spack -e "$env_dir" python -c 'exec("""
+import os
+from pathlib import Path
+from shutil import copyfile
+
+from spack.environment import active_environment
+
+output = Path(os.environ["SBOM_EXPORT_DIR"])
+copied = 0
+for spec in active_environment().all_specs():
+    key = f"{spec.name}-{spec.dag_hash()}"
+    if spec.external:
+        status = "EXTERNAL"
+    elif not spec.installed:
+        status = "NOT-INSTALLED"
+    else:
+        source = Path(str(spec.prefix)) / ".spack/sbom/spdx-2.3.json"
+        status = "MISSING-SBOM"
+        if source.is_file():
+            copyfile(source, output / f"{key}.spdx.json")
+            copied += 1
+            status = "COPIED"
+    print(status, key)
+
+print(f"Copied {copied} SPDX documents.")
+if not copied:
+    raise SystemExit(1)
+""")' | tee "$SBOM_EXPORT_DIR/collection.log"
+  archive="$SBOM_EXPORT_DIR.tar.gz"
+  tar -czf "$archive" -C "$SBOM_EXPORT_DIR" .
+  sha256sum "$archive"
+  printf 'Download %s\n' "$archive"
+)
+```
+
+From your own machine, use the same account and login host you normally use for
+Blueback. Substitute the full path printed by the command above. The file lives
+on Blueback, so download it over the site's approved transfer route.
+
+```bash
+scp 'USER@BLUEBACK_LOGIN:/absolute/path/printed/above' .
+```
