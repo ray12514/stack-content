@@ -23,12 +23,16 @@ def workspace(tmp_path):
     values = yaml.safe_load((PILOT / "site-values.example.yaml").read_text())
     values["permissions"]["group"] = grp.getgrgid(os.getgid()).gr_name
     values["paths"]["misc_cache"] = str(tmp_path / "misc-cache")
-    roster = yaml.safe_load((PILOT / "roster.yaml").read_text())
+    blueprint = yaml.safe_load((PILOT / "blueprint.yaml").read_text())
+    data = {
+        name: yaml.safe_load((PILOT / relative).read_text())
+        for name, relative in blueprint["data_files"].items()
+    }
     engine = Environment(loader=FileSystemLoader(str(TEMPLATES)),
                          undefined=StrictUndefined, keep_trailing_newline=True)
     engine.filters["yaml_scalar"] = json.dumps
     engine.filters["yaml_flow"] = json.dumps
-    context = {"values": values, "data": {"roster": roster}}
+    context = {"values": values, "data": data}
     for source in TEMPLATES.rglob("*"):
         if not source.is_file() or "_partials" in source.parts:
             continue

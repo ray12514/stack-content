@@ -65,6 +65,7 @@ Actions:
   verify      Verify configuration scopes, all locks, and shared permissions.
               Permission checks do not repair generated entries.
   fetch       Fetch all sources for the locked environments.
+  test        Run installed recipe tests for one selected environment; retain evidence.
   install     Install, regenerate views, and refresh package modules in order.
   modules     Regenerate views and package modules for installed locked specs.
   module-preview [OPTIONS]
@@ -120,7 +121,7 @@ while [ "$#" -gt 0 ]; do
       CSE_NODE_CONTEXT="$1"
       CONTEXT_SET=1
       ;;
-    tmux|shell|permissions|status|concretize|resume|verify|fetch|install|modules|publish-modules)
+    tmux|shell|permissions|status|concretize|resume|verify|fetch|install|test|modules|publish-modules)
       [ "$ACTION_SET" -eq 0 ] || fail "only one action may be selected"
       ACTION="$1"
       ACTION_SET=1
@@ -206,17 +207,25 @@ fi
 if [ -n "$REQUESTED_ENVIRONMENT" ]; then
   [ "$REQUESTED_SURFACE" = all ] || fail "choose --environment or --surface, not both"
   case "$ACTION" in
-    status|concretize|resume|fetch|install|modules) ;;
-    *) fail "--environment applies to status, concretize, resume, fetch, install, and modules" ;;
+    status|concretize|resume|fetch|install|test|modules) ;;
+    *) fail "--environment applies to status, concretize, resume, fetch, install, test, and modules" ;;
   esac
 fi
 if [ "$RECONCRETIZE" -eq 1 ]; then
   [ "$ACTION" = concretize ] && [ -n "$REQUESTED_ENVIRONMENT" ] || fail \
     "--reconcretize requires concretize --environment COMPILER/LANE"
 fi
-if [ "$ACTION" = resume ]; then
-  [ -n "$REQUESTED_ENVIRONMENT" ] || fail "resume requires --environment COMPILER/LANE"
+if [ "$ACTION" = resume ] || [ "$ACTION" = test ]; then
+  [ -n "$REQUESTED_ENVIRONMENT" ] || fail "$ACTION requires --environment COMPILER/LANE"
 fi
+
+{% if (values.build | default({})).get('hardening', {}).get('scope') == 'closure' %}
+case "$ACTION" in
+  install|resume)
+    [ "$CSE_NODE_CONTEXT" = compute ] || fail "closure trial installation requires the compute context; fetch separately first"
+    ;;
+esac
+{% endif %}
 
 if [ "$CSE_RECORDED_ROLE" != build ]; then
   case "$ACTION" in
@@ -402,7 +411,11 @@ verify_spack() {
   fi
 }
 
+{% if (values.build | default({})).get('hardening', {}).get('scope') == 'closure' %}
+[ -e "$SPACK_ROOT" ] || fail "approved Spack runtime is missing; return to controlled tool admission"
+{% else %}
 [ -e "$SPACK_ROOT" ] || provision_spack
+{% endif %}
 CSE_SPACK_CANONICAL_ROOT="$(cd "$SPACK_ROOT" && pwd -P)"
 readonly CSE_SPACK_CANONICAL_ROOT
 if [ "$SELECTED_SPACK_MODE" = shared ] &&
@@ -486,6 +499,21 @@ esac
 source "$CSE_WORKSPACE_ROOT/env/prepare-module-state.sh"
 cse_prepare_module_state || fail \
   "could not clear a preloaded external module before activating Spack"
+{% if (values.build | default({})).get('hardening', {}).get('scope') == 'closure' %}
+readonly CSE_BUILTIN_REPO_PATH={{ values.package_repo.local_path | yaml_scalar }}
+readonly CSE_BUILTIN_REPO_CHECKOUT={{ values.package_repo.local_checkout | yaml_scalar }}
+[ -r "$CSE_BUILTIN_REPO_PATH/repo.yaml" ] && [ -d "$CSE_BUILTIN_REPO_PATH/packages" ] && \
+  [ -e "$CSE_BUILTIN_REPO_CHECKOUT/.git" ] || fail "admitted local builtin package repository is unavailable"
+[ "$(git -C "$CSE_BUILTIN_REPO_PATH" rev-parse --show-toplevel)" = "$CSE_BUILTIN_REPO_CHECKOUT" ] || \
+  fail "local builtin repository no longer belongs to the recorded checkout"
+[ "$(git -C "$CSE_BUILTIN_REPO_PATH" remote get-url origin)" = {{ values.package_repo.git | yaml_scalar }} ] || \
+  fail "local builtin package repository origin differs from recorded source"
+[ "$(git -C "$CSE_BUILTIN_REPO_PATH" rev-parse HEAD)" = {{ values.package_repo.commit | yaml_scalar }} ] || \
+  fail "local builtin package repository commit differs from recorded pin"
+CSE_BUILTIN_STATUS="$(GIT_OPTIONAL_LOCKS=0 git -C "$CSE_BUILTIN_REPO_PATH" status --porcelain --untracked-files=all)" || \
+  fail "cannot verify local builtin package repository cleanliness"
+[ -z "$CSE_BUILTIN_STATUS" ] || fail "local builtin package repository has unreviewed changes"
+{% endif %}
 source "$SPACK_ROOT/share/spack/setup-env.sh"
 SPACK_VERSION_OUTPUT="$(spack --version)"
 [ "${SPACK_VERSION_OUTPUT%% *}" = "$CSE_RECORDED_SPACK_VERSION" ] || fail \
@@ -660,13 +688,28 @@ check_overlay_build_inputs() {
     --workspace "$CSE_WORKSPACE_ROOT" --action build "${selected[@]}"
 }
 
+{% if (values.build | default({})).get('hardening', {}).get('scope') == 'closure' %}
+source_fetch_receipt() {
+  cse_run_spack python "$CSE_WORKSPACE_ROOT/scripts/workspace-build.py" fetch-receipt \
+    --workspace "$CSE_WORKSPACE_ROOT" --environment "$1" --mode "$2" \
+    --source-cache "$CSE_SHARED_SOURCE_CACHE_ROOT"
+}
+{% endif %}
+
 fetch_selected() {
   local environment
   verify_locks
   note "fetch surface: $REQUESTED_SURFACE"
   for environment in "${CSE_ACTION_ENVIRONMENTS[@]}"; do
     note "fetching $environment"
+{% if (values.build | default({})).get('hardening', {}).get('scope') == 'closure' %}
+    source_fetch_receipt "$environment" begin
+    cse_run_spack -e "$CSE_WORKSPACE_ROOT/environments/$environment" fetch -D \
+      2>&1 | tee "$CSE_WORKSPACE_ROOT/.cse-source-fetch/$environment/fetch.log"
+    source_fetch_receipt "$environment" complete
+{% else %}
     cse_run_spack -e "$CSE_WORKSPACE_ROOT/environments/$environment" fetch -D
+{% endif %}
   done
 }
 
@@ -675,11 +718,25 @@ install_selected() {
   check_overlay_build_inputs
   verify_locks
   note "install surface: $REQUESTED_SURFACE"
+{% if (values.build | default({})).get('hardening', {}).get('scope') == 'closure' %}
+  # Check all requested environments before starting any source build.
+  for environment in "${CSE_ACTION_ENVIRONMENTS[@]}"; do
+    source_fetch_receipt "$environment" check
+  done
+  note "compute-context source build; no outbound-network guarantee is asserted"
+{% endif %}
   for environment in "${CSE_ACTION_ENVIRONMENTS[@]}"; do
     note "building $environment"
+{% if (values.build | default({})).get('hardening', {}).get('scope') == 'closure' %}
+    # Source intake is a separate recorded action. This is not network
+    # isolation: Spack or an upstream build script could still try an origin.
+    cse_run_spack -e "$CSE_WORKSPACE_ROOT/environments/$environment" \
+      install --only-concrete --use-buildcache=never -j "$BUILD_JOBS" --fail-fast
+{% else %}
     cse_run_spack -e "$CSE_WORKSPACE_ROOT/environments/$environment" fetch -D
     cse_run_spack -e "$CSE_WORKSPACE_ROOT/environments/$environment" \
       install --only-concrete -j "$BUILD_JOBS" --fail-fast
+{% endif %}
     refresh_environment_modules "$environment"
   done
 }
@@ -864,8 +921,16 @@ case "$ACTION" in
   status) show_status ;;
   concretize) concretize_missing ;;
   resume)
+    if grep -Fq "/hardening.yaml" \
+      "$CSE_WORKSPACE_ROOT/environments/$REQUESTED_ENVIRONMENT/spack.yaml"; then
+      verify_locks
+    fi
+{% if (values.build | default({})).get('hardening', {}).get('scope') == 'closure' %}
+    source_fetch_receipt "$REQUESTED_ENVIRONMENT" check
+    note "compute-context source resume; no outbound-network guarantee is asserted"
+{% endif %}
     cse_run_spack python "$CSE_WORKSPACE_ROOT/scripts/workspace-build.py" resume \
-      --workspace "$CSE_WORKSPACE_ROOT" --environment "$REQUESTED_ENVIRONMENT"
+      --workspace "$CSE_WORKSPACE_ROOT" --environment "$REQUESTED_ENVIRONMENT"{% if (values.build | default({})).get('hardening', {}).get('scope') == 'closure' %} --source-only{% endif %}
     ;;
   verify)
     verify_locks
@@ -873,6 +938,11 @@ case "$ACTION" in
     cse_verify_shared_generated_content "$CSE_RECORDED_GROUP" || fail \
       "shared generated content is not ready; stop writers and run permissions as the owning builder"
 {% endif %}
+    ;;
+  test)
+    verify_locks
+    cse_run_spack python "$CSE_WORKSPACE_ROOT/scripts/workspace-build.py" test \
+      --workspace "$CSE_WORKSPACE_ROOT" --environment "$REQUESTED_ENVIRONMENT"
     ;;
   fetch) fetch_selected ;;
   install) install_selected ;;

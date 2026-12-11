@@ -1,0 +1,18 @@
+# Supported compiler flags for eligible CSE source builds on Linux.
+# Recipes retain their executable/DSO-specific PIE and PIC behavior.
+stack_protector: -fstack-protector-strong
+fortify: -D_FORTIFY_SOURCE=2
+linker:
+  - -Wl,-z,relro
+  - -Wl,-z,now
+compilers:
+  gcc:
+    fortran_stack_protector: true
+  intel-oneapi-compilers:
+    fortran_stack_protector: true
+  oneapi:
+    fortran_stack_protector: true
+  aocc:
+    fortran_stack_protector: false
+  cce:
+    fortran_stack_protector: false

@@ -5,6 +5,8 @@ schema_version: 1
 workspace:
   role: build
 build:
+  hardening:
+    scope: roots-only
   contexts:
     login:
       node_type: login
@@ -129,6 +131,9 @@ spack:
   initial_root: /shared/cse/tools/spack/1.2.2
 
 package_repo:
+  # Only required for closure hardening: reviewed existing builtin repository directory.
+  local_path: /approved/spack-packages/repos/spack_repo/builtin
+  local_checkout: /approved/spack-packages
   git: https://github.com/spack/spack-packages.git
   tag: v2026.06.0
   commit: d4f7c711a6a42f1c4d551c8fd10fce9a11340a81

@@ -4,6 +4,11 @@ For the current Blueback, Raider, Wheat and Fran pass, follow
 [the system update sequence](SYSTEM-READINESS.md). Use this page for the detailed
 refresh operations it references.
 
+Use the existing workspace's recorded values for updates to its controls and
+modules. The new workspace values helper selects root-only hardening by
+default. A recorded values file without that setting still renders the
+original requests, and the preparation helper carries forward an existing
+hardening selection. Start a fresh release to change the build policy.
 
 For slow interactive startup at **any build stage**, use the narrow
 [`--scope startup` procedure](STARTUP-PERMISSIONS.md). It supplies the complete

@@ -34,6 +34,25 @@ def prepare_command(source: Path, output: Path) -> list[str]:
     ]
 
 
+@pytest.mark.parametrize("scope", [None, "roots-only"])
+def test_control_render_retains_the_recorded_hardening_scope(tmp_path, scope):
+    source = tmp_path / "recorded.yaml"
+    output = tmp_path / "render-only.yaml"
+    values = yaml.safe_load((SCRIPT_PATH.parents[1] / "site-values.example.yaml").read_text())
+    if scope is None:
+        del values["build"]["hardening"]
+    source.write_text(yaml.safe_dump(values))
+    before = source.read_bytes()
+
+    result = subprocess.run(prepare_command(source, output), text=True, capture_output=True)
+
+    assert result.returncode == 0, result.stderr
+    assert source.read_bytes() == before
+    assert yaml.safe_load(output.read_text())["build"].get("hardening") == (
+        {"scope": scope} if scope else None
+    )
+
+
 @pytest.mark.parametrize("alias", ["symlink", "hardlink", "parent", "directory-symlink"])
 def test_refuses_aliased_output_without_overwriting_recorded_values(tmp_path, alias):
     source = tmp_path / "recorded.yaml"

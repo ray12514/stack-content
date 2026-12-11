@@ -18,6 +18,7 @@ import secrets
 import shutil
 import signal
 import stat
+import subprocess
 import sys
 import time
 
@@ -718,7 +719,8 @@ def resume(args):
         recovery.command(
             record,
             record_dir,
-            ["-e", str(environment_path), "install", "--only-concrete", "--no-add", "--fail-fast"],
+            ["-e", str(environment_path), "install", "--only-concrete", "--no-add", "--fail-fast"]
+            + (["--use-buildcache=never"] if getattr(args, "source_only", False) else []),
             "resume",
         )
     except BaseException:
@@ -762,16 +764,139 @@ def check_environments(args):
         _require_latest_solve(workspace, environment, recovery, path / "spack.yaml")
 
 
+def fetch_snapshot(workspace, environment, source_cache):
+    """Bind intake to the selected lock and reviewed workspace inputs.
+
+    Other lane locks do not invalidate a selected lane's receipt. Shared
+    configuration/catalog/overlay changes invalidate every affected receipt.
+    This is an operator checkpoint, not an attestation of network isolation.
+    """
+    path = _environment(workspace, environment)
+    lock = path / "spack.lock"
+    if lock.is_symlink() or not lock.is_file():
+        raise BuildError("source fetch requires the selected concrete lock")
+    if not source_cache or not Path(source_cache).is_absolute():
+        raise BuildError("source cache must be the recorded absolute path")
+    recovery = _recovery()
+    prefix = path.relative_to(workspace).as_posix() + "/"
+    inputs = {name: digest for name, digest in recovery.inputs(workspace).items()
+              if not name.startswith("environments/") or name.startswith(prefix)}
+    return {"environment": environment, "source_cache": str(Path(source_cache).resolve()),
+            "inputs": inputs}
+
+
+def fetch_receipt(workspace, environment, mode, source_cache=None):
+    workspace = Path(workspace).resolve()
+    snapshot = fetch_snapshot(workspace, environment, source_cache)
+    directory = workspace / ".cse-source-fetch" / environment
+    for path in (workspace / ".cse-source-fetch", directory.parent, directory):
+        if path.is_symlink():
+            raise BuildError("source receipt directory is a symlink")
+    record_path = directory / "receipt.json"
+    log = directory / "fetch.log"
+    recovery = _recovery()
+    if record_path.is_symlink() or log.is_symlink():
+        raise BuildError("source receipt or log is a symlink")
+    if mode == "begin":
+        directory.mkdir(parents=True, exist_ok=True)
+        if record_path.is_file():
+            history = directory / "history" / (str(time.time_ns()) + "-" + secrets.token_hex(4))
+            history.mkdir(parents=True)
+            shutil.copyfile(record_path, history / "receipt.json")
+            if log.is_file():
+                shutil.copyfile(log, history / "fetch.log")
+        record = {"schema_version": 1, "status": "pending", "created": time.time(),
+                  "snapshot": snapshot, "network_isolation_verified": False}
+        recovery.atomic_write(record_path, recovery.json_bytes(record))
+        # Create it in the tracked workspace operation. The launcher's tee
+        # fills the existing file, including when the fetch fails.
+        recovery.atomic_write(log, b"")
+        return
+    if not record_path.is_file():
+        raise BuildError("no successful source fetch receipt for " + environment + "; run the explicit fetch action")
+    record = json.loads(record_path.read_text())
+    if record.get("schema_version") != 1 or record.get("snapshot") != snapshot:
+        raise BuildError("source fetch receipt does not match current lock, cache or inputs for " + environment)
+    if mode == "complete":
+        if record.get("status") != "pending" or not log.is_file():
+            raise BuildError("source fetch completion requires a pending receipt and retained fetch log")
+        record.update(status="fetched", completed=time.time(), fetch_log_sha256=_sha256(log))
+        recovery.atomic_write(record_path, recovery.json_bytes(record))
+        print("Source fetch checkpoint recorded for " + environment + "; network isolation is not verified.")
+    elif mode == "check":
+        if record.get("status") != "fetched" or not log.is_file() or _sha256(log) != record.get("fetch_log_sha256"):
+            raise BuildError("missing, incomplete or changed source fetch evidence for " + environment)
+    else:
+        raise BuildError("invalid source fetch receipt mode")
+
+
+def package_test_hashes(lock):
+    """Select explicit delivered roots, not the dependency closure."""
+    document = json.loads(Path(lock).read_text(encoding="utf-8"))
+    nodes = document["concrete_specs"]
+    groups = {"compiler", "core", "core-independent", "mpi", "payload"}
+    selected = set()
+    for root in document["roots"]:
+        dag_hash = root["hash"]
+        if root.get("group") in groups and not nodes[dag_hash].get("external"):
+            if not re.fullmatch(r"[a-z2-7]{32}", dag_hash):
+                raise BuildError("invalid concrete root hash")
+            selected.add(dag_hash)
+    if not selected:
+        raise BuildError("no eligible installed roots selected; refusing unscoped test")
+    return sorted(selected)
+
+
+def test_installed(args):
+    """Run recipe-defined stand-alone tests against exact delivered roots."""
+    workspace = args.workspace.resolve()
+    environment = _environment(workspace, args.environment)
+    lock = environment / "spack.lock"
+    selected = package_test_hashes(lock)
+    command = [args.spack, "-e", str(environment)]
+    installed = subprocess.run(command + ["find", "-H", "--install-tree", "local"], check=True, text=True,
+                               stdout=subprocess.PIPE).stdout.split()
+    missing = set(selected) - {item.lstrip("/") for item in installed}
+    if missing:
+        raise BuildError("required test roots are not installed: " + ", ".join(sorted(missing)))
+    alias = "cse-" + args.environment.replace("/", "-") + "-" + secrets.token_hex(8)
+    results = workspace / ".cse-test-results" / alias
+    results.mkdir(parents=True, exist_ok=False)
+    lock_digest = _sha256(lock)
+    (results / "inputs.json").write_text(json.dumps({"environment": args.environment,
+        "lock_sha256": lock_digest, "selected_hashes": selected, "alias": alias}, indent=2) + "\n")
+    with (results / "test-run.log").open("w") as log:
+        result = subprocess.run(command + ["test", "run", "--alias", alias,
+            "--log-format", "junit", "--log-file", str(results / "junit.xml")]
+            + ["/" + item for item in selected], stdout=log, stderr=subprocess.STDOUT)
+    with (results / "test-results.log").open("w") as log:
+        details = subprocess.run(command + ["test", "results", "--logs", alias],
+                                 stdout=log, stderr=subprocess.STDOUT)
+    print("Installed package test evidence: " + str(results))
+    if _sha256(lock) != lock_digest:
+        raise BuildError("package testing changed the lock")
+    if result.returncode or details.returncode or not (results / "junit.xml").is_file():
+        raise BuildError("installed test failed or report is missing; inspect retained logs")
+    print("Recipe tests completed; review skips/no-tests and run separate consumer acceptance.")
+
+
 def main(argv=None):
     parser = argparse.ArgumentParser(description=__doc__)
     sub = parser.add_subparsers(dest="action")
-    for action in ("concretize", "resume"):
+    for action in ("concretize", "resume", "test"):
         child = sub.add_parser(action)
         child.add_argument("--workspace", type=Path, required=True)
         child.add_argument("--environment", required=True)
         child.add_argument("--spack", default=shutil.which("spack"))
         if action == "concretize":
             child.add_argument("--reconcretize", action="store_true")
+        elif action == "resume":
+            child.add_argument("--source-only", action="store_true")
+    source = sub.add_parser("fetch-receipt")
+    source.add_argument("--workspace", type=Path, required=True)
+    source.add_argument("--environment", required=True)
+    source.add_argument("--mode", choices=("begin", "complete", "check"), required=True)
+    source.add_argument("--source-cache", required=True)
     guard_parser = sub.add_parser("guard")
     guard_parser.add_argument("--workspace", type=Path, required=True)
     guard_parser.add_argument("command", nargs=argparse.REMAINDER)
@@ -790,6 +915,14 @@ def main(argv=None):
         elif args.action == "check":
             with maintenance_lock(args.workspace):
                 check_environments(args)
+        elif args.action == "fetch-receipt":
+            with maintenance_lock(args.workspace):
+                fetch_receipt(args.workspace, args.environment, args.mode, args.source_cache)
+        elif args.action == "test":
+            if not args.spack:
+                raise BuildError("run this action in the prepared build shell")
+            with maintenance_lock(args.workspace):
+                test_installed(args)
         elif args.action in ("concretize", "resume"):
             if not args.spack:
                 raise BuildError("run this action with spack python in the prepared build shell")
@@ -810,7 +943,7 @@ def main(argv=None):
                 finally:
                     signal.signal(signal.SIGTERM, previous)
         else:
-            parser.error("select concretize, resume, guard, check-lock or check")
+            parser.error("select concretize, resume, test, fetch-receipt, guard, check-lock or check")
         return 0
     except (BuildError, OSError, ValueError, KeyError, TypeError) as error:
         print("workspace-build: " + str(error), file=sys.stderr)

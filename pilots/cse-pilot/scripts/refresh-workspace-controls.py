@@ -39,6 +39,10 @@ STARTUP_CONTROL_FILES = tuple(Path(name) for name in (
 STARTUP_INVENTORY = Path("package-repos/overlay-inventory.json")
 STARTUP_CONFIG = Path("configs/common/config.yaml")
 STARTUP_LOCK_VERIFIER = Path("scripts/verify-lockfiles.py")
+HARDENING_SCOPES = tuple(
+    Path(f"configs/surfaces/{surface}/hardening.yaml")
+    for surface in ("shared", "platform")
+)
 # Repair only this known format gate in the retained verifier. Rendering a new
 # full verifier here would also replace the workspace's recorded package policy.
 LOCKFILE_V6_GATE = (
@@ -1017,6 +1021,18 @@ def _refresh_control_files(
         raise RefreshError(
             "staged controls do not match the existing blueprint, system, and release"
         )
+    if scope in ("all", "controls"):
+        for relative in HARDENING_SCOPES:
+            policies = []
+            for root in (workspace, staged_workspace):
+                path = _safe_path(root, relative)
+                policy = _load_mapping(path, "hardening scope") if path.exists() else {}
+                policies.append(policy.get("packages", {}))
+            if policies[0] != policies[1]:
+                raise RefreshError(
+                    f"control refresh would change the recorded build policy in {relative}; "
+                    "use the workspace's recorded build values or refresh startup controls"
+                )
     guards = None
     if scope == "startup":
         if _startup_bindings(workspace / "cse-build") != _startup_bindings(staged_workspace / "cse-build"):

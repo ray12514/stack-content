@@ -7,9 +7,12 @@ explicit YAML file and never reads the operator's environment itself.
 
 from __future__ import annotations
 
+import hashlib
+import json
 import os
 import re
 import sys
+import subprocess
 from pathlib import Path
 from typing import Any
 
@@ -810,8 +813,82 @@ def mpi_values(
     return values, scope_path
 
 
+def approved_builtin_path(path: Path, expected_commit: str, expected_origin: str) -> tuple[Path, Path]:
+    """Validate a previously admitted checkout, without fetching or modifying it."""
+    path = path.resolve()
+    if not path.is_dir() or not (path / "packages").is_dir():
+        raise InputError("builtin repository must be an existing package repository directory")
+    metadata = load_mapping(path / "repo.yaml")
+    if (metadata.get("repo") or {}).get("namespace") != "builtin":
+        raise InputError("local package repository does not provide the builtin namespace")
+    env = dict(os.environ, GIT_OPTIONAL_LOCKS="0")
+    def git(*args):
+        result = subprocess.run(["git", "-C", str(path), *args], env=env,
+                                capture_output=True, text=True)
+        if result.returncode:
+            raise InputError("cannot verify the admitted local builtin Git checkout")
+        return result.stdout.strip()
+    checkout = Path(git("rev-parse", "--show-toplevel")).resolve()
+    index = load_mapping(checkout / "spack-repo-index.yaml")
+    locations = (index.get("repo_index") or {}).get("paths")
+    if not isinstance(locations, list) or any(not isinstance(item, str) for item in locations):
+        raise InputError("invalid local package-repository index")
+    if len(locations) != 1 or (checkout / locations[0]).resolve() != path:
+        raise InputError("local repository index does not identify the selected builtin directory")
+    if git("remote", "get-url", "origin") != expected_origin:
+        raise InputError("local builtin Git origin differs from the approved source")
+    if git("rev-parse", "HEAD") != expected_commit:
+        raise InputError("local builtin Git commit differs from the approved pin")
+    if git("status", "--porcelain", "--untracked-files=all"):
+        raise InputError("local builtin Git checkout contains unreviewed changes")
+    return path, checkout
+
+
+def closure_inventory(reference: Path, surfaces: set[str]) -> tuple[dict, dict]:
+    """Inventory concrete language-provider coordinates, including build-only nodes.
+
+    A reference is input intent, not proof of coverage: the new lock verifier
+    must reject any newly selected compiled nodes missing the policy flags.
+    """
+    policy = load_mapping(Path(__file__).resolve().parents[1] / "hardening-policy.yaml")
+    packages = {surface: {} for surface in surfaces}
+    digests = {}
+    for surface in sorted(surfaces):
+        locks = sorted((reference / "environments" / surface).glob("*/spack.lock"))
+        lanes = {path.parent.name for path in locks}
+        if len(locks) != 4 or not {"core", "common", "serial"} <= lanes or sum(x.startswith("mpi-") for x in lanes) != 1:
+            raise InputError(f"reference {surface} must contain all four environment locks")
+        for lock in locks:
+            raw = lock.read_bytes()
+            digests[lock.relative_to(reference).as_posix()] = hashlib.sha256(raw).hexdigest()
+            nodes = json.loads(raw)["concrete_specs"]
+            for node in nodes.values():
+                if node.get("external") or node.get("name") == "miniforge3":
+                    continue
+                for edge in node.get("dependencies", []):
+                    if not set(edge.get("parameters", {}).get("virtuals", [])).intersection({"c", "cxx", "fortran"}):
+                        continue
+                    compiler = nodes[edge["hash"]]
+                    if compiler["name"] not in policy["compilers"]:
+                        raise InputError(f"unqualified compiler in closure: {compiler['name']}")
+                    target = node.get("arch", {}).get("target")
+                    if not isinstance(target, str) or not target:
+                        raise InputError(f"missing target for compiled package {node['name']}")
+                    entry = {"version": str(node["version"]), "target": target,
+                             "compiler": {"name": compiler["name"], "version": str(compiler["version"])}}
+                    entries = packages[surface].setdefault(node["name"], [])
+                    if entry not in entries:
+                        entries.append(entry)
+        if not packages[surface]:
+            raise InputError(f"reference {surface} contains no compiled packages")
+    return packages, digests
+
+
 def main() -> int:
     try:
+        hardening_scope = os.environ.get("CSE_HARDENING_SCOPE", "roots-only")
+        if hardening_scope not in {"baseline", "roots-only", "closure"}:
+            raise InputError("CSE_HARDENING_SCOPE must be baseline, roots-only or closure")
         catalog = Path(required("CATALOG")).resolve()
         output = Path(required("BUILD_VALUES")).resolve()
         manifest = load_mapping(catalog / "manifest.yaml")
@@ -915,7 +992,10 @@ def main() -> int:
             "system": {"name": system_name},
             "release": release,
             "stack": {"name": "cse-initial-conversion-trials"},
-            "build": {"contexts": contexts},
+            "build": {
+                "contexts": contexts,
+                "hardening": {"scope": hardening_scope},
+            },
             "architecture": {
                 "target": cpu_target,
                 "binary_target": generic_binary_target,
@@ -1000,6 +1080,18 @@ def main() -> int:
                 "commit": "d4f7c711a6a42f1c4d551c8fd10fce9a11340a81",
             },
         }
+        if hardening_scope == "closure":
+            builtin, checkout = approved_builtin_path(
+                required_absolute_path("CSE_BUILTIN_REPO_PATH"), values["package_repo"]["commit"],
+                values["package_repo"]["git"])
+            values["package_repo"].update(local_path=str(builtin), local_checkout=str(checkout))
+            reference = required_absolute_path("CSE_HARDENING_REFERENCE_WORKSPACE").resolve()
+            packages, digests = closure_inventory(reference, {shared_compiler_name, platform_compiler_name})
+            values["build"]["hardening"].update({
+                "reference_workspace": str(reference),
+                "reference_lock_sha256": digests,
+                "closure_packages": packages,
+            })
         output.parent.mkdir(parents=True, exist_ok=True)
         output.write_text(yaml.safe_dump(values, sort_keys=False), encoding="utf-8")
         print(output)
@@ -1008,6 +1100,7 @@ def main() -> int:
             for stage in context_values["stages"]:
                 print(f"{context} build stage candidate: {stage}")
         print(f"CPU target: {cpu_target} (common to {', '.join(target_node_types)})")
+        print(f"Compiler hardening scope: {hardening_scope}")
         print(
             f"shared surface: {shared_compiler_ref} + {required('CSE_SHARED_MPI_REF')}"
         )

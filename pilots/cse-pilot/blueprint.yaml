@@ -161,6 +161,7 @@ required_values:
   - package_repo.commit
 data_files:
   roster: roster.yaml
+  hardening: hardening-policy.yaml
 allowed_values:
   workspace.role: [build, publish]
   permissions.read: [group, world]
@@ -170,6 +171,7 @@ allowed_values:
   platform.compiler.source: [external]
   platform.mpi.source: [external, build]
   spack.default_mode: [shared, local]
+  build.hardening.scope: [baseline, roots-only, closure]
 catalog_scope_values:
   - catalog_scopes.common
   - catalog_scopes.platform

@@ -104,21 +104,20 @@ def prepare_values(
             raise InputError(
                 "architecture.node_types must include login and cpu_compute"
             )
-    prepared["build"] = {
-        "contexts": {
-            "login": {
-                "node_type": "login",
-                "stages": [
-                    f"${{WORKDIR}}/cse-spack-stage/{system_name}/{release}/login"
-                ],
-            },
-            "compute": {
-                "node_type": "cpu_compute",
-                "stages": [
-                    f"${{WORKDIR}}/cse-spack-stage/{system_name}/{release}/compute"
-                ],
-            },
-        }
+    build = _mapping(prepared.setdefault("build", {}), "build")
+    build["contexts"] = {
+        "login": {
+            "node_type": "login",
+            "stages": [
+                f"${{WORKDIR}}/cse-spack-stage/{system_name}/{release}/login"
+            ],
+        },
+        "compute": {
+            "node_type": "cpu_compute",
+            "stages": [
+                f"${{WORKDIR}}/cse-spack-stage/{system_name}/{release}/compute"
+            ],
+        },
     }
 
     permissions = _mapping(prepared.get("permissions"), "permissions")

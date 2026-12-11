@@ -14,6 +14,24 @@ BUILD_CMAKE = {{ data.roster.cmake.build_default | tojson }}
 PUBLIC_CMAKE = {{ data.roster.cmake.current | tojson }}
 EXPECTED_PYTHON_VERSIONS = {"3.8.20", "3.10.20", "3.12.13"}
 EXPECTED_CPU_TARGET = {{ values.architecture.target | tojson }}
+{% set scope = (values.build | default({})).get('hardening', {}).get('scope', 'baseline') %}
+{% set root_hardening = scope in ['roots-only', 'closure'] %}
+CLOSURE_HARDENING = {{ 'True' if scope == 'closure' else 'False' }}
+ROOT_HARDENING = {{ 'True' if root_hardening else 'False' }}
+{% if root_hardening %}
+# A compiler or MPI provider built by CSE has its own module. Foundation and
+# build-tools can have roots for reuse, but coverage follows the concrete hash
+# of a user-loadable package across all lanes on that surface.
+MODULE_ROOT_GROUPS = {"compiler", "core", "mpi", "payload"}
+STACK_PROTECTOR = {{ data.hardening.stack_protector | tojson }}
+FORTIFY = {{ data.hardening.fortify | tojson }}
+HARDENING_LINK_FLAGS = {{ data.hardening.linker | tojson }}
+FORTRAN_STACK_PROTECTOR_COMPILERS = {
+{% for name, profile in data.hardening.compilers | dictsort if profile.fortran_stack_protector %}
+    {{ name | tojson }},
+{% endfor %}
+}
+{% endif %}
 BINARY_TARGET_EXCEPTIONS = {
     "miniforge3": {{ values.architecture.binary_target | tojson }},
 }
@@ -92,6 +110,19 @@ def workspace_input_errors() -> List[str]:
             errors.extend(overlay["check"](WORKSPACE / "package-repos"))
         except (OSError, ValueError) as error:
             errors.append("overlay input verification failed: {}".format(error))
+
+    if ROOT_HARDENING:
+        for environment in sorted(EXPECTED_ENVIRONMENTS):
+            surface = "shared" if environment in GCC_ENVIRONMENTS else "platform"
+            scope = "configs/surfaces/{}/hardening.yaml".format(surface)
+            try:
+                manifest = (WORKSPACE / "environments" / environment / "spack.yaml").read_text(
+                    encoding="utf-8"
+                )
+                if "../../../" + scope not in manifest or not (WORKSPACE / scope).is_file():
+                    errors.append("{}: missing root hardening scope {}".format(environment, scope))
+            except OSError as error:
+                errors.append("{}: cannot check root hardening scope: {}".format(environment, error))
 
     for environment in sorted(GCC_ENVIRONMENTS):
         spack_yaml = WORKSPACE / "environments" / environment / "spack.yaml"
@@ -289,6 +320,83 @@ def direct_language_providers(node: Dict, nodes: Dict) -> Set[Tuple[str, str]]:
     return providers
 
 
+{% if root_hardening %}
+def root_hardening_errors(graphs: Dict) -> List[str]:
+    """Check flags on delivered packages and their dependencies across lanes."""
+    errors: List[str] = []
+    module_root_hashes: Dict[str, Set[str]] = defaultdict(set)
+    for environment, (lock, nodes) in graphs.items():
+        module_root_hashes[environment.split("/", 1)[0]].update(
+            root["hash"] for root in lock.get("roots", [])
+            if root.get("group") in MODULE_ROOT_GROUPS and root["hash"] in nodes
+        )
+
+    policy_flags = {
+        "cflags": {STACK_PROTECTOR, FORTIFY},
+        "cxxflags": {STACK_PROTECTOR, FORTIFY},
+        "fflags": {STACK_PROTECTOR},
+        "ldflags": set(HARDENING_LINK_FLAGS),
+    }
+    for environment, (lock, nodes) in sorted(graphs.items()):
+        surface = environment.split("/", 1)[0]
+        foundation_zlib = {
+            root["hash"] for root in lock.get("roots", [])
+            if root.get("group") == "foundation"
+            and nodes.get(root["hash"], {}).get("name") == "zlib"
+        }
+        root_hashes = module_root_hashes[surface]
+        for dag_hash, node in sorted(nodes.items()):
+            if node.get("external"):
+                continue
+            name = node.get("name")
+            label = "{}: {}@{} ({})".format(
+                environment, name, node_version(node), dag_hash[:7]
+            )
+            params = node.get("parameters", {})
+            declared_flags = {
+                kind: set(params.get(kind, [])) & flags
+                for kind, flags in policy_flags.items()
+            }
+            if (not CLOSURE_HARDENING and dag_hash not in root_hashes) or name in BINARY_TARGET_EXCEPTIONS:
+                unwanted = sorted({flag for flags in declared_flags.values() for flag in flags})
+                if unwanted:
+                    errors.append("{} carries hardening flags outside a user-loadable source build: {}".format(
+                        label, ", ".join(unwanted)
+                    ))
+                continue
+
+            languages = {}
+            for edge in node.get("dependencies", []):
+                compiler = nodes.get(edge.get("hash"), {})
+                for language in edge.get("parameters", {}).get("virtuals", []):
+                    if language in {"c", "cxx", "fortran"}:
+                        languages[language] = compiler.get("name")
+            expected = {}
+            if "c" in languages:
+                expected["cflags"] = policy_flags["cflags"]
+            if "cxx" in languages:
+                expected["cxxflags"] = policy_flags["cxxflags"]
+            if languages.get("fortran") in FORTRAN_STACK_PROTECTOR_COMPILERS:
+                expected["fflags"] = policy_flags["fflags"]
+            if languages:
+                expected["ldflags"] = policy_flags["ldflags"]
+            for kind, flags in expected.items():
+                missing = flags - declared_flags[kind]
+                if missing:
+                    errors.append("{} is missing {} hardening flags: {}".format(
+                        label, kind, ", ".join(sorted(missing))
+                    ))
+            if name == "hdf5":
+                zlib_edges = {
+                    edge.get("hash") for edge in node.get("dependencies", [])
+                    if "zlib-api" in edge.get("parameters", {}).get("virtuals", [])
+                }
+                if len(foundation_zlib) != 1 or zlib_edges != foundation_zlib:
+                    errors.append("{} must use the lane's Foundation zlib through zlib-api".format(label))
+    return errors
+{% endif %}
+
+
 def direct_language_provider_hashes(node: Dict) -> Set[str]:
     return {
         dependency.get("hash")
@@ -353,6 +461,9 @@ def main(workspace_only: bool = False) -> int:
     python_roots_by_environment: Dict[str, Set[str]] = defaultdict(set)
     python_hashes_by_surface: Dict[Tuple[str, str], Set[str]] = defaultdict(set)
     lapack_hashes_by_surface: Dict[Tuple[str, str], Set[str]] = defaultdict(set)
+{% if root_hardening %}
+    graphs: Dict = {}
+{% endif %}
 
     for path in lock_paths:
         environment = str(path.parent.relative_to(WORKSPACE / "environments"))
@@ -362,6 +473,9 @@ def main(workspace_only: bool = False) -> int:
         except (OSError, ValueError, json.JSONDecodeError) as error:
             errors.append(str(error))
             continue
+{% if root_hardening %}
+        graphs[environment] = (lock, nodes)
+{% endif %}
 
         roots_by_group: Dict[str, List[Dict]] = defaultdict(list)
         for dag_hash, node in nodes.items():
@@ -621,6 +735,9 @@ def main(workspace_only: bool = False) -> int:
     verify_shared_gcc_provider_hashes(
         gcc_producer_hashes, language_provider_hashes, errors
     )
+{% if root_hardening %}
+    errors.extend(root_hardening_errors(graphs))
+{% endif %}
 
     if errors:
         for error in errors:
@@ -635,6 +752,8 @@ def main(workspace_only: bool = False) -> int:
         f"compiler surfaces, MPI boundaries, CPU target {EXPECTED_CPU_TARGET}, "
         "and reviewed binary-target exceptions."
     )
+    if ROOT_HARDENING:
+        print("Verified requested lockfile hardening flags; effective compiler commands and artifacts still require inspection.")
     return 0
 
 

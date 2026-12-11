@@ -82,7 +82,64 @@ roots. Classic Intel, AOCC, and CCE surfaces do not receive this extra scope.
 
 The initializer does not probe the machine. `scripts/create-build-values.py`
 resolves reviewed provider selections against the static catalog and the
-tracked `openmpi-policy.yaml`. For the initial non-Cray builds that policy is:
+tracked `openmpi-policy.yaml`.
+
+## Compiler hardening for new workspaces
+
+Generate build values for a **new trial release** before running
+`init-workspace`. The values helper retains `roots-only` as the legacy
+comparison default; for the restarted trial choose `CSE_HARDENING_SCOPE=closure`
+and follow [the closure trial restart procedure](TRIAL-RESTART-DRAFT.md).
+Save those values with the release evidence. Composer renders
+the compiler-specific [hardening policy](hardening-policy.yaml) into a Spack
+configuration scope for each compiler surface, shared across its four lanes.
+The profile uses stack protection, C/C++ fortification where the libc and
+optimization support it, and RELRO/NOW linker options. Fortran stack
+protection is selected for GNU and Intel oneAPI. AOCC Flang and direct
+Cray Fortran still need qualification for stack protection. PIE and PIC keep
+their recipe-specific settings, since applying executable-only flags to
+shared libraries can break the link. The managed GCC producer uses its
+recorded seed compiler's flags. Its later bootstrap stages and executable
+artifacts need separate build evidence.
+
+| Package role | Example | Legacy roots-only comparison policy |
+| --- | --- | --- |
+| Foundation or build support | zlib, xz, zstd | Keep the ordinary flags. The explicit group makes the pinned builds available to consumer groups through Spack's `needs`. HDF5 uses Foundation zlib through `zlib-api`. |
+| Package users can load that also serves as a dependency | Both CMake versions in Core, Python for Ninja or Dakota, LAPACK and Boost for Dakota | Harden the concrete user-loadable build. Consumers can reuse that same build. A separate dependency-only build retains its ordinary flags. |
+| Explicit dependency constraint | UCX for Open MPI, CMake for HDF5, or a provider selected through a `^...` constraint | A dependency constraint controls resolution. The build qualifies for the flags when that same concrete spec is also a user-loadable root. |
+| CSE-built compiler or MPI with its own module | Managed GCC and source-built Open MPI | Apply the supported settings to those builds. |
+| Installed prebuilt software or platform external | Miniforge, site CCE, site Cray MPICH | Record the input or provider identity. |
+
+For `closure`, all eligible concrete source builds, including Foundation and
+build-only dependencies, receive the supported policy. The candidate is
+rendered from the complete reference locks; new compiled coordinates that
+lack the expected flags stop verification. External vendor binaries and
+prebuilt Miniforge remain input-identity checks. Inspect effective compiler
+commands and output-specific protections before acceptance; the lock is an
+intent record, not proof of effective hardening.
+
+Run `./cse-build login concretize` and `./cse-build login verify` before
+fetching and installing. New hardened workspaces solve all lanes without
+concrete-spec reuse. The install step can reuse a matching verified hash.
+The legacy root-only verifier uses the Core, payload, compiler, and built MPI
+groups to identify user-loadable builds across each compiler surface. For the
+closure trial, the verifier checks the applicable flags on declared language
+edges throughout the concrete graph and also confirms HDF5's zlib edge. When
+adding a user-loadable root whose selector also matches a distinct dependency
+build, refine the selector before installation. Keep the
+release's locked specs, effective build commands and representative
+installed binary checks with the package and module acceptance results.
+
+For an **existing release**, start with its recorded values and use the
+[control-refresh procedure](CONTROL-REFRESH.md). Older values without a
+hardening scope render the legacy environment requests. The startup refresh
+keeps the recorded package and lock policy and can also be used on a hardened
+workspace. To prepare a separate baseline comparison deliberately, set
+`CSE_HARDENING_SCOPE=baseline` before generating new values.
+
+## MPI policy
+
+For the initial non-Cray builds the policy is:
 
 - Open MPI 4.1.8 with UCX and verified thread-multiple support;
 - at most one verified site scheduler, rendered as `schedulers=slurm` or
@@ -212,15 +269,15 @@ Unix collaboration group with `--group`; then source the generated
 login. It restores repository, profile, catalog, workspace, release, cache,
 Spack, and Python paths and loads the reviewed provider selections saved beside
 it. It does not pull repositories, rebuild tools, probe, render, or initialize
-a workspace. That session belongs to the operator-controlled preparation
-phase; it is not copied into the shared handoff.
+a workspace. The session belongs to the operator-controlled preparation
+phase.
 
 ```sh
-stack-composer init-workspace \
-  --blueprint stack-content/pilots/cse-pilot \
-  --catalog rendered-static/<system>/static/<catalog-release> \
-  --values systems/<system>/cse-trials-build-values.yaml \
-  --output restricted/workspaces/<system>/initial-conversion-trials/<release>
+export BUILD_VALUES="$BUILD_EVIDENCE/inputs/build-values.yaml"
+"$CSE_PYTHON" "$CONTENT/pilots/cse-pilot/scripts/create-build-values.py"
+"$CSE_PYTHON" "$STACK_COMPOSER" init-workspace \
+  --blueprint "$CONTENT/pilots/cse-pilot" \
+  --catalog "$CATALOG" --values "$BUILD_VALUES" --output "$BUILD_WORKSPACE"
 ```
 
 `init-workspace` snapshots the catalog under `catalog/`; every generated

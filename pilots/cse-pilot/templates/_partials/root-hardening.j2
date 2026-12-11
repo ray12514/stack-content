@@ -1,0 +1,68 @@
+{% macro requirements(selector, compiler, target, policy) %}
+{% set profile = policy.compilers[compiler.name] %}
+{% set when = (selector ~ ' target=' ~ target) | trim %}
+{% set coordinate = '@=' ~ compiler.version %}
+{% set c_family_flags = policy.stack_protector ~ ' ' ~ policy.fortify %}
+{# Single '=' flags stay on the selected package. Match each language's actual provider. #}
+{% for language, flag_type in [('c', 'cflags'), ('cxx', 'cxxflags')] %}
+      - spec: {{ (flag_type ~ '="' ~ c_family_flags ~ '"') | yaml_scalar }}
+        when: {{ (when ~ ' %' ~ language ~ '=' ~ compiler.name ~ coordinate) | yaml_scalar }}
+{% endfor %}
+{% if profile.fortran_stack_protector %}
+      - spec: {{ ('fflags="' ~ policy.stack_protector ~ '"') | yaml_scalar }}
+        when: {{ (when ~ ' %fortran=' ~ compiler.name ~ coordinate) | yaml_scalar }}
+{% endif %}
+      - spec: {{ ('ldflags="' ~ (policy.linker | join(' ')) ~ '"') | yaml_scalar }}
+        when: {{ (when ~ ' %' ~ compiler.name ~ coordinate) | yaml_scalar }}
+{% endmacro %}
+
+{% macro packages(values, data, surface) %}
+{% set scope = (values.build | default({})).get('hardening', {}).get('scope', 'baseline') %}
+{% if scope == 'closure' %}
+{# Named requirements, generated from the complete reference closure. This
+   does not rely on packages:all (overridden by named requirements), or flag
+   propagation (which misses build-only edges). #}
+packages:
+{% for name, entries in values.build.hardening.closure_packages[surface.compiler.name] | dictsort %}
+  {{ name | yaml_scalar }}:
+    require:
+{% for entry in entries %}
+{{ requirements('@=' ~ entry.version, entry.compiler, entry.target, data.hardening) }}
+{% endfor %}
+{% endfor %}
+{% elif scope != 'roots-only' %}
+packages: {}
+{% else %}
+{% set policy = data.hardening %}
+{% set roster = data.roster.specs %}
+{# Foundation and build-tools roots make dependencies available through needs.
+   Collect specs from the groups that offer their own modules. #}
+{% set source_roots = roster.core + roster.common + roster.serial + roster.mpi %}
+{% if surface.mpi.source == 'build' %}
+{% set source_roots = source_roots + [surface.mpi.spec] %}
+{% endif %}
+{% set roots = {} %}
+{% for spec in source_roots %}
+{% set requested = spec.split('^', 1)[0] | trim %}
+{% set name = requested.split(' ', 1)[0].split('@', 1)[0].split('+', 1)[0].split('~', 1)[0] %}
+{% set selector = requested[name | length:] | trim %}
+{% set selectors = roots.setdefault(name, []) %}
+{% if selector not in selectors %}
+{% set _ = selectors.append(selector) %}
+{% endif %}
+{% endfor %}
+packages:
+{% if surface.compiler.source == 'build' %}
+  {{ surface.compiler.name | yaml_scalar }}:
+    require:
+{{ requirements('@=' ~ surface.compiler.version ~ '+binutils', surface.compiler.build_with, values.architecture.target, policy) }}
+{% endif %}
+{% for name, selectors in roots | dictsort %}
+  {{ name | yaml_scalar }}:
+    require:
+{% for selector in selectors %}
+{{ requirements(selector, surface.compiler, values.architecture.target, policy) }}
+{% endfor %}
+{% endfor %}
+{% endif %}
+{% endmacro %}

@@ -1,5 +1,7 @@
 # Update Blueback for CSE Builds and Modules
 
+**[Start the Blueback closure trial](MONDAY.md)** for a new workspace and eight fresh locks. Keep the existing release intact.
+
 Use this page on Blueback. It finds this system's existing saved session, updates the CSE launcher and recovery files, and checks the retained builds. The system name is already filled in. You only choose the existing trial when more than one is available.
 
 If you only need the SBOM from an existing build, go to [Download the SBOMs for one environment](#download-the-sboms-for-one-environment).

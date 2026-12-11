@@ -1,5 +1,8 @@
 spack:
   include::
+{% if (values.build | default({})).get('hardening', {}).get('scope') in ['roots-only', 'closure'] %}
+    - ../../../configs/surfaces/shared/hardening.yaml
+{% endif %}
     - ../../../configs/surfaces/shared/compiler.yaml
     - ../../../configs/surfaces/shared/toolchains.yaml
     - {{ ('../../../catalog/' ~ values.catalog_scopes.common) | yaml_scalar }}

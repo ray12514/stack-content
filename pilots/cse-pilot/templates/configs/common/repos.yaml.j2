@@ -4,3 +4,7 @@ repos:
     git: {{ values.package_repo.git | yaml_scalar }}
     # Admission release evidence: {{ values.package_repo.tag }}
     commit: {{ values.package_repo.commit | yaml_scalar }}
+{% if (values.build | default({})).get('hardening', {}).get('scope') == 'closure' %}
+    # Reuse the admitted checkout instead of a context-specific remote cache.
+    destination: {{ values.package_repo.local_checkout | yaml_scalar }}
+{% endif %}

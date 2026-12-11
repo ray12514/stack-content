@@ -1,5 +1,7 @@
 # Blueback system notes
 
+**[Start the Blueback closure trial](MONDAY.md)** for a new workspace and eight fresh locks. Keep the existing release intact.
+
 Start with [the copy-and-paste update for Blueback](UPDATE.md) for the current launcher, build and module pass.
 
 For the current update, follow [the four-system readiness procedure](../../pilots/cse-pilot/SYSTEM-READINESS.md).

@@ -1,5 +1,9 @@
+{% set hardening = (values.build | default({})).get('hardening', {}).get('scope') in ['roots-only', 'closure'] %}
 spack:
   include::
+{% if hardening %}
+    - ../../../configs/surfaces/{{ surface_key }}/hardening.yaml
+{% endif %}
 {% if surface_key == 'shared' %}
     - ../../../configs/surfaces/shared/compiler.yaml
     - ../../../configs/surfaces/shared/toolchains.yaml
@@ -29,7 +33,7 @@ spack:
 {% endif %}
     - {{ ('../../../configs/environments/' ~ surface.compiler.name ~ '/' ~ environment_name) | yaml_scalar }}
 
-{% if surface.compiler.source == 'build' %}
+{% if surface.compiler.source == 'build' or hardening %}
   concretizer:
     unify: false
     reuse: false

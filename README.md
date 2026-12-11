@@ -1,5 +1,7 @@
 # stack-content
 
+**[Start the Blueback closure trial](systems/blueback/MONDAY.md)** for a new workspace and eight fresh locks. Keep the existing release intact.
+
 The human-authored **source of truth** that `stack-composer render` consumes - the "stack directory" / definition center for the stack-generation project. It is
 **data, not a tool**: the fourth repo alongside `cluster-inspector`,
 `stack-composer`, and `stack-planning`.

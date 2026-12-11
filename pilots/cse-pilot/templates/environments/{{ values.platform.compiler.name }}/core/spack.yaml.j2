@@ -1,5 +1,9 @@
+{% set hardening = (values.build | default({})).get('hardening', {}).get('scope') in ['roots-only', 'closure'] %}
 spack:
   include::
+{% if hardening %}
+    - ../../../configs/surfaces/platform/hardening.yaml
+{% endif %}
     - ../../../configs/surfaces/platform/compiler.yaml
     - {{ ('../../../catalog/' ~ values.catalog_scopes.common) | yaml_scalar }}
     - {{ ('../../../catalog/' ~ values.platform.catalog_scopes.compiler) | yaml_scalar }}
@@ -9,6 +13,12 @@ spack:
     - ../../../configs/common
     - {{ ('../../../configs/environments/' ~ values.platform.compiler.name ~ '/core') | yaml_scalar }}
 
+{% if hardening %}
+  concretizer:
+    unify: false
+    reuse: false
+
+{% endif %}
   definitions:
     - foundation:
 {% for spec in data.roster.specs.foundation %}
