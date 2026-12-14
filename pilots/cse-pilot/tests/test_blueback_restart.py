@@ -98,3 +98,78 @@ def test_rejects_drift(tmp_path, monkeypatch, change):
     monkeypatch.setattr("sys.argv", ["check", "finish"])
     with pytest.raises((ValueError, FileNotFoundError)):
         restart.main()
+
+
+def legacy_pair(tmp_path, monkeypatch):
+    import shutil
+    old, new, _ = setup_pair(tmp_path, monkeypatch)
+    manifest = old / "workspace-manifest.yaml"
+    data = restart.read(manifest)
+    del data["input_digests"]
+    data.update(schema_version=1, kind="initialized-workspace",
+                blueprint="cse-initial-conversion-trials")
+    source = tmp_path / "original"
+    data["catalog"].update(release="cat-001", workspace_root="catalog", source_root=str(source))
+    manifest.write_text(yaml.safe_dump(data))
+    (old / "catalog/manifest.yaml").write_text("system: {name: blueback}\nrelease: cat-001\n")
+    (old / "catalog/profile.yaml").write_text("system: {name: blueback}\n")
+    shutil.copytree(old / "catalog", source)
+    shutil.copytree(source, new / "catalog", dirs_exist_ok=True)
+    candidate = new / "workspace-manifest.yaml"
+    updated = restart.read(candidate)
+    updated["input_digests"]["catalog"] = restart.digest(source)
+    candidate.write_text(yaml.safe_dump(updated))
+    session = tmp_path / "session"
+    saved = session / "blueback-update.test/recorded-build-values.yaml"
+    saved.parent.mkdir(parents=True)
+    shutil.copyfile(old / "values.yaml", saved)
+    for k, v in dict(BB_RUN=tmp_path, BUILD_EVIDENCE=tmp_path / "evidence",
+                     CSE_OPERATOR_SESSION_ROOT=session, TRIAL_RELEASE=old.name,
+                     CATALOG_RELEASE="cat-001", BUILD_WORKSPACE=old).items():
+        monkeypatch.setenv(k, str(v))
+    for k in ("BB_VERIFIED_CATALOG", "BB_VERIFIED_VALUES"):
+        monkeypatch.delenv(k, raising=False)
+    return old, new, saved
+
+
+def test_legacy_review_separate_and_rechecked(tmp_path, monkeypatch):
+    import io
+    old, new, saved = legacy_pair(tmp_path, monkeypatch)
+    args = old, old / "catalog", old / "values.yaml"
+    before = (old / "workspace-manifest.yaml").read_bytes()
+    with pytest.raises(ValueError, match="LEGACY"):
+        restart.baseline(*args)
+    monkeypatch.setattr(restart, "open", lambda *a, **kw: io.StringIO("REVIEWED\n"), raising=False)
+    restart.review_legacy(*args)
+    assert before == (old / "workspace-manifest.yaml").read_bytes()
+    assert restart.baseline(*args)[2] == saved
+    monkeypatch.setenv("BUILD_WORKSPACE", str(new))
+    monkeypatch.setenv("TRIAL_RELEASE", new.name)
+    monkeypatch.setattr("sys.argv", ["check", "finish"])
+    restart.main()
+    lock = old / "environments/gcc/core/spack.lock"
+    lock.write_text(lock.read_text() + "\n")
+    with pytest.raises(ValueError, match="locks changed"):
+        restart.baseline(*args)
+
+
+@pytest.mark.parametrize("issue", ["catalog", "values", "missing", "decline", "malformed", "wrong-pin"])
+def test_no_legacy_bypass(tmp_path, monkeypatch, issue):
+    import io
+    old, _, saved = legacy_pair(tmp_path, monkeypatch)
+    monkeypatch.setattr(restart, "open", lambda *a, **kw: io.StringIO("\n"), raising=False)
+    if issue == "catalog":
+        (old / "catalog/profile.yaml").write_text("changed")
+    elif issue == "values":
+        saved.write_text("changed")
+    elif issue == "missing":
+        saved.unlink()
+    elif issue in ("malformed", "wrong-pin"):
+        manifest = old / "workspace-manifest.yaml"
+        data = restart.read(manifest)
+        data["input_digests"] = None if issue == "malformed" else dict(catalog="bad", values="bad")
+        manifest.write_text(yaml.safe_dump(data))
+    with pytest.raises(ValueError) as exc:
+        restart.review_legacy(old, old / "catalog", old / "values.yaml")
+    assert ("cancelled" in str(exc.value)) == (issue == "decline")
+    assert not restart.legacy_record().exists()

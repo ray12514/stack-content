@@ -1,6 +1,8 @@
 #!/usr/bin/env python3
-"""Read-only checks for the Blueback closure trial. Run in a saved session."""
+"""Blueback trial checks. Only review-legacy writes a separate run receipt."""
 import argparse
+from datetime import datetime, timezone
+import getpass
 import hashlib
 import json
 import os
@@ -51,10 +53,147 @@ def locks(root, values):
     return paths
 
 
+def file_digest(path):
+    return "sha256:" + hashlib.sha256(path.read_bytes()).hexdigest()
+
+
+def legacy_record():
+    run = Path(os.environ["BB_RUN"])
+    require(run.is_absolute() and run.is_dir() and not run.is_symlink(),
+            "check the private Blueback run directory")
+    return run / "reviewed-baseline.json"
+
+
+def legacy_identity(root, manifest, catalog):
+    meta = manifest["catalog"]
+    require("input_digests" not in manifest and manifest.get("schema_version") == 1
+            and manifest.get("kind") == "initialized-workspace"
+            and manifest.get("blueprint") == "cse-initial-conversion-trials"
+            and meta.get("system") == "blueback" and meta.get("workspace_root") == "catalog"
+            and meta.get("release") and manifest.get("values"),
+            "unsupported legacy workspace identity; review the original manifest")
+    require(catalog.resolve() == (root / "catalog").resolve(),
+            "legacy review requires the retained workspace catalog snapshot")
+    data = read(catalog / "manifest.yaml")
+    require(data["system"]["name"] == "blueback" and data["release"] == meta["release"]
+            and (catalog / "profile.yaml").is_file(), "wrong or incomplete legacy catalog")
+
+
+def review_legacy(root, catalog, fallback):
+    manifest_path = root / "workspace-manifest.yaml"
+    manifest_hash = file_digest(manifest_path)
+    manifest = read(manifest_path)
+    if "input_digests" in manifest:
+        print("PRESENT — checking original digests. Legacy review is disabled.")
+        baseline(root, catalog, fallback)
+        print("Original inputs and eight locks passed. Retry the baseline.")
+        return
+    print("LEGACY — no original input_digests. Checking retained evidence.")
+    legacy_identity(root, manifest, catalog)
+    target = legacy_record()
+    if target.exists():
+        baseline(root, catalog, fallback)
+        print("Existing review still matches. Retry the baseline.")
+        return
+    meta = manifest["catalog"]
+    require(root.name == os.environ["TRIAL_RELEASE"] and
+            meta["release"] == os.environ["CATALOG_RELEASE"], "wrong saved trial or catalog")
+    other = Path(os.environ.get("BB_VERIFIED_CATALOG") or meta.get("source_root") or "")
+    require(other.is_absolute() and other.is_dir() and not other.samefile(catalog),
+            "need the separate approved static catalog; see BB_VERIFIED_CATALOG")
+    catalog_hash = digest(catalog)
+    require(digest(other) == catalog_hash, "catalog copies differ; stop for review")
+    print("Catalog snapshot matches", other)
+    snapshot = root / "inputs/cse-trials-build-values.yaml"
+    evidence = Path(os.environ["BUILD_EVIDENCE"])
+    candidates = [snapshot]
+    if os.environ.get("CSE_OPERATOR_SESSION_ROOT"):
+        session = Path(os.environ["CSE_OPERATOR_SESSION_ROOT"])
+        candidates += sorted(session.glob("blueback-update.*/recorded-build-values.yaml"))
+    if evidence.is_dir():
+        candidates += sorted(evidence.glob("*/recorded-build-values.yaml"))
+        candidates += [evidence / "inputs/cse-trials-build-values.yaml"]
+    # Prefer retained values over a mutable source checkout. Never pick between
+    # different old records based on timestamp alone.
+    retained = {file_digest(p) for p in candidates if p.is_absolute() and p.is_file()}
+    candidates += [Path(manifest["values"]), fallback]
+    if os.environ.get("BB_VERIFIED_VALUES"):
+        approved = Path(os.environ["BB_VERIFIED_VALUES"])
+        require(approved.is_absolute() and approved.is_file(), "check BB_VERIFIED_VALUES path")
+        candidates.insert(0, approved)
+    files = []
+    for p in candidates:
+        if p.is_absolute() and p.is_file() and not any(p.samefile(q) for q in files):
+            files.append(p)
+            print("Values candidate", file_digest(p), p)
+    require(files, "no retained values; recover the approved values for this release")
+    require(len(retained) <= 1 or snapshot.is_file() or os.environ.get("BB_VERIFIED_VALUES"),
+            "multiple retained values revisions; identify the approved BB_VERIFIED_VALUES")
+    path = files[0]
+    values_hash = file_digest(path)
+    peers = [p for p in files[1:] if file_digest(p) == values_hash]
+    require(peers, "need matching retained values evidence; see BB_VERIFIED_VALUES")
+    if snapshot.is_file():
+        require(file_digest(snapshot) == file_digest(path), "workspace values differ from review copy")
+    values = read(path)
+    hashes = validate_baseline(root, values)
+    print("Release", root.name, "catalog", meta["release"], "8/8 locks structurally valid")
+    print("Matching values:", path, "and", peers[0])
+    for rel, sha in sorted(hashes.items()):
+        print(sha, rel)
+    print(yaml.safe_dump(selected(values), sort_keys=False))
+    # Capture a prospective review, never manufacture historical input digests.
+    record = dict(kind="blueback-legacy-review-v1", workspace=str(root.resolve()),
+                  manifest=manifest_hash, catalog=catalog_hash,
+                  catalog_reference=str(other), values=values_hash,
+                  values_reference=str(path), corroboration=str(peers[0]), locks=hashes,
+                  reviewed_by=getpass.getuser(),
+                  reviewed_at=datetime.now(timezone.utc).isoformat())
+    print("Current review only. Original input digests remain unavailable.")
+    print("Confirm the prior approved catalog, values, selections and lock evidence before accepting.")
+    with open("/dev/tty", "r", encoding="utf-8") as tty:
+        print("Type REVIEWED to record this baseline, or Enter to stop: ", end="", flush=True)
+        require(tty.readline().strip() == "REVIEWED", "review cancelled; no record saved")
+    require(record["manifest"] == file_digest(manifest_path) and
+            record["catalog"] == digest(catalog) == digest(other) and
+            record["values"] == file_digest(path) == file_digest(peers[0]) and
+            locks(root, values) == hashes, "inputs changed during review")
+    with target.open("x", encoding="utf-8") as f:
+        json.dump(record, f, sort_keys=True, indent=2)
+        f.write("\n")
+    print("Current review saved separately:", target)
+
+
+def legacy_baseline(root, manifest, catalog):
+    legacy_identity(root, manifest, catalog)
+    receipt = legacy_record()
+    require(receipt.is_file() and not receipt.is_symlink(),
+            "LEGACY: missing input_digests. Use Retained input recovery in MONDAY.md.")
+    record = json.loads(receipt.read_text())
+    require(isinstance(record, dict), "invalid legacy review record")
+    require(record["kind"] == "blueback-legacy-review-v1"
+            and record["workspace"] == str(root.resolve())
+            and record["manifest"] == file_digest(root / "workspace-manifest.yaml")
+            and record["catalog"] == digest(catalog), "legacy manifest or catalog changed")
+    path = Path(record["values_reference"])
+    require(record["values"] == file_digest(path), "reviewed legacy values changed")
+    values = read(path)
+    hashes = validate_baseline(root, values)
+    require(record["locks"] == hashes, "legacy locks changed after review")
+    print("Using reviewed legacy reference. Historical digests unavailable.", file=sys.stderr)
+    return values, hashes, path
+
+
 def baseline(root, catalog, fallback):
     manifest = read(root / "workspace-manifest.yaml")
     require(manifest["catalog"]["system"] == "blueback", "wrong baseline system")
+    if "input_digests" not in manifest:
+        return legacy_baseline(root, manifest, catalog)
+    if os.environ.get("BB_RUN"):
+        require(not legacy_record().exists(), "reviewed legacy manifest was replaced")
     hashes = manifest["input_digests"]
+    require(isinstance(hashes, dict) and hashes.get("catalog") and hashes.get("values"),
+            "incomplete input_digests; recover the original manifest, do not rebaseline")
     require((catalog / "manifest.yaml").is_file() and digest(catalog) == hashes["catalog"],
             "catalog digest mismatch, try the retained workspace/catalog snapshot")
     record = root / "inputs/cse-trials-build-values.yaml"
@@ -67,6 +206,10 @@ def baseline(root, catalog, fallback):
             break
     else:
         raise ValueError("restore values matching workspace-manifest.yaml from retained inputs")
+    return values, validate_baseline(root, values), path
+
+
+def validate_baseline(root, values):
     require(values["system"]["name"] == "blueback" and values["workspace"]["role"] == "build"
             and values["release"] == root.name, "wrong baseline system, role or release")
     require(values["shared"]["compiler"]["name"] == "gcc" and
@@ -75,7 +218,7 @@ def baseline(root, catalog, fallback):
         mpi = values[key]["mpi"]
         require(mpi["name"] == "cray-mpich" and mpi["source"] == "external",
                 "review unexpected MPI selection")
-    return values, locks(root, values), path
+    return locks(root, values)
 
 
 def selected(values):
@@ -148,13 +291,16 @@ def process_check():
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("action", choices=("process-check", "inspect", "selections", "compare", "finish"))
+    parser.add_argument("action", choices=("process-check", "review-legacy", "inspect", "selections", "compare", "finish"))
     args = parser.parse_args()
     if args.action == "process-check":
         process_check()
         return
     env = os.environ
     root = Path(env["BASELINE_WORKSPACE"])
+    if args.action == "review-legacy":
+        review_legacy(root, Path(env["CATALOG"]), Path(env["BASELINE_VALUES"]))
+        return
     old, hashes, path = baseline(root, Path(env["CATALOG"]), Path(env["BASELINE_VALUES"]))
     if args.action == "selections":
         selections(old)
@@ -170,9 +316,12 @@ def main():
     if args.action == "finish":
         workspace = Path(env["BUILD_WORKSPACE"])
         manifest = read(workspace / "workspace-manifest.yaml")
+        require(isinstance(manifest.get("input_digests"), dict),
+                "new workspace lacks input_digests; check Composer before proceeding")
         require(manifest["input_digests"]["values"] == "sha256:" + hashlib.sha256(
             Path(env["BUILD_VALUES"]).read_bytes()).hexdigest(), "values changed since render")
-        require(digest(workspace / "catalog") == digest(Path(env["CATALOG"])),
+        require(digest(workspace / "catalog") == digest(Path(env["CATALOG"])) ==
+                manifest["input_digests"].get("catalog"),
                 "candidate catalog differs")
         for rel, sha in sorted(locks(workspace, new).items()):
             if rel.endswith("/core/spack.lock"):
@@ -187,5 +336,7 @@ def main():
 if __name__ == "__main__":
     try:
         main()
-    except (OSError, ValueError, KeyError, TypeError, yaml.YAMLError, subprocess.SubprocessError) as exc:
+    except KeyError as exc:
+        sys.exit(f"Blueback check stopped: missing required field or session variable {exc}")
+    except (OSError, ValueError, TypeError, AttributeError, yaml.YAMLError, subprocess.SubprocessError) as exc:
         sys.exit(f"Blueback check stopped: {exc}")
