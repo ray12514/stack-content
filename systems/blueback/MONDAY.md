@@ -7,7 +7,7 @@
 | Built GCC | `gcc/core` | `gcc/common` | `gcc/serial` | `gcc/mpi-cray-mpich` |
 | External CCE | `cce/core` | `cce/common` | `cce/serial` | `cce/mpi-cray-mpich` |
 
-**Stopped at `input_digests` in step 2?** [Start at retained input recovery](#retained-input-recovery).
+**Stopped at `input_digests` or a missing `commit` in step 2?** [Start at retained input recovery](#retained-input-recovery).
 
 **Already cloned and stopped at `import yaml`?** Go directly to [Python recovery](#python-recovery). Keep the checked-out commits.
 
@@ -83,7 +83,7 @@ Skip this if step 1 found the right session. For a nonstandard location, set `BB
 
 Use approved Git intake access. This creates separate source checkouts under `BB_RUN` and reuses them on retry. The Inspector and Composer clones are recovery sources. The commands run the existing tools. No packages or tools are installed. Keep [planning guidance](https://github.com/ray12514/stack-planning/blob/ccfa3ab4934ae0a1ab259036683f31ff31aa271b/docs/runbook.md) in a signed-in browser. Do not clone the private repo or enter credentials here.
 
-The three pins are filled in. Content may have one additional commit updating this runbook alone. For a recorded December 14 checkout that stopped at `input_digests`, use [retained input recovery](#retained-input-recovery) instead of repeating this block.
+The three pins are filled in. Content may have one additional commit updating this runbook alone. For a recorded December 14 checkout that stopped at `input_digests` or a missing `commit`, use [retained input recovery](#retained-input-recovery) instead of repeating this block.
 
 ```bash
 (
@@ -93,7 +93,7 @@ The three pins are filled in. Content may have one additional commit updating th
   export GIT_TERMINAL_PROMPT=0 GIT_ASKPASS=false
   names=(stack-content stack-composer cluster-inspector)
   branches=(codex/cse-trial-closure-restart codex/recovery-hardening codex/simplified-render-plan)
-  pins=(5f2caf788289f8330f9580f1bb52bfa7e0e55c52 aa8e4ee20ed23f8dcc0a0bd62734c39d15e6c195 244810616d3725321a672bd0376422b54d8c4242)
+  pins=(a7460b919399654086e84b1158907d90a2224264 aa8e4ee20ed23f8dcc0a0bd62734c39d15e6c195 244810616d3725321a672bd0376422b54d8c4242)
   mkdir -p "$(dirname "$BB_RUN")"
   if [[ ! -e $BB_RUN ]]; then mkdir "$BB_RUN"; fi
   [[ -d $BB_RUN && -O $BB_RUN && ! -L $BB_RUN && ! -e $BB_RUN/new-session ]] ||
@@ -111,7 +111,7 @@ The three pins are filled in. Content may have one additional commit updating th
     pin=${pins[i]}
     if [[ $i = 0 && -f $BB_RUN/sources.txt ]]; then
       case "$head" in
-        20733b49efed1dad002995951e8da1daf01bd2f3|8c87e9e97ec03de3fe19d913cd76f83fdf76edd9|fdd7b12d47c8df97e5035b82d6f7812674838c5c)
+        20733b49efed1dad002995951e8da1daf01bd2f3|8c87e9e97ec03de3fe19d913cd76f83fdf76edd9|fdd7b12d47c8df97e5035b82d6f7812674838c5c|5f2caf788289f8330f9580f1bb52bfa7e0e55c52|41c64ecdbc6007799bf0b7d129ac6da5ca22724c)
           echo "Earlier checkout. Use Retained input recovery below."
           exit 1 ;;
       esac
@@ -136,13 +136,17 @@ The three pins are filled in. Content may have one additional commit updating th
 )
 ```
 
-**Expected** — `All three source checkouts verified`, then `Baseline verified`. This checks the catalog digest, recorded values, eight locks, Spack and child process support. A baseline failure leaves the previous workspace in place. For `import yaml` failures use [Python recovery](#python-recovery). For `input_digests` see [retained input recovery](#retained-input-recovery). For other failures, fix the reported issue and repeat this block.
+**Expected** — `All three source checkouts verified`, then `Baseline verified`. This checks the catalog digest, recorded values, eight locks, Spack and child process support. A baseline failure leaves the previous workspace in place. For `import yaml` failures use [Python recovery](#python-recovery). For `input_digests` or a missing `commit` see [retained input recovery](#retained-input-recovery). For other failures, fix the reported issue and repeat this block.
 
 Confirm the saved tool commits in the session status against the approved local versions. Check the bootstrap path against the retained admission record. The printed builtin file locations are candidates only. Use the approved **directory containing `repo.yaml` and `packages/`**, possibly outside this search. Confirm its Git checkout is clean and admitted. The values helper enforces the Spack Packages origin and commit `d4f7c711a6a42f1c4d551c8fd10fce9a11340a81`. Keep Spack 1.2.2. Never reclone Spack, replace the recipe pin or bootstrap a missing solver during a build.
 
 ### Retained input recovery
 
-**If step 2 stopped at `'input_digests'` or line 44, run this block once.** After reconnecting, repeat step 1 first. Stay in the login shell with the previous trial selected. Keep the existing Miniforge selection and all three checkouts. Do not rerun the Python recovery if the import already passed.
+**Stopped at missing field `'commit'` while reviewing the locks? Run the first block below again from this updated page.** It recognizes both previous recovery revisions. No separate pull or checkout is needed. If you are still logged in, skip steps 1 and 2.
+
+The earlier [values writer](https://github.com/ray12514/stack-content/blob/a916e8b35ad54dd48fefc3b1d71d07c3920fdb97/pilots/cse-pilot/scripts/create-build-values.py) recorded the Spack Packages origin and tag. The [September 19 change](https://github.com/ray12514/stack-content/commit/c0ebb0e7c818ca0a5653bcef4959b05105c36ad9) added the recipe commit. If the reviewed previous values contain only the expected origin and `v2026.06.0`, expect **RECIPE TAG ONLY** and `package_repo.commit: null`. Leave the old record as it is. The tag identifies the intended release. It cannot establish the previous checkout's exact commit. Step 4 still requires the clean admitted local Spack Packages checkout at `d4f7c711a6a42f1c4d551c8fd10fce9a11340a81`.
+
+**For the earlier `input_digests` failure, use the same block.** After reconnecting, repeat step 1 first. Stay in the login shell with the previous trial selected. Keep the existing Miniforge selection and all three checkouts. Do not rerun the Python recovery if the import already passed.
 
 This block updates only the clean candidate Content checkout if necessary. It preserves the prior source record, checks the manifest type and tries the normal baseline again. It never edits the old workspace, solves locks or installs anything. Use the approved Git intake connection for the first run. Keep using this GitHub page for the instructions.
 
@@ -161,7 +165,7 @@ This block updates only the clean candidate Content checkout if necessary. It pr
   dir="$BB_RUN/stack-content"
   record="$BB_RUN/sources.txt"
   branch=codex/cse-trial-closure-restart
-  pin=5f2caf788289f8330f9580f1bb52bfa7e0e55c52
+  pin=a7460b919399654086e84b1158907d90a2224264
   url=https://github.com/ray12514/stack-content.git
   [[ -s $record && ! -L $record && ! -L $dir && -d $dir/.git &&
      $(git -C "$dir" remote get-url origin) = "$url" &&
@@ -172,7 +176,7 @@ This block updates only the clean candidate Content checkout if necessary. It pr
   head=$(git -C "$dir" rev-parse HEAD)
   saved=$(awk '$1=="stack-content" {print $2}' "$record")
   case "$saved" in
-    20733b49efed1dad002995951e8da1daf01bd2f3|8c87e9e97ec03de3fe19d913cd76f83fdf76edd9|fdd7b12d47c8df97e5035b82d6f7812674838c5c)
+    20733b49efed1dad002995951e8da1daf01bd2f3|8c87e9e97ec03de3fe19d913cd76f83fdf76edd9|fdd7b12d47c8df97e5035b82d6f7812674838c5c|5f2caf788289f8330f9580f1bb52bfa7e0e55c52|41c64ecdbc6007799bf0b7d129ac6da5ca22724c)
       [[ $head = "$saved" || $head = "$pin" ]] || stop_bb 'Content differs from the recorded commit.'
       if [[ $head != "$pin" ]]; then
         export GIT_TERMINAL_PROMPT=0 GIT_ASKPASS=false
@@ -182,6 +186,9 @@ This block updates only the clean candidate Content checkout if necessary. It pr
         git -C "$dir" merge --ff-only "$pin"
       fi
       [[ $(git -C "$dir" rev-parse HEAD) = "$pin" ]] || stop_bb 'Unexpected update result.'
+      if [[ ! -e $BB_RUN/sources.before-$saved.txt ]]; then
+        cp "$record" "$BB_RUN/sources.before-$saved.txt"
+      fi
       if [[ ! -e $BB_RUN/sources.before-review.txt ]]; then
         cp "$record" "$BB_RUN/sources.before-review.txt"
       fi
@@ -214,6 +221,8 @@ This block updates only the clean candidate Content checkout if necessary. It pr
 
 | If the check stops | Next action |
 |---|---|
+| Missing `spack.commit` | This refers to Spack itself. Confirm the original trial selection and recover the matching approved values. Never substitute the recipe commit here. |
+| Unexpected `package_repo.git`, `package_repo.tag` or `package_repo.commit` | Check the retained values against the original recipe admission record. Stop for a different origin, a different tag, a blank or conflicting commit, or a missing commit on a closure build. Never backfill a guessed hash. |
 | Separate catalog missing | Locate the independently retained static catalog for the exact catalog release. Use the optional block below to supply its directory. |
 | Catalog copies differ | Inspect the two copies against approved records. Restore an exact reviewed archive separately. Avoid overwriting the snapshot or probing a replacement into the old catalog. |
 | Missing or conflicting build values | Inspect the printed candidates. Check the original operator session's `blueback-update.*` directories and the previous release evidence for `recorded-build-values.yaml`. Select an approved matching copy below. Do not copy a file just to create a match. |
@@ -471,8 +480,8 @@ Verify the proposed names, node types, target and job count. Resume from this ne
   install -d -m 2770 -g "$CSE_GROUP" "$BUILD_RELEASE_ROOT" "$BUILDCACHE_ROOT" \
     "$BUILD_EVIDENCE" "$BUILD_EVIDENCE/inputs"
   cp "$BB_RUN"/{sources.txt,tools.sha256,baseline.txt,old.sha256} "$BUILD_EVIDENCE/"
-  for item in reviewed-baseline.json sources.before-review.txt; do
-    if [[ -f $BB_RUN/$item ]]; then cp "$BB_RUN/$item" "$BUILD_EVIDENCE/"; fi
+  for item in "$BB_RUN/reviewed-baseline.json" "$BB_RUN"/sources.before-*.txt; do
+    if [[ -f $item ]]; then cp "$item" "$BUILD_EVIDENCE/"; fi
   done
   "$CSE_PYTHON" "$CONTENT/pilots/cse-pilot/scripts/create-build-values.py"
   "$CSE_PYTHON" "$SYSTEM_DIR/check-restart.py" compare
