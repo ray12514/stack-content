@@ -72,16 +72,51 @@ def scope_externals(catalog, values):
     return requests
 
 
+def read_locks(root, locks):
+    external_lanes = defaultdict(set)
+    locked = defaultdict(set)
+    miniforge = defaultdict(set)
+    for rel, expected in locks.items():
+        path = root / rel
+        raw = path.read_bytes()
+        require(hashlib.sha256(raw).hexdigest() == expected, f"Lock changed: {rel}")
+        lane = "/".join(Path(rel).parts[1:3])
+        for node in json.loads(raw)["concrete_specs"].values():
+            if lane.endswith("/core") and node["name"] == "miniforge3":
+                miniforge[lane].add(str(node["version"]))
+            ext = node.get("external")
+            if ext is None or ext is False:
+                continue
+            pair = identity(node)
+            require(isinstance(ext, dict), f"Review external format for {label(pair)}")
+            prefix = ext.get("path") or ext.get("prefix")
+            modules = ext.get("modules") or []
+            require(isinstance(modules, list) and all(isinstance(m, str) for m in modules),
+                    f"Check module list in {lane} for {label(pair)}")
+            require(prefix or modules, f"No prefix or modules for {label(pair)} in {lane}")
+            external_lanes[pair].add(lane)
+            locked[pair, str(prefix or "").rstrip("/") or ("/" if prefix else ""), tuple(modules)].add(lane)
+    return locked, external_lanes, miniforge
+
+
 def review(values, catalog, root, locks, old, live, delta):
+    locked, external_lanes, miniforge = read_locks(root, locks)
     prior, now = records(old), records(live)
     hold, notes, checked = [], [], []
     for key, status in delta.items():
+        if key == "fabric" and status == "CHANGED":
+            # Compare selected userspace records separately.
+            if ({k: v for k, v in old[key].items() if k != "userspace"} ==
+                    {k: v for k, v in live[key].items() if k != "userspace"}):
+                continue
         if status != "MATCH" and key not in {"compiler_providers", "mpi_providers",
                                                "system_externals", "gpu_toolkit_modules"}:
             hold.append(f"{key} {status}")
     requests = scope_externals(catalog, values)
     selected = set()
     required = set()
+    selections = set()
+    mpi_scopes = set()
     mpi_prefix = {}
     for side, family in (("shared", "gcc"), ("platform", "cce")):
         surface = values[side]
@@ -96,7 +131,9 @@ def review(values, catalog, root, locks, old, live, delta):
                 hold.append(f"{side} {kind} scope ambiguous or missing: {label(key)}")
                 continue
             required.add(key)
+            selections.add((key, scope))
             if kind == "mpi":
+                mpi_scopes.add(scope)
                 target = matches[0].get("prefix")
                 mpi_prefix[family] = target
                 flavors = [row for row in prior[key] if row.get("prefix") == target
@@ -105,27 +142,7 @@ def review(values, catalog, root, locks, old, live, delta):
                     hold.append(f"{family} MPI flavor not uniquely tied to {target}")
                 if any("cray-mpich-abi" in m for m in matches[0].get("modules") or []):
                     hold.append(f"{family} selected an ABI compatibility module")
-    # Include both already locked externals and candidates exposed by selected scopes.
-    external_lanes = defaultdict(set)
-    locked = set()
     roles = []
-    for rel, expected in locks.items():
-        path = root / rel
-        raw = path.read_bytes()
-        require(hashlib.sha256(raw).hexdigest() == expected, f"Lock changed: {rel}")
-        for node in json.loads(raw)["concrete_specs"].values():
-            ext = node.get("external")
-            if not ext:
-                continue
-            pair = identity(node)
-            require(isinstance(ext, dict), f"Review external format for {label(pair)}")
-            prefix = ext.get("path") or ext.get("prefix")
-            lane = "/".join(Path(rel).parts[1:3])
-            if pair[0] == "cray-mpich" and prefix != mpi_prefix.get(lane.split("/")[0]):
-                hold.append(f"{lane} locked MPI prefix differs from the selected flavor: {prefix}")
-            external_lanes[pair].add(lane)
-            locked.add((pair, str(prefix or "").rstrip("/")))
-            requests.append((pair, dict(prefix=prefix, modules=ext.get("modules")), lane))
     # Keep the explicit compiler and MPI choices even if a seed or runtime
     # dependency is absent from some lock DAGs. Separate other offered packages.
     for side in ("shared", "platform"):
@@ -138,22 +155,37 @@ def review(values, catalog, root, locks, old, live, delta):
                      + label(identity(compiler)))
         roles.append(side + " MPI: " + label(identity(surface["mpi"])) + " " +
                      str(mpi_prefix.get("gcc" if side == "shared" else "cce", "unknown")))
-    scopes = {values[side]["catalog_scopes"].get(k) for side in ("shared", "platform")
-              for k in ("compiler", "runtime_compiler", "mpi")}
-    active, offered = [], []
+    # Only the explicit toolchain and the Cray runtime contract supplement
+    # the external records from the eight locks.
+    active, offered, runtime = [], [], set()
     for pair, entry, scope in requests:
         prefix = str(entry.get("prefix") or "").rstrip("/")
-        if (scope in scopes or scope in external_lanes.get(pair, set()) or
-                pair in required or pair[0] in {"libfabric", "cray-pmi"} or
-                (pair, prefix) in locked or (pair, "") in locked):
+        if (pair, scope) in selections or (pair[0] == "cray-pmi" and scope in mpi_scopes):
             active.append((pair, entry, scope))
-        else:
+            if pair[0] == "cray-pmi":
+                runtime.add(label(pair) + " " + prefix)
+        elif not any(pair == k and (not p or prefix == p) for k, p, _ in locked):
             offered.append(label(pair) + " " + prefix + " (" + scope + ")")
-    requests = active
+    for scope in mpi_scopes:
+        if sum(k[0] == "cray-pmi" and s == scope for k, _, s in active) != 1:
+            hold.append(f"Check retained cray-pmi selection in {scope}")
+    # Cray MPICH can be a leaf. libfabric may be runtime-only, with
+    # no development external in packages.yaml. Prefer its recorded loader path.
+    paths = {str(e.get("extra_attributes", {}).get("environment", {}).get("prepend_path", {})
+                 .get("LD_LIBRARY_PATH", "")).rstrip("/")
+             for k, e, _ in active if k[0] == "cray-mpich"} - {""}
+    fabric = [row for row in old["fabric"].get("userspace") or [] if row["name"] == "libfabric"]
+    if paths:
+        fabric = [row for row in fabric if str(row.get("prefix", "")).rstrip("/") + "/lib64" in paths]
+    if len(fabric) != 1 or len(paths) > 1 or not fabric[0].get("prefix"):
+        hold.append("Check the selected Cray libfabric runtime in the retained profile")
+    else:
+        row = fabric[0]
+        active.append((identity(row), row, "fabric.userspace"))
+        runtime.add(label(identity(row)) + " " + row["prefix"])
+    requests = [(pair, dict(prefix=p, modules=list(m)), ", ".join(sorted(lanes)))
+                for (pair, p, m), lanes in sorted(locked.items())] + active
     names = {k[0] for k, _, _ in requests}
-    for name in ("libfabric", "cray-pmi"):
-        if name not in names:
-            hold.append(f"No retained external for {name}")
     if not external_lanes:
         hold.append("No external records in retained locks")
     for pair in required:
@@ -179,22 +211,37 @@ def review(values, catalog, root, locks, old, live, delta):
         else:
             notes.append("GPU inventory differs or is unverified. No GPU toolkit external selected in this CPU scope.")
     seen = set()
+    checks = []
     for pair, entry, source in requests:
         prefix = str(entry.get("prefix") or "").rstrip("/") or ("/" if entry.get("prefix") == "/" else "")
         modules = entry.get("modules") or []
         key = pair, prefix, tuple(modules)
-        if key in seen:
+        if (key, source == "fabric.userspace") in seen:
             continue
-        seen.add(key)
+        seen.add((key, source == "fabric.userspace"))
+        before = len(hold)
+        check = None
+        if key in locked and source != "fabric.userspace":
+            check = dict(spec=label(pair), prefix=prefix, modules=list(modules),
+                         lanes=sorted(locked[key]), status="REVIEW")
+            checks.append(check)
         name = label(pair)
         if prefix and (not Path(prefix).is_absolute() or not Path(prefix).is_dir()):
             hold.append(f"{name} prefix not visible on login: {prefix}")
         rows = [r for r in prior[pair] if not prefix or str(r.get("prefix", "")).rstrip("/") == prefix.rstrip("/")]
+        if pair[0] == "cray-mpich" and check:
+            for lane in check["lanes"]:
+                if prefix != mpi_prefix.get(lane.split("/")[0]):
+                    hold.append(f"{lane} locked MPI prefix differs from the selected flavor: {prefix}")
+        if source == "fabric.userspace":
+            rows = [r for r in rows if r["section"] == source]
+        elif pair[0] == "libfabric":
+            rows = [r for r in rows if r["section"] == "system_externals"]
         if modules:
             matched = [r for r in rows if r.get("modules") == modules]
             if matched:
                 rows = matched
-            elif not prefix:
+            elif not prefix or check:
                 hold.append(f"{name} cannot confirm recorded module chain from {source}")
         if not rows:
             hold.append(f"{name} cannot map {source} to a retained provider at {prefix or 'unknown prefix'}")
@@ -219,6 +266,8 @@ def review(values, catalog, root, locks, old, live, delta):
                 hold.append(f"{desc} — {reason} ({source})")
             else:
                 checked.append(desc + " | " + " ".join(row.get("modules") or []))
+        if check and len(hold) == before:
+            check["status"] = "MATCH"
     for key, rows in prior.items():
         for row in rows:
             if row not in now[key] and json.dumps(row, sort_keys=True) not in selected:
@@ -229,7 +278,10 @@ def review(values, catalog, root, locks, old, live, delta):
             if row not in prior[pair]:
                 notes.append("New or changed: " + label(pair) + " " +
                              row.get("flavor", "") + " " + row.get("prefix", ""))
-    return {"roles": roles, "offered_only": sorted(set(offered)),
+    core = [f"{lane} Miniforge: {', '.join(sorted(miniforge[lane])) or 'not recorded'}"
+            for lane in ("gcc/core", "cce/core")]
+    return {"locked_checks": checks, "core": core, "runtime": sorted(runtime),
+            "roles": roles, "offered_only": sorted(set(offered)),
             "hold": sorted(set(hold)), "matching": sorted(set(checked)),
             "notes": sorted(set(notes)), "external_lanes": {
                 label(k): sorted(v) for k, v in sorted(external_lanes.items())}}
@@ -259,23 +311,30 @@ def main():
                   observed_sha256=sha(probe / "profile.yaml"), helper_sha256=sha(Path(__file__)))
     report = Path(tempfile.mkdtemp(prefix="scope-review.", dir=run))
     (report / "scope.json").write_text(json.dumps(result, indent=2) + "\n")
+    rows = ["{} {} {} {} | {}".format(item["status"], item["spec"], item["prefix"],
+                                      " ".join(item["modules"]), ", ".join(item["lanes"]))
+            for item in result["locked_checks"]]
     lines = ["# Blueback CPU trial catalog addendum", "", "## " + state, "",
              f"Previous trial {values['release']} | {result['checked_at']}",
              f"Observed profile {probe}", "Retained catalog " + result["catalog_digest"],
              "Observed SHA-256 " + result["observed_sha256"], "",
-             "This review covers selected compiler and MPI scopes, their runtime dependencies and eight previous locks. Check the new locks for additional selections before intake.",
+             "The previous catalog is retained unchanged for this review. Only the eight locked environments and their required toolchain and Cray runtime are in scope. Review new selections after the solve.",
              "The inventory is not a complete current system snapshot. Node definitions were reused.",
              "Login profile comparison only. Module loading, compiler execution and two-node MPI remain separate checks."]
-    for title, field in (("Trial compilers and MPI", "roles"), ("Review before proceeding", "hold"),
+    lines += ["", "## Externals in the eight previous locks", ""] + ["- " + row for row in rows]
+    for title, field in (("Previous Core versions", "core"), ("Trial compilers and MPI", "roles"),
+                         ("Required Cray MPI runtime", "runtime"), ("Review before proceeding", "hold"),
                          ("Matching selections", "matching"), ("Catalog offers outside the previous locks", "offered_only"),
                          ("Other inventory changes", "notes")):
         lines += ["", "## " + title, ""] + ["- " + row for row in result[field] or ["None"]]
     (report / "catalog-addendum.md").write_text("\n".join(lines) + "\n")
     print(state)
-    for line in result["roles"]:
+    print("Externals from 8 spack.lock files | status, version, prefix, modules, lanes")
+    for line in rows:
         print(line)
-    for pair, lanes in result["external_lanes"].items():
-        print("LOCKED", pair, " ".join(lanes))
+    print("Toolchain and Cray MPI runtime")
+    for line in result["roles"] + result["runtime"] + result["core"]:
+        print(line)
     for reason in result["hold"]:
         print("HOLD", reason)
     print("Catalog-only offers and unrelated inventory changes are listed separately in catalog-addendum.md.")

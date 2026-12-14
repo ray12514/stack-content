@@ -132,3 +132,67 @@ def test_unused_common_offer_is_separate_but_seed_stays_required(tmp_path):
     assert "External platform compiler: cce@1" in result["roles"]
     live["compiler_providers"].pop(0)
     assert review(*case, compare(old, live))["hold"]
+
+
+def test_offers_in_selected_scopes_do_not_become_requirements(tmp_path):
+    case = setup_case(tmp_path)
+    _, catalog, _, _, old, live = case
+    for scope in ("shared", "platform-mpi"):
+        path = catalog / scope / "packages.yaml"
+        data = yaml.safe_load(path.read_text())
+        data["packages"]["unused"] = {"externals": [{"spec": "unused@1", "prefix": "/unused"}]}
+        path.write_text(yaml.safe_dump(data))
+    live["system_externals"].pop()
+    live["fabric"]["userspace"].append(dict(name="ucx", version="2", prefix="/unrelated"))
+    result = review(*case, compare(old, live))
+    assert not result["hold"]
+    assert len([row for row in result["offered_only"] if "unused@1" in row]) == 2
+    assert all(item["status"] == "MATCH" for item in result["locked_checks"])
+    mpi = [item for item in result["locked_checks"] if item["spec"] == "cray-mpich@8.1"]
+    assert {r["prefix"] for r in mpi} == {str(tmp_path / "gcc"), str(tmp_path / "cce")}
+    assert all(len(r["lanes"]) == 1 for r in mpi)
+
+
+def test_lock_only_external_is_checked_and_prior_core_versions_are_shown(tmp_path):
+    case = setup_case(tmp_path)
+    _, catalog, _, locks, old, live = case
+    (catalog / "common/packages.yaml").write_text("packages: {}")
+    for rel in locks:
+        if rel.endswith("/core/spack.lock"):
+            path = tmp_path / rel
+            data = json.loads(path.read_bytes())
+            data["concrete_specs"]["mf"] = dict(name="miniforge3", version="26.9.4-1")
+            path.write_text(json.dumps(data))
+            locks[rel] = hashlib.sha256(path.read_bytes()).hexdigest()
+    result = review(*case, compare(old, live))
+    assert not result["hold"]
+    assert len(result["core"]) == 2 and all("26.9.4-1" in line for line in result["core"])
+    assert any("libfabric" in row for row in result["runtime"])
+    live["system_externals"].pop(0)
+    result = review(*case, compare(old, live))
+    assert result["hold"]
+    affected = [r for r in result["locked_checks"] if r["status"] == "REVIEW"]
+    assert len(affected) == 1 and affected[0]["spec"] == "curl@1"
+    assert affected[0]["lanes"] == ["cce/common", "gcc/common"]
+
+
+def test_missing_pmi_in_one_mpi_scope_holds(tmp_path):
+    case = setup_case(tmp_path)
+    path = case[1] / "platform-mpi/packages.yaml"
+    data = yaml.safe_load(path.read_text())
+    del data["packages"]["cray-pmi"]
+    path.write_text(yaml.safe_dump(data))
+    result = review(*case, compare(*case[-2:]))
+    assert "cray-pmi selection in platform-mpi" in str(result["hold"])
+
+
+def test_locked_modules_not_confirmed_by_prefix_alone(tmp_path):
+    case = setup_case(tmp_path)
+    rel = next(iter(case[3]))
+    path = tmp_path / rel
+    data = json.loads(path.read_bytes())
+    data["concrete_specs"]["x"]["external"]["modules"] = ["other/1"]
+    path.write_text(json.dumps(data))
+    case[3][rel] = hashlib.sha256(path.read_bytes()).hexdigest()
+    result = review(*case, compare(*case[-2:]))
+    assert "cannot confirm recorded module chain" in str(result["hold"])
