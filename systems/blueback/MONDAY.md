@@ -7,6 +7,8 @@
 | Built GCC | `gcc/core` | `gcc/common` | `gcc/serial` | `gcc/mpi-cray-mpich` |
 | External CCE | `cce/core` | `cce/common` | `cce/serial` | `cce/mpi-cray-mpich` |
 
+**Stopped at `input_digests` in step 2?** [Start at retained input recovery](#retained-input-recovery).
+
 **Already cloned and stopped at `import yaml`?** Go directly to [Python recovery](#python-recovery). Keep the checked-out commits.
 
 **Start here in a fresh Blueback Bash login.** Keep the site login defaults and site `WORKDIR`. Leave Spack and operator sessions inactive. Start without Conda and use your existing Miniforge setup only if needed in [Python recovery B](#b-use-the-existing-miniforge-environment). Do not update the old checkouts. Each block restores the saved settings in a child shell. Run the blocks in order in the same terminal. Stop on an error. Keep site data, transcripts and logs on the restricted system.
@@ -81,7 +83,7 @@ Skip this if step 1 found the right session. For a nonstandard location, set `BB
 
 Use approved Git intake access. This creates separate source checkouts under `BB_RUN` and reuses them on retry. The Inspector and Composer clones are recovery sources. The commands run the existing tools. No packages or tools are installed. Keep [planning guidance](https://github.com/ray12514/stack-planning/blob/ccfa3ab4934ae0a1ab259036683f31ff31aa271b/docs/runbook.md) in a signed-in browser. Do not clone the private repo or enter credentials here.
 
-The three pins are filled in. Content may have one additional commit updating this runbook alone. A previously recorded December 14 checkout at `20733b4` can be reused unchanged.
+The three pins are filled in. Content may have one additional commit updating this runbook alone. For a recorded December 14 checkout that stopped at `input_digests`, use [retained input recovery](#retained-input-recovery) instead of repeating this block.
 
 ```bash
 (
@@ -91,7 +93,7 @@ The three pins are filled in. Content may have one additional commit updating th
   export GIT_TERMINAL_PROMPT=0 GIT_ASKPASS=false
   names=(stack-content stack-composer cluster-inspector)
   branches=(codex/cse-trial-closure-restart codex/recovery-hardening codex/simplified-render-plan)
-  pins=(8c87e9e97ec03de3fe19d913cd76f83fdf76edd9 aa8e4ee20ed23f8dcc0a0bd62734c39d15e6c195 244810616d3725321a672bd0376422b54d8c4242)
+  pins=(5f2caf788289f8330f9580f1bb52bfa7e0e55c52 aa8e4ee20ed23f8dcc0a0bd62734c39d15e6c195 244810616d3725321a672bd0376422b54d8c4242)
   mkdir -p "$(dirname "$BB_RUN")"
   if [[ ! -e $BB_RUN ]]; then mkdir "$BB_RUN"; fi
   [[ -d $BB_RUN && -O $BB_RUN && ! -L $BB_RUN && ! -e $BB_RUN/new-session ]] ||
@@ -107,8 +109,12 @@ The three pins are filled in. Content may have one additional commit updating th
       { echo "STOP — unexpected checkout $dir. See Recovery."; exit 1; }
     head=$(git -C "$dir" rev-parse HEAD)
     pin=${pins[i]}
-    if [[ $i = 0 && $head = 20733b49efed1dad002995951e8da1daf01bd2f3 && -f $BB_RUN/sources.txt ]]; then
-      pin=20733b49efed1dad002995951e8da1daf01bd2f3
+    if [[ $i = 0 && -f $BB_RUN/sources.txt ]]; then
+      case "$head" in
+        20733b49efed1dad002995951e8da1daf01bd2f3|8c87e9e97ec03de3fe19d913cd76f83fdf76edd9|fdd7b12d47c8df97e5035b82d6f7812674838c5c)
+          echo "Earlier checkout. Use Retained input recovery below."
+          exit 1 ;;
+      esac
     fi
     if [[ $head != "$pin" ]]; then
       [[ $i = 0 && $(git -C "$dir" rev-parse HEAD^) = "$pin" &&
@@ -130,9 +136,97 @@ The three pins are filled in. Content may have one additional commit updating th
 )
 ```
 
-**Expected** — `All three source checkouts verified`, then `Baseline verified`. This checks the catalog digest, recorded values, eight locks, Spack and child process support. A baseline failure leaves the previous workspace in place. For `import yaml` failures use [Python recovery](#python-recovery). For other failures, fix the reported issue and repeat this block.
+**Expected** — `All three source checkouts verified`, then `Baseline verified`. This checks the catalog digest, recorded values, eight locks, Spack and child process support. A baseline failure leaves the previous workspace in place. For `import yaml` failures use [Python recovery](#python-recovery). For `input_digests` see [retained input recovery](#retained-input-recovery). For other failures, fix the reported issue and repeat this block.
 
 Confirm the saved tool commits in the session status against the approved local versions. Check the bootstrap path against the retained admission record. The printed builtin file locations are candidates only. Use the approved **directory containing `repo.yaml` and `packages/`**, possibly outside this search. Confirm its Git checkout is clean and admitted. The values helper enforces the Spack Packages origin and commit `d4f7c711a6a42f1c4d551c8fd10fce9a11340a81`. Keep Spack 1.2.2. Never reclone Spack, replace the recipe pin or bootstrap a missing solver during a build.
+
+### Retained input recovery
+
+**If step 2 stopped at `'input_digests'` or line 44, run this block once.** After reconnecting, repeat step 1 first. Stay in the login shell with the previous trial selected. Keep the existing Miniforge selection and all three checkouts. Do not rerun the Python recovery if the import already passed.
+
+This block updates only the clean candidate Content checkout if necessary. It preserves the prior source record, checks the manifest type and tries the normal baseline again. It never edits the old workspace, solves locks or installs anything. Use the approved Git intake connection for the first run. Keep using this GitHub page for the instructions.
+
+- **PRESENT** means the original digests are checked. A mismatch or incomplete digest is a stop. Recover the exact approved inputs or original manifest. Never remove a digest field to take the older path.
+- **LEGACY** means the manifest lacks that field. The checker compares the retained catalog with the original static catalog, looks for matching retained build values and checks all eight lock structures. Read the paths, selected compilers, MPI, target and lock hashes. Compare them with the approved previous trial records. Two identical files alone cannot prove historical approval.
+- Type **REVIEWED** only if the displayed reference is the approved previous trial and your process allows a current review. Enter alone cancels. This records the review in the private run directory as `reviewed-baseline.json`. Original input digests remain unavailable. If the evidence is insufficient, stop and use the recovery table below.
+
+```bash
+(
+  set -eo pipefail
+  umask 077
+  : "${BB_RUN:?Repeat step 1}" "${BB_OLD:?Repeat step 1}" "${BB_NEW:?Repeat step 1}"
+  stop_bb() { echo "STOP — $*" >&2; exit 1; }
+  [[ -z ${SPACK_ENV:-} && ! -e $BB_RUN/new-session && ! -e $BB_RUN/previous-session ]] ||
+    stop_bb 'Use the failed baseline run only. For an accepted baseline see Reconnect.'
+  dir="$BB_RUN/stack-content"
+  record="$BB_RUN/sources.txt"
+  branch=codex/cse-trial-closure-restart
+  pin=5f2caf788289f8330f9580f1bb52bfa7e0e55c52
+  url=https://github.com/ray12514/stack-content.git
+  [[ -s $record && ! -L $record && ! -L $dir && -d $dir/.git &&
+     $(git -C "$dir" remote get-url origin) = "$url" &&
+     $(git -C "$dir" symbolic-ref --short HEAD) = "$branch" ]] ||
+    stop_bb 'Check the three verified source directories and sources.txt.'
+  dirty=$(git -C "$dir" status --porcelain)
+  [[ -z $dirty ]] || stop_bb 'Preserve local changes and review the candidate checkout.'
+  head=$(git -C "$dir" rev-parse HEAD)
+  saved=$(awk '$1=="stack-content" {print $2}' "$record")
+  case "$saved" in
+    20733b49efed1dad002995951e8da1daf01bd2f3|8c87e9e97ec03de3fe19d913cd76f83fdf76edd9|fdd7b12d47c8df97e5035b82d6f7812674838c5c)
+      [[ $head = "$saved" || $head = "$pin" ]] || stop_bb 'Content differs from the recorded commit.'
+      if [[ $head != "$pin" ]]; then
+        export GIT_TERMINAL_PROMPT=0 GIT_ASKPASS=false
+        git -C "$dir" -c credential.helper= fetch --no-tags "$url" "refs/heads/$branch"
+        git -C "$dir" merge-base --is-ancestor "$pin" FETCH_HEAD
+        git -C "$dir" merge-base --is-ancestor "$head" "$pin"
+        git -C "$dir" merge --ff-only "$pin"
+      fi
+      [[ $(git -C "$dir" rev-parse HEAD) = "$pin" ]] || stop_bb 'Unexpected update result.'
+      if [[ ! -e $BB_RUN/sources.before-review.txt ]]; then
+        cp "$record" "$BB_RUN/sources.before-review.txt"
+      fi
+      tmp=$(mktemp "$BB_RUN/review-sources.XXXXXX")
+      awk -v id="$pin" '$1=="stack-content" {$2=id} {print}' "$record" > "$tmp"
+      mv "$tmp" "$record"
+      ;;
+    *)
+      [[ $saved = "$head" ]] || stop_bb 'Content differs from the source record.'
+      if [[ $head != "$pin" ]]; then
+        [[ $(git -C "$dir" rev-parse HEAD^) = "$pin" &&
+           $(git -C "$dir" diff --name-only "$pin" HEAD) = systems/blueback/MONDAY.md ]] ||
+          stop_bb 'Unrecognized candidate commit.'
+      fi ;;
+  esac
+  (
+    source "$BB_OLD"
+    if [[ -r $BB_RUN/reviewed-tools.sh ]]; then source "$BB_RUN/reviewed-tools.sh"; fi
+    umask 077
+    [[ $SYSTEM_NAME = blueback && $TRIAL_RELEASE != "$BB_NEW" ]] || stop_bb 'Wrong baseline session.'
+    export BASELINE_WORKSPACE="$BUILD_WORKSPACE" BASELINE_VALUES="${BB_VALUES:-$BUILD_VALUES}"
+    export CATALOG="${BB_CATALOG:-$BUILD_WORKSPACE/catalog}"
+    "$CSE_PYTHON" "$dir/systems/blueback/check-restart.py" review-legacy
+  )
+  bash "$dir/systems/blueback/restart.sh" baseline
+)
+```
+
+**Continue to [step 3](#3-check-live-system-facts-and-modules) only after `Baseline verified`.** A clean restart uses the same receipt and rechecks the catalog, manifest, selected values and eight lock hashes. The candidate workspace still needs its own original input digests.
+
+| If the check stops | Next action |
+|---|---|
+| Separate catalog missing | Locate the independently retained static catalog for the exact catalog release. Use the optional block below to supply its directory. |
+| Catalog copies differ | Inspect the two copies against approved records. Restore an exact reviewed archive separately. Avoid overwriting the snapshot or probing a replacement into the old catalog. |
+| Missing or conflicting build values | Inspect the printed candidates. Check the original operator session's `blueback-update.*` directories and the previous release evidence for `recorded-build-values.yaml`. Select an approved matching copy below. Do not copy a file just to create a match. |
+| No corroborating record, wrong system or missing lock | Stop. Recover the previous evidence or create a separately reviewed reference under the original policy. Leave the old installation intact. |
+| Error after review, before `Baseline verified` | If the receipt is saved and the inputs are unchanged, use [the baseline retry](#c-retry-the-baseline). A changed receipt or input requires review. |
+
+**Optional, only for separately recovered evidence.** Paste absolute paths when prompted. Enter skips a field. Rerun the recovery block above. These paths are used for comparison only.
+
+```bash
+read -r -p 'Approved static catalog directory, or Enter: ' BB_VERIFIED_CATALOG </dev/tty
+read -r -p 'Approved retained values file, or Enter: ' BB_VERIFIED_VALUES </dev/tty
+export BB_VERIFIED_CATALOG BB_VERIFIED_VALUES
+```
 
 ### Python recovery
 
@@ -377,6 +471,9 @@ Verify the proposed names, node types, target and job count. Resume from this ne
   install -d -m 2770 -g "$CSE_GROUP" "$BUILD_RELEASE_ROOT" "$BUILDCACHE_ROOT" \
     "$BUILD_EVIDENCE" "$BUILD_EVIDENCE/inputs"
   cp "$BB_RUN"/{sources.txt,tools.sha256,baseline.txt,old.sha256} "$BUILD_EVIDENCE/"
+  for item in reviewed-baseline.json sources.before-review.txt; do
+    if [[ -f $BB_RUN/$item ]]; then cp "$BB_RUN/$item" "$BUILD_EVIDENCE/"; fi
+  done
   "$CSE_PYTHON" "$CONTENT/pilots/cse-pilot/scripts/create-build-values.py"
   "$CSE_PYTHON" "$SYSTEM_DIR/check-restart.py" compare
   echo "Selections verified. Review $BUILD_VALUES"
@@ -400,6 +497,14 @@ The check compares the compiler, seed, MPI, module chains, target, scopes, Spack
     --blueprint "$pilot" --catalog "$CATALOG" \
     --values "$BUILD_VALUES" --output "$BUILD_WORKSPACE"
   cd "$BUILD_WORKSPACE"
+  "$CSE_PYTHON" - <<'PY'
+import hashlib, os, pathlib, runpy, yaml
+p = pathlib.Path
+data = yaml.safe_load(p("workspace-manifest.yaml").read_bytes()).get("input_digests") or {}
+digest = runpy.run_path(str(p(os.environ["SYSTEM_DIR"]) / "check-restart.py"))["digest"]
+if data.get("catalog") != digest(p("catalog")) or data.get("values") != "sha256:" + hashlib.sha256(p(os.environ["BUILD_VALUES"]).read_bytes()).hexdigest():
+    raise SystemExit("STOP — new workspace lacks matching input digests. Verify Composer before solving.")
+PY
   test -x ./cse-build
   test "$(stat -c %G .)" = "$CSE_GROUP"
   test "$(stat -c %a .)" = 2770
@@ -484,6 +589,7 @@ export BB_NEW=blueback-closure-20261214
 | Symptom | What to do next |
 |---|---|
 | Git asks for credentials, a branch is missing or a pin moved | Check public visibility and branch spelling in GitHub. Compare the full reviewed commit. Never fall back to main. For a partial clone keep the directory, choose a fresh `BB_RUN` after step 1 and retry step 2. Use approved offline delivery if required. |
+| Missing `input_digests` | For the previous workspace see [retained input recovery](#retained-input-recovery). For the new workspace use a reviewed Composer that records digests and render into a fresh release. Never apply legacy review to a new render. |
 | Missing catalog or digest mismatch | Set `export BB_CATALOG=/absolute/path/to/original/catalog` using the original catalog printed by session activation and retry step 2 before a baseline is accepted. Require matching recorded digest. If neither copy matches, restore the exact reviewed archive or start a new catalog review. |
 | Missing values or inconsistent baseline | Recover the file matching the original manifest digest. Set `export BB_VALUES=/absolute/path/to/restored/values.yaml` before retrying step 2. Do not use the example file. If the old installation changed after rendering, reconcile the retained values, live module edits and last lock records before adoption. |
 | Missing or incomplete old lock | Recover that exact lock from the same release backup into a separate reference copy. Verify its digest against the retained evidence. If no backup exists, recreate a disposable **original-policy** workspace with original inputs and solve there. Review the new reference as a replacement baseline and select its session. Never solve in the retained installation or silently switch to roots-only. |
