@@ -111,7 +111,7 @@ The three pins are filled in. Content may have one additional commit updating th
   export GIT_TERMINAL_PROMPT=0 GIT_ASKPASS=false
   names=(stack-content stack-composer cluster-inspector)
   branches=(codex/cse-trial-closure-restart codex/recovery-hardening codex/simplified-render-plan)
-  pins=(ab862d95995f2cac97e3b97d7871ba4031aadcc9 aa8e4ee20ed23f8dcc0a0bd62734c39d15e6c195 244810616d3725321a672bd0376422b54d8c4242)
+  pins=(cf188fbc837b0b791d348246d8b919f8811c54c6 aa8e4ee20ed23f8dcc0a0bd62734c39d15e6c195 244810616d3725321a672bd0376422b54d8c4242)
   mkdir -p "$(dirname "$BB_RUN")"
   if [[ ! -e $BB_RUN ]]; then mkdir "$BB_RUN"; fi
   [[ -d $BB_RUN && -O $BB_RUN && ! -L $BB_RUN && ! -e $BB_RUN/new-session ]] ||
@@ -129,7 +129,7 @@ The three pins are filled in. Content may have one additional commit updating th
     pin=${pins[i]}
     if [[ $i = 0 && -s $BB_RUN/sources.txt ]]; then
       case "$head" in
-        c73717b2c18ee9325e2d504223fdf8d7d6f44114|6e91212c96ac21d4aecd3b25420e45fdf99d1b9d|10c3edc215c30e80886f8b9f07851f4f1e6d8028|a7460b919399654086e84b1158907d90a2224264|215fc922894cbc03a03d6a9b98d123276f7b72b2|1992976617ea8af23518fb36458a7734da007e57|de5c573f28090e5dc74fbc09207d9ad2f75cd74a) pin="$head" ;;
+        ab862d95995f2cac97e3b97d7871ba4031aadcc9|c73717b2c18ee9325e2d504223fdf8d7d6f44114|6e91212c96ac21d4aecd3b25420e45fdf99d1b9d|10c3edc215c30e80886f8b9f07851f4f1e6d8028|a7460b919399654086e84b1158907d90a2224264|215fc922894cbc03a03d6a9b98d123276f7b72b2|1992976617ea8af23518fb36458a7734da007e57|de5c573f28090e5dc74fbc09207d9ad2f75cd74a) pin="$head" ;;
       esac
     fi
     if [[ $i = 0 && -f $BB_RUN/sources.txt ]]; then
@@ -188,7 +188,7 @@ This block updates only the clean candidate Content checkout if necessary. It pr
   dir="$BB_RUN/stack-content"
   record="$BB_RUN/sources.txt"
   branch=codex/cse-trial-closure-restart
-  pin=ab862d95995f2cac97e3b97d7871ba4031aadcc9
+  pin=cf188fbc837b0b791d348246d8b919f8811c54c6
   url=https://github.com/ray12514/stack-content.git
   [[ -s $record && ! -L $record && ! -L $dir && -d $dir/.git &&
      $(git -C "$dir" remote get-url origin) = "$url" &&
@@ -199,7 +199,7 @@ This block updates only the clean candidate Content checkout if necessary. It pr
   head=$(git -C "$dir" rev-parse HEAD)
   saved=$(awk '$1=="stack-content" {print $2}' "$record")
   case "$saved" in
-    c73717b2c18ee9325e2d504223fdf8d7d6f44114|6e91212c96ac21d4aecd3b25420e45fdf99d1b9d|10c3edc215c30e80886f8b9f07851f4f1e6d8028|1992976617ea8af23518fb36458a7734da007e57|de5c573f28090e5dc74fbc09207d9ad2f75cd74a|a7460b919399654086e84b1158907d90a2224264|215fc922894cbc03a03d6a9b98d123276f7b72b2|20733b49efed1dad002995951e8da1daf01bd2f3|8c87e9e97ec03de3fe19d913cd76f83fdf76edd9|fdd7b12d47c8df97e5035b82d6f7812674838c5c|5f2caf788289f8330f9580f1bb52bfa7e0e55c52|41c64ecdbc6007799bf0b7d129ac6da5ca22724c)
+    ab862d95995f2cac97e3b97d7871ba4031aadcc9|c73717b2c18ee9325e2d504223fdf8d7d6f44114|6e91212c96ac21d4aecd3b25420e45fdf99d1b9d|10c3edc215c30e80886f8b9f07851f4f1e6d8028|1992976617ea8af23518fb36458a7734da007e57|de5c573f28090e5dc74fbc09207d9ad2f75cd74a|a7460b919399654086e84b1158907d90a2224264|215fc922894cbc03a03d6a9b98d123276f7b72b2|20733b49efed1dad002995951e8da1daf01bd2f3|8c87e9e97ec03de3fe19d913cd76f83fdf76edd9|fdd7b12d47c8df97e5035b82d6f7812674838c5c|5f2caf788289f8330f9580f1bb52bfa7e0e55c52|41c64ecdbc6007799bf0b7d129ac6da5ca22724c)
       [[ $head = "$saved" || $head = "$pin" ]] || stop_bb 'Content differs from the recorded commit.'
       if [[ $head != "$pin" ]]; then
         export GIT_TERMINAL_PROMPT=0 GIT_ASKPASS=false
@@ -524,7 +524,7 @@ The block retrieves a pinned helper through approved Git intake if needed. It le
   [[ -n ${probe:-} ]] || { echo 'No probe selected.'; exit 1; }
   echo "Reviewing $probe"
   "$INSPECTOR/cluster-inspector" verify "$probe/profile.yaml"
-  id=ab862d95995f2cac97e3b97d7871ba4031aadcc9
+  id=cf188fbc837b0b791d348246d8b919f8811c54c6
   blob=76a91d6bdfe698fdc3e44579f7fe486ff89737b9
   helper="$BB_RUN/review-scope-$blob.py"
   if [[ ! -f $helper ]]; then
@@ -560,6 +560,8 @@ The private directory printed at the end contains `catalog-addendum.md` and `sco
 
 ### Refresh the catalog and concretize
 
+**Stopped at “gcc/common needs gcc…” or the same message in multiple lanes?** Retry only the block below. It rechecks the completed catalog and old locks without running Inspector discovery or rendering the catalog again. Leave the original receipt and all files in place. The prior hold is archived before the new review is saved. [Find the private log](#find-the-private-log) if needed.
+
 **Start here after the clean probe.** This block sets `blueback-trial-002` and `blueback-catalog-002` even if the previous date-based trial variable is still set. Stay in that same Bash login. Copy the entire block below once. No prompts, cleanup, module changes in the parent shell, Git pull or new probes are needed. The default run covers Steps 4–6. Each stage uses the same release pair. Keep the terminal connected for the solve.
 
 The first lines labeled **PREVIOUS LOCKS** show the exact versions selected by the old environments. **RETAINED** shows the old catalog. **CLEAN PROBE** shows what Inspector observed. No system package is updated.
@@ -575,16 +577,16 @@ The first lines labeled **PREVIOUS LOCKS** show the exact versions selected by t
     BB_RUN="$HOME/STACK_TESTING/blueback-closure-20261214"
   fi
   export BB_RUN="${BB_RUN:-$HOME/STACK_TESTING/$BB_NEW}"
-  export BB_COMMIT=ab862d95995f2cac97e3b97d7871ba4031aadcc9
+  export BB_COMMIT=cf188fbc837b0b791d348246d8b919f8811c54c6
   export GIT_TERMINAL_PROMPT=0 GIT_ASKPASS=false PYTHONDONTWRITEBYTECODE=1
   [[ $BB_RUN = /* && -O $BB_RUN && ! -L $BB_RUN && -s $BB_RUN/previous-session &&
      -s $BB_RUN/clean-probe.path && -z ${SPACK_ENV:-} ]] ||
     { echo 'STOP — check the saved run directory and clean Step 3 probe.'; exit 1; }
-  log=$(mktemp "$BB_RUN/catalog-run.XXXXXX")
-  echo "Private log $log"
   lock="$BB_RUN/refresh.running"
   mkdir "$lock" || { echo 'STOP — check the existing refresh run before retrying.'; exit 1; }
-  trap 'rmdir "$lock"' EXIT
+  log=$(mktemp "$BB_RUN/catalog-run.XXXXXX")
+  trap 'rmdir "$lock"; echo "Private log $log"' EXIT
+  echo "Private log $log"
   dir="$BB_RUN/stack-content"
   src="$BB_RUN/refresh-$BB_COMMIT"
   saved=$(awk '$1=="stack-content" {print $2}' "$BB_RUN/sources.txt")
@@ -616,10 +618,42 @@ The first lines labeled **PREVIOUS LOCKS** show the exact versions selected by t
 - Only a single probed system OpenSSL at the same `/usr` prefix with matching variants and no module substitution can replace a missing locked version automatically. The new common or selected scope must provide that version. The receipt records the change and the final check verifies the new selections by lane. The old locks remain the hardening reference.
 - The active recipe overlays are compared before the solve. The approved Miniforge recipe is checked against the pinned source. Other overlay differences stop for review. CSE Build concretizes and verifies the eight environments. The final external comparison checks for unexpected additions or changes in each lane.
 
+#### Find the private log
+
+The launcher prints its full path at the beginning and end. For the earlier attempt, this optional block finds the latest `catalog-run.*` under the current preparation directory and shows its last 50 lines locally. Keep the output on Blueback.
+
+```bash
+(
+  export BB_NEW=blueback-trial-002
+  export BB_RELEASE=blueback-catalog-002
+  if [[ -z ${BB_RUN:-} && ! -e $HOME/STACK_TESTING/$BB_NEW &&
+        -s $HOME/STACK_TESTING/blueback-closure-20261214/previous-session ]]; then
+    BB_RUN="$HOME/STACK_TESTING/blueback-closure-20261214"
+  fi
+  export BB_RUN="${BB_RUN:-$HOME/STACK_TESTING/$BB_NEW}"
+  latest=
+  for f in "$BB_RUN"/catalog-run.*; do
+    [[ -f $f && ! -L $f ]] || continue
+    if [[ -z $latest || $f -nt $latest ]]; then latest=$f; fi
+  done
+  [[ -n $latest ]] || { echo "No catalog log under $BB_RUN"; exit 1; }
+  printf 'Private log %s\n' "$latest"
+  tail -n 50 "$latest"
+)
+```
+
+#### Read the GCC evidence
+
+- **Built compiler** is the GCC version the trial intends to build. **Saved GCC seed** comes from `shared.compiler.build_with`. The MPI directory identifies a compiler compatibility baseline and cannot establish the seed.
+- Each previous GCC lock shows the external GCC version, direct language edges into a GCC build and up to five direct consumers. The complete lists are in `refresh.json` under `gcc_trace`. No recorded edge means the lock did not establish that role.
+- **Catalog version scopes** show where that version appears. An extra historical GCC version that still matches the live installation does not have to be in the seed scope. The selected seed entry must still match the retained prefix, modules and compiler paths. The new locks must pass CSE Build verification and the external comparison before intake.
+- A retry preserves the previous `refresh-hold-*.json` and distinguishes the original catalog source commit from the new review commit in the solve provenance. The legacy digest notice describes the original reference and is separate from a compiler hold.
+
 #### If it stops
 
 | Last message | Action |
 |---|---|
+| Saved GCC seed scope changed, or a selected GCC entry does not match | Compare the printed retained and candidate prefixes and modules. A same-version installation under a different prefix needs review. Keep the saved seed and catalog intact. |
 | OpenSSL absent, wrong prefix, or multiple possible records | Compare the printed versions and the clean profile’s `system_externals` locally. A command on PATH alone does not establish the development files. Keep the previous installation intact. Do not edit the snapshot or substitute another group’s build. |
 | glibc or MPI still on hold | Check the printed version and prefix or the recorded compiler family and exact module chain. The presence of a directory alone cannot resolve a conflict. Preserve the candidate for review. |
 | Recipe directory | Use [Recipe location](#recipe-location) below. |
