@@ -2,7 +2,9 @@ from pathlib import Path
 import copy
 import hashlib
 import json
+import re
 import runpy
+import subprocess
 
 import pytest
 import yaml
@@ -196,3 +198,21 @@ def test_locked_modules_not_confirmed_by_prefix_alone(tmp_path):
     case[3][rel] = hashlib.sha256(path.read_bytes()).hexdigest()
     result = review(*case, compare(*case[-2:]))
     assert "cannot confirm recorded module chain" in str(result["hold"])
+
+
+def test_monday_review_helper_pins_agree():
+    doc = (ROOT / "systems/blueback/MONDAY.md").read_text()
+    block = doc.split("### Check the selected providers", 1)[1].split("```bash", 1)[1].split("```", 1)[0]
+    commit, blob = re.search(r"^  id=([0-9a-f]{40})\n  blob=([0-9a-f]{40})$", block, re.M).groups()
+    assert re.search(r"^  pins=\(([0-9a-f]{40}) ", doc, re.M)[1] == commit
+    assert re.search(r"^  pin=([0-9a-f]{40})$", doc, re.M)[1] == commit
+    # Verify the actual object in full checkouts, including when a cached
+    # helper would mask an incorrect download. Archives may lack Git history.
+    if (ROOT / ".git").exists():
+        git = ["git", "-C", str(ROOT)]
+        if subprocess.run(git + ["cat-file", "-e", commit + "^{commit}"], capture_output=True).returncode:
+            assert subprocess.check_output(git + ["rev-parse", "--is-shallow-repository"]).strip() == b"true"
+            return
+        actual = subprocess.check_output(git + ["rev-parse", "--verify",
+                                                commit + ":systems/blueback/review-scope.py"])
+        assert actual.decode().strip() == blob

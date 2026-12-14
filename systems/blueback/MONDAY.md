@@ -9,6 +9,8 @@
 
 **Was old CSE or Miniforge active during the probe?** [Restart at Step 3 from a fresh login](#clean-login-rerun). Leave the accepted baseline in place.
 
+**Step 3 stopped at `helper digest mismatch`?** [Retry just the corrected second block](#check-the-selected-providers). Keep the existing login, completed probe and saved workspace. No cleanup or separate pull is needed.
+
 **Step 3 reported changes?** [Check the selected providers](#check-the-selected-providers) without repeating the probe.
 
 **Stopped at `input_digests` or a missing `commit` in step 2?** [Start at retained input recovery](#retained-input-recovery).
@@ -115,7 +117,7 @@ The three pins are filled in. Content may have one additional commit updating th
     pin=${pins[i]}
     if [[ $i = 0 && -s $BB_RUN/sources.txt ]]; then
       case "$head" in
-        a7460b919399654086e84b1158907d90a2224264|215fc922894cbc03a03d6a9b98d123276f7b72b2|1992976617ea8af23518fb36458a7734da007e57|de5c573f28090e5dc74fbc09207d9ad2f75cd74a) pin="$head" ;;
+        10c3edc215c30e80886f8b9f07851f4f1e6d8028|a7460b919399654086e84b1158907d90a2224264|215fc922894cbc03a03d6a9b98d123276f7b72b2|1992976617ea8af23518fb36458a7734da007e57|de5c573f28090e5dc74fbc09207d9ad2f75cd74a) pin="$head" ;;
       esac
     fi
     if [[ $i = 0 && -f $BB_RUN/sources.txt ]]; then
@@ -174,7 +176,7 @@ This block updates only the clean candidate Content checkout if necessary. It pr
   dir="$BB_RUN/stack-content"
   record="$BB_RUN/sources.txt"
   branch=codex/cse-trial-closure-restart
-  pin=10c3edc215c30e80886f8b9f07851f4f1e6d8028
+  pin=6e91212c96ac21d4aecd3b25420e45fdf99d1b9d
   url=https://github.com/ray12514/stack-content.git
   [[ -s $record && ! -L $record && ! -L $dir && -d $dir/.git &&
      $(git -C "$dir" remote get-url origin) = "$url" &&
@@ -185,7 +187,7 @@ This block updates only the clean candidate Content checkout if necessary. It pr
   head=$(git -C "$dir" rev-parse HEAD)
   saved=$(awk '$1=="stack-content" {print $2}' "$record")
   case "$saved" in
-    1992976617ea8af23518fb36458a7734da007e57|de5c573f28090e5dc74fbc09207d9ad2f75cd74a|a7460b919399654086e84b1158907d90a2224264|215fc922894cbc03a03d6a9b98d123276f7b72b2|20733b49efed1dad002995951e8da1daf01bd2f3|8c87e9e97ec03de3fe19d913cd76f83fdf76edd9|fdd7b12d47c8df97e5035b82d6f7812674838c5c|5f2caf788289f8330f9580f1bb52bfa7e0e55c52|41c64ecdbc6007799bf0b7d129ac6da5ca22724c)
+    10c3edc215c30e80886f8b9f07851f4f1e6d8028|1992976617ea8af23518fb36458a7734da007e57|de5c573f28090e5dc74fbc09207d9ad2f75cd74a|a7460b919399654086e84b1158907d90a2224264|215fc922894cbc03a03d6a9b98d123276f7b72b2|20733b49efed1dad002995951e8da1daf01bd2f3|8c87e9e97ec03de3fe19d913cd76f83fdf76edd9|fdd7b12d47c8df97e5035b82d6f7812674838c5c|5f2caf788289f8330f9580f1bb52bfa7e0e55c52|41c64ecdbc6007799bf0b7d129ac6da5ca22724c)
       [[ $head = "$saved" || $head = "$pin" ]] || stop_bb 'Content differs from the recorded commit.'
       if [[ $head != "$pin" ]]; then
         export GIT_TERMINAL_PROMPT=0 GIT_ASKPASS=false
@@ -449,7 +451,7 @@ The previous probes and reports remain available. A completed rerun selects its 
 
 ### Check the selected providers
 
-**Second block** — run in the same login. After a clean rerun this automatically uses the new probe. If no clean rerun was requested, pick the correct completed comparison when prompted. Never use a probe taken under the old CSE stack for this decision.
+**Second block** — run in the same login. If you saw `helper digest mismatch`, copy this entire corrected block once. The earlier block used the wrong helper revision. Leave the failed temporary file alone. This retry verifies the helper before running it. After a clean rerun this automatically uses the new probe. If no clean rerun was requested, pick the correct completed comparison when prompted. Never use a probe taken under the old CSE stack for this decision.
 
 **Did Blueback keep the externals the old environments used?** Run the block below once. It reads the eight previous `spack.lock` files and compares the external installations with the clean Step 3 observation and visible directories. You do not need to select compilers, pick a new catalog or run Inspector again. The [Spack manifest and lock](https://spack.readthedocs.io/en/latest/environments.html) serve different purposes. An external offered through `spack.yaml` or an included `packages.yaml` might never have been used.
 
@@ -499,7 +501,7 @@ The block retrieves a pinned helper through approved Git intake if needed. It le
   [[ -n ${probe:-} ]] || { echo 'No probe selected.'; exit 1; }
   echo "Reviewing $probe"
   "$INSPECTOR/cluster-inspector" verify "$probe/profile.yaml"
-  id=10c3edc215c30e80886f8b9f07851f4f1e6d8028
+  id=6e91212c96ac21d4aecd3b25420e45fdf99d1b9d
   blob=9b7c625b1fb929ac68c369dd32d1621f37112e2e
   helper="$BB_RUN/review-scope-$blob.py"
   if [[ ! -f $helper ]]; then
@@ -507,13 +509,17 @@ The block retrieves a pinned helper through approved Git intake if needed. It le
       git -C "$dir" -c credential.helper= fetch --no-tags \
         https://github.com/ray12514/stack-content.git refs/heads/codex/cse-trial-closure-restart
     fi
+    actual=$(git -C "$dir" rev-parse --verify "$id:systems/blueback/review-scope.py")
+    [[ $actual = "$blob" ]] ||
+      { echo "STOP — helper revision $id gives $actual, expected $blob. Check the published block."; exit 1; }
     tmp=$(mktemp "$BB_RUN/helper.XXXXXX")
-    git -C "$dir" show "$id:systems/blueback/review-scope.py" > "$tmp"
+    git -C "$dir" cat-file blob "$blob" > "$tmp"
     [[ $(git hash-object --no-filters "$tmp") = "$blob" ]] || { echo 'STOP — helper digest mismatch.'; exit 1; }
     mv "$tmp" "$helper"
   fi
   [[ ! -L $helper && $(git hash-object --no-filters "$helper") = "$blob" ]] ||
     { echo 'STOP — check the saved helper.'; exit 1; }
+  echo "Verified review helper $blob"
   if [[ -f $BB_RUN/scope-review.path ]]; then
     mv "$BB_RUN/scope-review.path" "$(mktemp "$BB_RUN/prior-review.XXXXXX")"
   fi
