@@ -7,20 +7,26 @@ stage() { phase=$1; echo "=== $phase ==="; }
 phase=startup
 trap 'echo "STOP — $phase failed at line $LINENO. See the restricted run log." >&2' ERR
 : "${BB_RUN:?}" "${BB_NEW:?}" "${BB_COMMIT:?}"
-[[ $BB_NEW =~ ^blueback-[A-Za-z0-9._-]+$ && -z ${SPACK_ENV:-} ]] || stop "Check new release or active Spack environment"
+check_pair() {
+  [[ $BB_NEW == blueback-trial-002 && ${BB_RELEASE:-} == blueback-catalog-002 ]] ||
+    stop 'Use the Trial 002 launcher with blueback-catalog-002'
+}
+check_pair
+[[ -z ${SPACK_ENV:-} ]] || stop "Check active Spack environment"
 export PYTHONDONTWRITEBYTECODE=1
 src=$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd -P)
 check="$src/systems/blueback/check-restart.py"
 helper="$src/systems/blueback/refresh-catalog.py"
 pilot="$src/pilots/cse-pilot"
 run=$BB_RUN
-export BB_RELEASE="$BB_NEW-catalog"
+echo "Candidate $BB_NEW | catalog $BB_RELEASE"
 stage 'Verify accepted Blueback inputs'
 # shellcheck disable=SC1090
 source "$(cat "$run/previous-session")"
 # shellcheck disable=SC1091
 if [[ -r $run/reviewed-tools.sh ]]; then source "$run/reviewed-tools.sh"; fi
 umask 077
+check_pair
 [[ $SYSTEM_NAME == blueback && $TRIAL_RELEASE != "$BB_NEW" && $CATALOG_RELEASE != "$BB_RELEASE" &&
    $STATIC_ROOT == "$CSE_TRIAL_ROOT/restricted/catalogs" ]] || stop 'Check retained session and catalog root'
 export BASELINE_WORKSPACE="$BUILD_WORKSPACE" BB_CATALOG_RECEIPT="$run/refresh.json"
@@ -71,7 +77,7 @@ if [[ ! -e $run/refresh-session.sha256 ]]; then
     --spack-version "$SPACK_VERSION" --spack-commit "$SPACK_COMMIT"
   {
     cat "$run/refresh-selections.sh"
-    for var in BB_RUN BB_COMMIT BB_NEW BASELINE_WORKSPACE BASELINE_VALUES BB_REFERENCE_CATALOG BB_CATALOG_RECEIPT CSE_PYTHON INSPECTOR STACK_COMPOSER; do
+    for var in BB_RUN BB_COMMIT BB_NEW BB_RELEASE BASELINE_WORKSPACE BASELINE_VALUES BB_REFERENCE_CATALOG BB_CATALOG_RECEIPT CSE_PYTHON INSPECTOR STACK_COMPOSER; do
       printf 'export %s=%q\n' "$var" "${!var}"
     done
     printf 'export CONTENT=%q\nexport CSE_BUILTIN_REPO_PATH=%q\n' "$src" "$builtin"
@@ -86,7 +92,8 @@ fi
 sha256sum -c "$run/refresh-session.sha256"
 # shellcheck disable=SC1091
 source "$session/activate.sh"
-[[ $TRIAL_RELEASE == "$BB_NEW" && $BUILD_WORKSPACE != "$BASELINE_WORKSPACE" &&
+check_pair
+[[ $TRIAL_RELEASE == "$BB_NEW" && $CATALOG_RELEASE == "$BB_RELEASE" && $BUILD_WORKSPACE != "$BASELINE_WORKSPACE" &&
    $CATALOG == "$STATIC_ROOT/blueback/static/$BB_RELEASE" && $CONTENT == "$src" &&
    $CSE_BUILTIN_REPO_PATH == "$builtin" && $CSE_HARDENING_SCOPE == closure ]] || stop 'Incorrect candidate session'
 verify_spack_tool_root || stop 'Check new session Spack tool pin'
@@ -107,7 +114,7 @@ if [[ ! -f $run/refresh-created ]]; then
   for item in "$run/reviewed-baseline.json" "$run"/sources.before-*.txt; do
     if [[ -f $item ]]; then cp "$item" "$BUILD_EVIDENCE/"; fi
   done
-  printf 'stack-content %s\n' "$BB_COMMIT" > "$BUILD_EVIDENCE/candidate-source.txt"
+  printf 'stack-content %s\ntrial_release %s\ncatalog_release %s\n' "$BB_COMMIT" "$BB_NEW" "$BB_RELEASE" > "$BUILD_EVIDENCE/candidate-source.txt"
   printf '%s\n' "$BUILD_WORKSPACE" > "$run/refresh-created"
 fi
 [[ $(cat "$run/refresh-created") == "$BUILD_WORKSPACE" ]] || stop 'Workspace path changed'
@@ -115,6 +122,10 @@ if [[ ! -e $BUILD_VALUES ]]; then
   "$CSE_PYTHON" "$pilot/scripts/create-build-values.py"
 fi
 "$CSE_PYTHON" "$check" compare
+if [[ ${BB_STOP_AFTER:-} == 4 ]]; then
+  echo "Step 4 complete. Verified $TRIAL_RELEASE with $CATALOG_RELEASE."
+  exit 0
+fi
 stage 'Render and check new workspace'
 if [[ ! -e $BUILD_WORKSPACE ]]; then
   [[ ! -e $run/refresh-workspace.sha256 ]] || stop 'Previously rendered workspace absent'
@@ -142,6 +153,10 @@ done
 "$CSE_PYTHON" "$pilot/scripts/compare-trial-workspaces.py" "$BASELINE_WORKSPACE" "$BUILD_WORKSPACE" \
   --overlays-only | tee "$logs/overlays.json"
 "$CSE_PYTHON" "$helper" overlays "$logs/overlays.json"
+if [[ ${BB_STOP_AFTER:-} == 5 ]]; then
+  echo "Step 5 complete. Verified $TRIAL_RELEASE with $CATALOG_RELEASE."
+  exit 0
+fi
 stage 'Concretize all eight environments and verify'
 sha256sum -c "$run/old.sha256"
 ./cse-build login concretize 2>&1 | tee "$logs/concretize.log"
@@ -151,5 +166,5 @@ sha256sum -c "$run/old.sha256"
 sha256sum environments/*/*/spack.lock > "$logs/locks.sha256"
 sha256sum -c "$logs/locks.sha256"
 sha256sum -c "$run/old.sha256"
-"$CSE_PYTHON" "$helper" finish | tee "$logs/external-delta.json"
-echo "8/8 verified. Review $logs before source intake. No packages installed."
+"$CSE_PYTHON" "$helper" finish "$logs/provenance.json" | tee "$logs/external-delta.json"
+echo "$TRIAL_RELEASE | $CATALOG_RELEASE | 8/8 verified. Review $logs before source intake. No packages installed."

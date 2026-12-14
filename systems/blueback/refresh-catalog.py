@@ -103,6 +103,12 @@ def refresh(run, root, reference, values, locks):
     inventory(locks, root, old, live)
     subprocess.run([str(Path(os.environ["INSPECTOR"]) / "cluster-inspector"), "verify", str(profile)], check=True)
     release, commit = os.environ["BB_RELEASE"], os.environ["BB_COMMIT"]
+    trial = os.environ["BB_NEW"]
+    require((trial, release) == ("blueback-trial-002", "blueback-catalog-002"),
+            "Unexpected trial or catalog release. Use the Trial 002 launcher.")
+    reference_release = read(reference / "manifest.yaml")["release"]
+    require(values["release"] != trial and reference_release != release,
+            "The candidate IDs must differ from the retained inputs")
     parent = Path(os.environ["STATIC_ROOT"]) / "blueback/static"
     catalog = parent / release
     require(parent.is_dir() and not catalog.is_symlink() and catalog.resolve() != reference.resolve()
@@ -110,6 +116,8 @@ def refresh(run, root, reference, values, locks):
     receipt = run / "refresh.json"
     if receipt.exists():
         previous = json.loads(receipt.read_text())
+        require(previous.get("trial_release") == trial and previous.get("catalog_release") == release,
+                "Existing refresh receipt belongs to another run. Preserve it and its catalog.")
         require(previous["candidate"] == digest(catalog) and previous["reference"] == digest(reference)
                 and previous["locks"] == locks and previous["probe"] == str(probe),
                 "Refresh inputs changed. Preserve the existing evidence.")
@@ -126,13 +134,15 @@ def refresh(run, root, reference, values, locks):
     check_offers(result, catalog, values)
     result.update(status="HOLD" if result["hold"] else "READY", reference=digest(reference),
                   candidate=digest(catalog), catalog=str(catalog.resolve()), release=release,
+                  trial_release=trial, catalog_release=release,
+                  reference_trial_release=values["release"], reference_catalog_release=reference_release,
                   probe=str(probe), observed_sha256=scope["sha"](profile), locks=locks,
                   commit=commit, delta=delta, node_types_reused=sorted(old["node_types"]))
     if receipt.exists():
         require(result == previous, "Previous review or filesystem state changed. Preserve both records.")
     else:
         save(receipt, result)
-    print("CATALOG", catalog)
+    print("TRIAL", trial, "CATALOG", release, catalog)
     for line in result["roles"] + result["core"] + result["replacements"]:
         print(line)
     for reason in result["hold"]:
@@ -143,26 +153,45 @@ def refresh(run, root, reference, values, locks):
     (run / "builtin.path").write_text(str(recipe) + "\n")
 
 
-def locked_after(run, root, values):
+def locked_after(run, root, values, provenance):
     receipt = json.loads((run / "refresh.json").read_text())
     locks = base["locks"](root, values)
     current, _, _ = scope["read_locks"](root, locks)
     approved = {(row.get("candidate", row["spec"]), row["prefix"], tuple(row["modules"]), lane)
                 for row in receipt["locked_checks"] for lane in row["lanes"]}
     observed = {(scope["label"](k), p, m, lane) for (k, p, m), lanes in current.items() for lane in lanes}
-    report = {"added_or_changed": sorted(observed - approved), "removed": sorted(approved - observed)}
+    report = {"trial_release": receipt["trial_release"], "catalog_release": receipt["catalog_release"],
+              "added_or_changed": sorted(observed - approved), "removed": sorted(approved - observed)}
     print(json.dumps(report, indent=2))
     require(not report["added_or_changed"], "New external selection requires review before intake")
     required = {k for k in approved if k[0].startswith(("openssl@", "cray-mpich@", "glibc@"))}
     require(required <= observed, "Expected external missing after solve. Review before intake.")
+    manifest = read(root / "workspace-manifest.yaml")
+    require(values["release"] == receipt["trial_release"] == os.environ["TRIAL_RELEASE"] and
+            manifest["catalog"]["release"] == receipt["catalog_release"] == os.environ["CATALOG_RELEASE"],
+            "Workspace release identity differs from the session or receipt")
+    save(provenance, dict(
+        trial_release=receipt["trial_release"], catalog_release=receipt["catalog_release"],
+        reference_trial_release=receipt["reference_trial_release"],
+        reference_catalog_release=receipt["reference_catalog_release"],
+        recorded_at=datetime.now(timezone.utc).isoformat(), stage="verified-locks",
+        source_commit=receipt["commit"], catalog_digest=receipt["candidate"],
+        hardening_scope=values["build"]["hardening"]["scope"],
+        refresh_sha256=scope["sha"](run / "refresh.json"),
+        workspace_manifest_sha256=scope["sha"](root / "workspace-manifest.yaml"),
+        locks=locks))
 
 
 def main():
     run = Path(os.environ["BB_RUN"])
     if sys.argv[1] == "workspace":
         root = Path(os.environ["BUILD_WORKSPACE"])
-        data = read(root / "workspace-manifest.yaml")["input_digests"]
+        manifest = read(root / "workspace-manifest.yaml")
+        data = manifest["input_digests"]
         receipt = json.loads((run / "refresh.json").read_text())
+        require(manifest["catalog"]["release"] == receipt["catalog_release"] == os.environ["CATALOG_RELEASE"]
+                and os.environ["TRIAL_RELEASE"] == receipt["trial_release"],
+                "Rendered trial or catalog release differs from the refresh")
         require(data["catalog"] == digest(root / "catalog") == receipt["candidate"] and
                 data["values"] == base["file_digest"](Path(os.environ["BUILD_VALUES"])),
                 "Rendered inputs differ from the approved refresh")
@@ -179,7 +208,7 @@ def main():
         require(not pending, "Overlay review required before solving: " + ", ".join(sorted(pending)))
         return
     if sys.argv[1] == "finish":
-        locked_after(run, Path(os.environ["BUILD_WORKSPACE"]), read(Path(os.environ["BUILD_VALUES"])))
+        locked_after(run, Path(os.environ["BUILD_WORKSPACE"]), read(Path(os.environ["BUILD_VALUES"])), Path(sys.argv[2]))
         return
     root = Path(os.environ["BASELINE_WORKSPACE"])
     reference = Path(os.environ["BB_REFERENCE_CATALOG"])

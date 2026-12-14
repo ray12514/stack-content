@@ -2,6 +2,12 @@
 
 **Status: candidate implementation for controlled trial qualification, not an approved production release.** Preserve the original workspace, locks, catalogs, and installed trees. Use one new release on each target system. The operator selected explicit source prefetch plus compute-node builds for this trial; this is not enforced outbound network denial. Record that limitation in the review evidence and obtain the required disposition before any release that requires a stronger security boundary.
 
+### Blueback Trial 002
+
+Use [the Blueback launcher](../../systems/blueback/MONDAY.md#refresh-the-catalog-and-concretize) for this run. The restricted workspace, session, installation paths and evidence use `blueback-trial-002`. The separate static catalog and its snapshot use `blueback-catalog-002`. The launcher validates the saved clean profile and keeps the original node definitions. It records the previous release IDs as references and checks the new pair before solving.
+
+Retain `refresh.json` with the catalog comparison and `solve.*/provenance.json` with each successful set of eight verified locks. Carry both IDs into the source, build, SBOM, validation and release records. A verified solve leaves package installation, validation and signing outstanding.
+
 ## 1. Recover and review the original inputs
 
 - Source the existing saved operator session. Retain its workspace path, values, provider selections, catalog identifier and the eight locks. The original catalog is `$CATALOG`; the retained snapshot is `$BUILD_WORKSPACE/catalog`. Preserve both if available.
@@ -10,7 +16,7 @@
 
 ## 2. Prepare a separate new release
 
-Use the existing `create-operator-session.py` workflow with a fresh trial release and the same reviewed catalog, compiler/MPI selections, architecture, tools, group, and paths policy. Restore the reviewed provider selections in that new session. If required, point `CATALOG` at the retained reviewed snapshot. The values and candidate workspace must have distinct paths; the admitted source cache can be shared.
+For other systems, use the existing `create-operator-session.py` workflow with a fresh trial release and the selected reviewed catalog, compiler/MPI selections, architecture, tools, group, and paths policy. Restore the reviewed provider selections in that new session. If required, point `CATALOG` at the retained reviewed snapshot. The values and candidate workspace must have distinct paths; the admitted source cache can be shared.
 
 In the **new** saved operator session, retain the following values (the first two paths refer to the verified old workspace and the approved existing builtin repository, respectively):
 

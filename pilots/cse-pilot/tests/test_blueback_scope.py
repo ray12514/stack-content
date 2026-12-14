@@ -293,6 +293,7 @@ def test_refresh_binds_two_catalogs(tmp_path, monkeypatch):
     receipt = tmp_path / "refresh.json"
     (catalog / "manifest.yaml").write_text("system: {name: blueback}\nrelease: fresh\n")
     receipt.write_text(json.dumps(dict(status="READY", release="fresh", catalog=str(catalog.resolve()),
+                                      trial_release=new.name, catalog_release="fresh",
                                       locks=functions["locks"](old, values),
                                       reference=functions["digest"](old / "catalog"),
                                       candidate=functions["digest"](catalog))))
@@ -302,6 +303,40 @@ def test_refresh_binds_two_catalogs(tmp_path, monkeypatch):
     monkeypatch.setenv("CATALOG_RELEASE", "fresh")
     monkeypatch.setattr("sys.argv", ["check", "compare"])
     functions["main"]()
+    original = json.loads(receipt.read_text())
+    for key in ("trial_release", "catalog_release"):
+        receipt.write_text(json.dumps({**original, key: "wrong"}))
+        with pytest.raises(ValueError, match="catalog refresh receipt"):
+            functions["main"]()
+    receipt.write_text(json.dumps(original))
     (catalog / "manifest.yaml").write_text("changed")
     with pytest.raises(ValueError, match="catalog refresh receipt"):
         functions["main"]()
+
+
+def test_trial_002_provenance(tmp_path, monkeypatch):
+    setup = runpy.run_path(str(Path(__file__).with_name("test_blueback_restart.py")))["setup_pair"]
+    _, new, values = setup(tmp_path, monkeypatch)
+    check = runpy.run_path(str(ROOT / "systems/blueback/refresh-catalog.py"))
+    trial, catalog = "blueback-trial-002", "blueback-catalog-002"
+    values["release"] = trial
+    manifest = new / "workspace-manifest.yaml"
+    data = yaml.safe_load(manifest.read_bytes())
+    data["catalog"]["release"] = catalog
+    manifest.write_text(yaml.safe_dump(data))
+    monkeypatch.setenv("TRIAL_RELEASE", trial)
+    monkeypatch.setenv("CATALOG_RELEASE", catalog)
+    receipt = dict(trial_release=trial, catalog_release=catalog, reference_trial_release="previous-trial",
+                   reference_catalog_release="previous-catalog", locked_checks=[], commit="fixture", candidate="digest")
+    (tmp_path / "refresh.json").write_text(json.dumps(receipt))
+    path = tmp_path / "provenance.json"
+    check["locked_after"](tmp_path, new, values, path)
+    recorded = json.loads(path.read_text())
+    for key in ("trial_release", "catalog_release", "reference_trial_release", "reference_catalog_release"):
+        assert recorded[key] == receipt[key]
+    assert len(recorded["locks"]) == 8
+    assert recorded["stage"] == "verified-locks"
+    monkeypatch.setenv("CATALOG_RELEASE", "wrong")
+    with pytest.raises(ValueError, match="release identity"):
+        check["locked_after"](tmp_path, new, values, tmp_path / "wrong.json")
+    assert not (tmp_path / "wrong.json").exists()

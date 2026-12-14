@@ -351,7 +351,9 @@ def main():
                 receipt["reference"] == digest(reference) and
                 receipt["catalog"] == str(catalog.resolve()) and
                 receipt["candidate"] == digest(catalog) and
-                receipt["release"] == env["CATALOG_RELEASE"],
+                receipt.get("trial_release") == env["TRIAL_RELEASE"] and
+                receipt.get("catalog_release") == receipt["release"] == env["CATALOG_RELEASE"] and
+                read(catalog / "manifest.yaml")["release"] == env["CATALOG_RELEASE"],
                 "catalog refresh receipt does not match this session")
     if args.action == "selections":
         selections(old)
@@ -367,6 +369,8 @@ def main():
     if args.action == "finish":
         workspace = Path(env["BUILD_WORKSPACE"])
         manifest = read(workspace / "workspace-manifest.yaml")
+        if reference.resolve() != catalog.resolve():
+            require(manifest["catalog"]["release"] == env["CATALOG_RELEASE"], "workspace catalog release differs")
         require(isinstance(manifest.get("input_digests"), dict),
                 "new workspace lacks input_digests; check Composer before proceeding")
         require(manifest["input_digests"]["values"] == "sha256:" + hashlib.sha256(

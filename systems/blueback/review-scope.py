@@ -377,7 +377,10 @@ def main():
     state = "HOLD" if result["hold"] else "SELECTED RECORDS MATCH"
     result.update(source_checkout=(run / "sources.txt").read_text().splitlines(),
                   status=state, checked_at=datetime.now(timezone.utc).isoformat(),
-                  trial=values["release"], probe=str(probe), locks=locks, delta=delta,
+                  trial=values["release"], reference_trial_release=values["release"],
+                  reference_catalog_release=load(catalog / "manifest.yaml")["release"],
+                  trial_release="blueback-trial-002", catalog_release="blueback-catalog-002",
+                  probe=str(probe), locks=locks, delta=delta,
                   values_sha256=sha(source), catalog_digest=mod["digest"](catalog),
                   observed_sha256=sha(probe / "profile.yaml"), helper_sha256=sha(Path(__file__)))
     report = Path(tempfile.mkdtemp(prefix="scope-review.", dir=run))
@@ -386,7 +389,9 @@ def main():
                                       " ".join(item["modules"]), ", ".join(item["lanes"]))
             for item in result["locked_checks"]]
     lines = ["# Blueback CPU trial catalog addendum", "", "## " + state, "",
-             f"Previous trial {values['release']} | {result['checked_at']}",
+             f"Planned trial {result['trial_release']} | planned catalog {result['catalog_release']}",
+             f"Previous trial {values['release']} | previous catalog {result['reference_catalog_release']}",
+             result["checked_at"],
              f"Observed profile {probe}", "Retained catalog " + result["catalog_digest"],
              "Observed SHA-256 " + result["observed_sha256"], "",
              "The previous catalog is retained unchanged for this review. Only the eight locked environments and their required toolchain and Cray runtime are in scope. Review new selections after the solve.",
@@ -412,7 +417,7 @@ def main():
     print("Private evidence:", report)
     if not result["hold"]:
         (run / "scope-review.path").write_text(str(report) + "\n")
-        print("Check the previous module entrances before step 4. This does not certify execution.")
+        print("Continue with the Trial 002 catalog refresh. It checks the previous module entrances.")
     return int(bool(result["hold"]))
 
 
