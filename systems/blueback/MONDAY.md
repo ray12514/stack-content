@@ -7,94 +7,133 @@
 | Built GCC | `gcc/core` | `gcc/common` | `gcc/serial` | `gcc/mpi-cray-mpich` |
 | External CCE | `cce/core` | `cce/common` | `cce/serial` | `cce/mpi-cray-mpich` |
 
-Use a fresh **Bash** login on Blueback with site `WORKDIR`, Git, Lmod and no activated Spack environment. Run each block separately in order. Stop at the first failure. [Recovery](#recovery) covers retry paths. Keep all site data and logs on the restricted system. Use only approved intake access for Git and any tool rebuild. The repository owner must complete the public source review and visibility change before anonymous downloads.
+**Start here in a fresh Blueback Bash login.** Keep the site login defaults and site `WORKDIR`. Do not activate Spack, Conda, a Python environment or an operator session. Do not update the old checkouts. Each block restores the saved settings in a child shell. Run the blocks in order in the same terminal. Stop on an error. Keep site data, transcripts and logs on the restricted system.
 
-## 1. Get clean, separate source checkouts
+**20261214 means December 14, 2026.** It names the new trial only. Your previous release keeps its original name. If you pressed Enter at the empty commit prompt in the earlier instructions, that stopped before any clone. Start at step 1. There is no commit prompt now.
 
-Paste the full reviewed Stack Content commit ID from GitHub when prompted. The Composer and Inspector pins were checked on December 14. A moved branch requires review. This leaves the existing checkouts, Python environment and tools in place. Use one fresh source directory for this pass.
+## 1. Find the previous Blueback workspace
 
-Only `stack-content`, `stack-composer` and `cluster-inspector` are needed on Blueback for this restart. Keep `stack-planning` private. Open the [pinned planning runbook](https://github.com/ray12514/stack-planning/blob/ccfa3ab4934ae0a1ab259036683f31ff31aa271b/docs/runbook.md) in a signed-in browser for recovery guidance. Skip its four-repository checkout instructions. Do not enter GitHub credentials on Blueback.
+No Git downloads, workspace creation or package installation here. The session helper may ensure private cache and tool-state directories exist. One saved session is selected automatically. If several appear, enter the number for the previous module trial. Check the printed paths.
 
 ```bash
 export BB_RUN="$HOME/STACK_TESTING/blueback-closure-20261214"
 export BB_NEW=blueback-closure-20261214
-(
+unset BB_OLD
+bb_locate_previous() {
+  local f chosen base="${WORK_ROOT:-$HOME/STACK_TESTING}"
+  local -a candidates=()
+  [[ ${WORKDIR:-} = /* && -z ${SPACK_ENV:-} ]] || {
+    echo 'STOP — start a fresh Blueback Bash login with site WORKDIR and no active Spack environment.'
+    return 1
+  }
+  if [[ -n ${BB_SESSION:-} ]]; then
+    candidates=("$BB_SESSION")
+  else
+    for f in "$base"/operator-sessions/blueback/*/activate.sh; do
+      [[ -r $f && $f != */"$BB_NEW"/activate.sh ]] && candidates+=("$f")
+    done
+  fi
+  case ${#candidates[@]} in
+    0) echo "STOP — no previous session under $base/operator-sessions/blueback. See Find a saved session below."; return 1 ;;
+    1) chosen=${candidates[0]} ;;
+    *) local PS3='Number of the previous Blueback module trial: '
+       select chosen in "${candidates[@]}"; do
+         [[ -n $chosen ]] && break
+         echo 'Enter a listed number.'
+       done </dev/tty ;;
+  esac
+  [[ $chosen = /* && -r $chosen ]] || { echo 'STOP — check the selected activate.sh path.'; return 1; }
+  export BB_OLD="$chosen"
+  echo "Previous session: $BB_OLD"
+}
+bb_locate_previous && (
   set -eo pipefail
-  umask 077
-  export PYTHONDONTWRITEBYTECODE=1
-  test -n "$WORKDIR" && test -z "${SPACK_ENV:-}" || exit 1
-  read -r -p 'Reviewed stack-content commit (40 hex characters): ' candidate
-  [[ $candidate =~ ^[0-9a-f]{40}$ ]] || exit 1
-  export GIT_TERMINAL_PROMPT=0 GIT_ASKPASS=false
-  names=(stack-content stack-composer cluster-inspector)
-  branches=(codex/cse-trial-closure-restart codex/recovery-hardening codex/simplified-render-plan)
-  pins=("$candidate" aa8e4ee20ed23f8dcc0a0bd62734c39d15e6c195 244810616d3725321a672bd0376422b54d8c4242)
-  for i in "${!names[@]}"; do
-    url="https://github.com/ray12514/${names[i]}.git"
-    ref="refs/heads/${branches[i]}"
-    head=$(git -c credential.helper= ls-remote --exit-code "$url" "$ref")
-    printf '%s %s\n' "${names[i]}" "$head"
-    test "${head%%[[:space:]]*}" = "${pins[i]}" || exit 1
-  done
-  mkdir -p "$(dirname "$BB_RUN")"
-  mkdir "$BB_RUN"
-  for i in "${!names[@]}"; do
-    dir="$BB_RUN/${names[i]}"
-    git -c credential.helper= clone --single-branch --branch "${branches[i]}" \
-      "https://github.com/ray12514/${names[i]}.git" "$dir"
-    test "$(git -C "$dir" rev-parse HEAD)" = "${pins[i]}"
-    git -C "$dir" status --short --branch
-    printf '%s %s\n' "${names[i]}" "${pins[i]}" >> "$BB_RUN/sources.txt"
-  done
-  test -f "$BB_RUN/stack-content/systems/blueback/check-restart.py"
-  echo 'All three source checkouts verified'
+  source "$BB_OLD"
+  [[ $SYSTEM_NAME = blueback && $TRIAL_RELEASE != "$BB_NEW" && -r $BUILD_WORKSPACE/workspace-manifest.yaml ]] ||
+    { echo 'STOP — choose the old Blueback session with a saved workspace manifest.'; exit 1; }
+  printf 'Previous release: %s\nOld workspace: %s\nCatalog snapshot: %s\n' \
+    "$TRIAL_RELEASE" "$BUILD_WORKSPACE" "$BUILD_WORKSPACE/catalog"
+  printf 'Inspector: %s\nComposer: %s\nSpack: %s\n' "$INSPECTOR/cluster-inspector" "$STACK_COMPOSER" "$SPACK_ROOT"
+  shopt -s nullglob
+  locks=("$BUILD_WORKSPACE"/environments/*/*/spack.lock)
+  echo "Previous locks found: ${#locks[@]}/8"
+  [[ ${#locks[@]} = 8 ]] || { echo "STOP — see Missing or incomplete old lock in Recovery."; exit 1; }
+  echo "Proposed NEW release: $BB_NEW"
+  echo 'Inventory only. Confirm the old paths before step 2.'
 )
 ```
 
-## 2. Find the last working session and verify the baseline
+**Expected** — your previous release, tool paths and 8/8 previous locks. An incomplete installation is fine. Stop for a wrong release or missing locks. Confirm that the existing tools match the approved records. Missing tool stamps warrant checking the old receipts before deciding to rebuild.
 
-Choose the Blueback release used for the last module pass. A previous installation need not be complete, but all eight previous locks are needed to derive closure hardening. The session helper may ensure private tool-state directories exist. It does not change old locks or installations.
+### Find a saved session
+
+Skip this if step 1 found the right session. For a nonstandard location, set `BB_SESSION` to the absolute path of the approved previous `activate.sh` and repeat step 1. Use the existing operator directory or your prior session records. Never guess the release or source an unfamiliar script. Run `unset BB_SESSION` to return to discovery.
+
+## 2. Get the reviewed sources and verify the old workspace
+
+Use approved Git intake access. This creates separate source checkouts under `BB_RUN` and reuses them on retry. The Inspector and Composer clones are recovery sources. The commands run the existing tools. No packages or tools are installed. Keep [planning guidance](https://github.com/ray12514/stack-planning/blob/ccfa3ab4934ae0a1ab259036683f31ff31aa271b/docs/runbook.md) in a signed-in browser. Do not clone the private repo or enter credentials here.
+
+The three pins are filled in. For Content, the only permitted change after the code pin is one commit updating this runbook alone.
 
 ```bash
 (
   set -eo pipefail
   umask 077
-  shopt -s nullglob
-  sessions=("${WORK_ROOT:-$HOME/STACK_TESTING}"/operator-sessions/blueback/*/activate.sh)
-  if (( ${#sessions[@]} )); then
-    PS3='Choose the old Blueback release: '
-    select old in "${sessions[@]}"; do
-      if [[ -n $old ]]; then break; fi
-    done
+  : "${BB_OLD:?Complete step 1 first}" "${BB_RUN:?Complete step 1 first}"
+  export GIT_TERMINAL_PROMPT=0 GIT_ASKPASS=false
+  names=(stack-content stack-composer cluster-inspector)
+  branches=(codex/cse-trial-closure-restart codex/recovery-hardening codex/simplified-render-plan)
+  pins=(057eb92fed992ab1c8172eb67164c84f8a740e78 aa8e4ee20ed23f8dcc0a0bd62734c39d15e6c195 244810616d3725321a672bd0376422b54d8c4242)
+  mkdir -p "$(dirname "$BB_RUN")"
+  if [[ ! -e $BB_RUN ]]; then mkdir "$BB_RUN"; fi
+  [[ -d $BB_RUN && -O $BB_RUN && ! -L $BB_RUN && ! -e $BB_RUN/new-session ]] ||
+    { echo 'STOP — check run directory or see Reconnect.'; exit 1; }
+  record=$(mktemp "$BB_RUN/sources.XXXXXX")
+  for i in "${!names[@]}"; do
+    dir="$BB_RUN/${names[i]}"
+    url="https://github.com/ray12514/${names[i]}.git"
+    if [[ ! -e $dir ]]; then
+      git -c credential.helper= clone --single-branch --branch "${branches[i]}" "$url" "$dir"
+    fi
+    [[ -d $dir/.git && ! -L $dir && $(git -C "$dir" remote get-url origin) = "$url" ]] ||
+      { echo "STOP — unexpected checkout $dir. See Recovery."; exit 1; }
+    head=$(git -C "$dir" rev-parse HEAD)
+    pin=${pins[i]}
+    if [[ $head != "$pin" ]]; then
+      [[ $i = 0 && $(git -C "$dir" rev-parse HEAD^) = "$pin" &&
+         $(git -C "$dir" diff --name-only "$pin" HEAD) = systems/blueback/MONDAY.md ]] ||
+        { echo "STOP — unexpected revision $head in $dir. See Recovery."; exit 1; }
+    fi
+    dirty=$(git -C "$dir" status --porcelain)
+    [[ -z $dirty ]] || { echo "STOP — local changes in $dir. See Recovery."; exit 1; }
+    printf '%s %s\n' "${names[i]}" "$head" | tee -a "$record"
+  done
+  if [[ -e $BB_RUN/sources.txt ]]; then
+    cmp "$record" "$BB_RUN/sources.txt" || { echo 'STOP — source record changed.'; exit 1; }
+    rm "$record"
   else
-    read -r -p 'Absolute path to the previous activate.sh: ' old
+    mv "$record" "$BB_RUN/sources.txt"
   fi
-  test -r "$old"
-  source "$old"
-  test "$SYSTEM_NAME" = blueback
-  test "$TRIAL_RELEASE" != "$BB_NEW"
-  test -r "$BUILD_WORKSPACE/workspace-manifest.yaml"
-  printf '%s\n' "$old" > "$BB_RUN/previous-session"
-  export BASELINE_WORKSPACE="$BUILD_WORKSPACE" BASELINE_VALUES="$BUILD_VALUES"
-  export CATALOG="$BASELINE_WORKSPACE/catalog"
-  "$CSE_PYTHON" -c 'import yaml'
-  "$CSE_PYTHON" "$STACK_COMPOSER" init-workspace --help >/dev/null
-  verify_spack_tool_root
-  "$CSE_PYTHON" "$BB_RUN/stack-content/systems/blueback/check-restart.py" inspect \
-    | tee "$BB_RUN/baseline.txt"
-  sha256sum "$BUILD_WORKSPACE"/environments/*/*/spack.lock > "$BB_RUN/old.sha256"
-  find "$SPACK_USER_STATE_ROOT" -name repo.yaml -path '*/builtin/repo.yaml' -print
-  printf 'Recorded bootstrap location %s\n' "$SPACK_USER_STATE_ROOT/bootstrap"
-  "$CSE_PYTHON" "$BB_RUN/stack-content/systems/blueback/check-restart.py" process-check
-  sha256sum "$STACK_COMPOSER" "$INSPECTOR/cluster-inspector" > "$BB_RUN/tools.sha256"
+  echo 'All three source checkouts verified'
+  bash "$BB_RUN/stack-content/systems/blueback/restart.sh" baseline
 )
 ```
 
-The process check observes one short-lived child and starts a Python worker. If either fails, retry on an allowed host with the approved runtime. Do not disable process monitoring. This check does not exercise Spack or the scheduler.
+**Expected** — `All three source checkouts verified`, then `Baseline verified`. This checks the catalog digest, recorded values, eight locks, Spack and child process support. A baseline failure leaves the previous workspace in place. Fix the reported issue and repeat this block.
 
 Confirm the saved tool commits in the session status against the approved local versions. Check the bootstrap path against the retained admission record. The printed builtin file locations are candidates only. Use the approved **directory containing `repo.yaml` and `packages/`**, possibly outside this search. Confirm its Git checkout is clean and admitted. The values helper enforces the Spack Packages origin and commit `d4f7c711a6a42f1c4d551c8fd10fce9a11340a81`. Keep Spack 1.2.2. Never reclone Spack, replace the recipe pin or bootstrap a missing solver during a build.
 
-## 3. Check live modules and recover local changes
+## 3. Check live system facts and modules
+
+Run Cluster Inspector from the old session. This writes a new system fragment and a private comparison under `BB_RUN`. It verifies the retained profile, reuses its node definitions and verifies the merged result. No old scratch fragments are required. This does not re-probe compute or APU hardware.
+
+```bash
+bash "$BB_RUN/stack-content/systems/blueback/restart.sh" probe
+```
+
+**Read the comparison before continuing.** A REVIEW result is a deliberate pause. Check the reported directory for `delta.json` and compare `profile.yaml` with the retained profile. A new compiler or MPI version alone is fine if the old records, selected chains and prefixes still match. For changed or missing selections, stop before step 4 and follow Recovery. An optional section absent on both sides can be UNVERIFIED. Record whether it matters for this CPU trial. For suspected hardware drift probe the affected node classes separately. A failed probe or invalid profile is a stop.
+
+### Check the previous module entrances
 
 Use the module chains and exact versions printed in `baseline.txt`. Confirm one coherent CPE with GNU and CCE Cray MPICH flavors, libfabric and cray-pmi. A newly available default alone does not invalidate an existing selection. Do not substitute the newest match. Check the entrance paths printed below against the previous restricted release.
 
@@ -102,6 +141,7 @@ Use the module chains and exact versions printed in `baseline.txt`. Confirm one 
 (
   set -eo pipefail
   source "$(cat "$BB_RUN/previous-session")"
+  if [[ -r $BB_RUN/reviewed-tools.sh ]]; then source "$BB_RUN/reviewed-tools.sh"; fi
   type module
   module list 2>&1 | tee "$BB_RUN/login-modules.txt"
   for m in PrgEnv-gnu PrgEnv-cray cce cray-mpich libfabric cray-pmi; do
@@ -113,7 +153,9 @@ Use the module chains and exact versions printed in `baseline.txt`. Confirm one 
     head -50 "$BB_RUN/old-modules.txt"
   fi
   export BASELINE_WORKSPACE="$BUILD_WORKSPACE" BASELINE_VALUES="$BUILD_VALUES"
-  export CATALOG="$BASELINE_WORKSPACE/catalog"
+  CATALOG=$(cat "$BB_RUN/catalog-path")
+  BASELINE_VALUES=$(cat "$BB_RUN/values-path")
+  export CATALOG BASELINE_VALUES
   "$CSE_PYTHON" "$BB_RUN/stack-content/systems/blueback/check-restart.py" selections > "$BB_RUN/modules.env"
   source "$BB_RUN/modules.env"
   for name in "$CSE_SHARED_COMPILER_PUBLIC_NAME" "$CSE_PLATFORM_COMPILER_PUBLIC_NAME"; do
@@ -139,20 +181,22 @@ An existing entrance should resolve to the old release, show Core/Common package
 
 ## 4. Create a separate saved session and compare inputs
 
-Use the retained catalog snapshot when its digest matches. If the previous review shows material drift, use [Recovery](#recovery) before continuing. The new operator session keeps the existing work root for the admitted tools and redirects Content to the clean candidate. The current site group and shared parent permissions must already be valid.
+Use the retained catalog snapshot when its digest matches. If the previous review shows material drift, use [Recovery](#recovery) before continuing. At the prompt, paste the absolute directory confirmed in step 2. Omit the trailing `/repo.yaml`. The new operator session keeps the existing work root for the admitted tools and redirects Content to the clean candidate. The current site group and shared parent permissions must already be valid.
 
 ```bash
 (
   set -eo pipefail
   source "$(cat "$BB_RUN/previous-session")"
+  if [[ -r $BB_RUN/reviewed-tools.sh ]]; then source "$BB_RUN/reviewed-tools.sh"; fi
   export BASELINE_WORKSPACE="$BUILD_WORKSPACE" BASELINE_VALUES="$BUILD_VALUES"
-  export CATALOG="$BASELINE_WORKSPACE/catalog"
+  CATALOG=$(cat "$BB_RUN/catalog-path")
+  BASELINE_VALUES=$(cat "$BB_RUN/values-path")
+  export CATALOG BASELINE_VALUES
   candidate="$BB_RUN/stack-content"
   scripts="$candidate/pilots/cse-pilot/scripts"
   check="$candidate/systems/blueback/check-restart.py"
-  read -r -p 'Admitted builtin directory containing repo.yaml: ' builtin
-  test -r "$builtin/repo.yaml"
-  test -d "$builtin/packages"
+  read -r -p 'Paste the approved absolute builtin DIRECTORY containing repo.yaml and packages/: ' builtin </dev/tty
+  [[ $builtin = /* && -r $builtin/repo.yaml && -d $builtin/packages ]] || { echo "STOP — invalid builtin directory. See step 2."; exit 1; }
   test -d "$SPACK_USER_STATE_ROOT/bootstrap"
   session="$WORK_ROOT/operator-sessions/blueback/$BB_NEW"
   test ! -e "$session"
@@ -168,6 +212,7 @@ Use the retained catalog snapshot when its digest matches. If the previous revie
     --spack-version "$SPACK_VERSION" --spack-commit "$SPACK_COMMIT"
   {
     cat "$BB_RUN/recovered.sh"
+    if [[ -r $BB_RUN/reviewed-tools.sh ]]; then cat "$BB_RUN/reviewed-tools.sh"; echo; fi
     printf 'export BB_RUN=%q\n' "$BB_RUN"
     printf 'export BASELINE_WORKSPACE=%q\n' "$BASELINE_WORKSPACE"
     printf 'export BASELINE_VALUES=%q\n' "$BASELINE_VALUES"
@@ -293,7 +338,7 @@ Review additions and removals, structure changes and missing compiler edges. A c
 
 ## Recovery
 
-**Reconnect** in fresh Bash. Set the same run directory and release as in step 1. The stage determines where to resume. If only `previous-session` exists, return to step 2 or 3. If the new session exists, check its paths and provider file first.
+**Reconnect** in fresh Bash. Set the same run directory and release as in step 1. The stage determines where to resume. If you have no new session, repeat step 1 and step 2 with the same previous session. Verified checkouts are reused. Then continue at step 3. Only run the following block if `new-session` exists. If the new session exists, check its paths and provider file first.
 
 ```bash
 export BB_RUN="$HOME/STACK_TESTING/blueback-closure-20261214"
@@ -313,11 +358,12 @@ export BB_NEW=blueback-closure-20261214
 
 | Symptom | What to do next |
 |---|---|
-| Git asks for credentials, a branch is missing or a pin moved | Check public visibility and branch spelling in GitHub. Compare the full reviewed commit. Never fall back to main. For a partial clone keep the directory, choose a fresh `BB_RUN` and retry step 1. Use approved offline delivery if required. |
-| Missing catalog or digest mismatch | Try the original saved `CATALOG` by omitting the snapshot override in steps 2, 3 and 4. Require matching recorded digest. If neither copy matches, restore the exact reviewed archive or start a new catalog review. |
-| Missing values or inconsistent baseline | Recover the file matching the original manifest digest. Use `BASELINE_VALUES` to point to the restored copy in steps 2 and 4. Do not use the example file. If the old installation changed after rendering, reconcile the retained values, live module edits and last lock records before adoption. |
+| Git asks for credentials, a branch is missing or a pin moved | Check public visibility and branch spelling in GitHub. Compare the full reviewed commit. Never fall back to main. For a partial clone keep the directory, choose a fresh `BB_RUN` after step 1 and retry step 2. Use approved offline delivery if required. |
+| Missing catalog or digest mismatch | Set `export BB_CATALOG=/absolute/path/to/original/catalog` using the original catalog printed by session activation and retry step 2 before a baseline is accepted. Require matching recorded digest. If neither copy matches, restore the exact reviewed archive or start a new catalog review. |
+| Missing values or inconsistent baseline | Recover the file matching the original manifest digest. Set `export BB_VALUES=/absolute/path/to/restored/values.yaml` before retrying step 2. Do not use the example file. If the old installation changed after rendering, reconcile the retained values, live module edits and last lock records before adoption. |
 | Missing or incomplete old lock | Recover that exact lock from the same release backup into a separate reference copy. Verify its digest against the retained evidence. If no backup exists, recreate a disposable **original-policy** workspace with original inputs and solve there. Review the new reference as a replacement baseline and select its session. Never solve in the retained installation or silently switch to roots-only. |
 | New default, but previous modules still resolve | Verify recorded versioned chains, prefixes, MPI flavors, OS, fabric and applicable targets. Document additions. Keep the existing catalog if selected facts are unchanged. |
+| `No module named yaml` | Confirm the saved `CSE_PYTHON` resolves to the approved Composer virtual environment. Restore that environment or follow Tool recovery. Avoid using a system Python or installing into the previous tool directory. |
 | Inspector or Composer missing, stale or incompatible | Rebuild only the affected tool from the reviewed checkout using the procedure below. Do not update an approved tool solely because a newer branch exists. |
 | Wrong permissions or group | Have the owner check membership and the setgid parent against the [restricted setup](https://github.com/ray12514/stack-planning/blob/ccfa3ab4934ae0a1ab259036683f31ff31aa271b/docs/runbook.md). Stop writers before `./cse-build login permissions` in the new workspace. Rerun verify. Avoid recursive changes to old installations. |
 | Bad builtin path, pin, bootstrap or source | Locate the admitted local checkout or restore it and the approved solver state through intake. Correct the **new** session's path before rendering. If a new values file is needed before rendering, preserve the failed attempt and use another fresh release ID for step 4. |
@@ -329,12 +375,12 @@ export BB_NEW=blueback-closure-20261214
 
 The pinned Inspector and Composer sources bundle the same profile schema. It does not accept the optional `build_resources` field. If the retained profile contains that field, keep the approved tools that handled it or recover a compatible, reviewed pair before rendering. Never strip fields from the catalog to force acceptance.
 
-Run only for the affected tool in an approved tool-preparation context. Use the fresh clones. Composer rebuilds can fetch Python dependencies and Inspector needs Go 1.22+. Retain build receipts and approve the replacement before use. If rebuilding Composer before step 2, set `COMPOSER`, `CSE_PYTHON` and `STACK_COMPOSER` as below after sourcing the old session in steps 2 and 4. Retain these overrides in the new provider file, then regenerate and verify the tool hashes. Keep the old tool and session stamps intact.
+Run only for the affected tool in an approved tool-preparation context. Use the fresh clones. Composer rebuilds can fetch Python dependencies and Inspector needs Go 1.22+. Retain build receipts and approve the replacement before use. After approval, save only the affected absolute path exports shown below in the private file `$BB_RUN/reviewed-tools.sh`. Review that file before use. The baseline, probe and new provider file use these paths. If a baseline was already accepted, use a fresh run directory and reverify the tools without overwriting old hashes. Keep the old tool and session stamps intact.
 
 ```bash
 (
   set -eo pipefail
-  source "$(cat "$BB_RUN/previous-session")"
+  source "${BB_OLD:?Repeat step 1 first}"
   source "$BB_RUN/stack-content/pilots/cse-pilot/scripts/operator-session.sh"
   unset STACK_PLANNING  # Use the schemas bundled with the reviewed tool sources.
   test ! -e "$BB_RUN/stack-planning" || exit 1
@@ -350,17 +396,18 @@ Run only for the affected tool in an approved tool-preparation context. Use the 
   export COMPOSER="$BB_RUN/stack-composer"
   export CSE_PYTHON="$COMPOSER/.venv/bin/python"
   export STACK_COMPOSER="$COMPOSER/dist/stack-composer.pyz"
-  read -r -p 'Rebuild inspector or composer? ' tool
+  read -r -p 'Rebuild inspector or composer? ' tool </dev/tty
   case "$tool" in inspector|composer) cse_rebuild_tools "$tool" ;; *) exit 1 ;; esac
 )
 ```
 
-For uncertain compiler, MPI or fabric facts, collect a **new** system fragment. This example reuses the three previous Blueback node fragments only when they still describe current nodes. Verify filenames and completeness before merging. For missing or changed node facts use the node procedure below first. Inspector `verify` checks profile structure and semantics. A retained profile passing verification alone cannot establish that live facts match.
+Step 3 already collects live system facts. Use the following manual alternative only to merge replacement node data. This example reuses the three previous Blueback node fragments only when they still describe current nodes. Verify filenames and completeness before merging. For missing or changed node facts use the node procedure below first. Inspector `verify` checks profile structure and semantics. A retained profile passing verification alone cannot establish that live facts match.
 
 ```bash
 (
   set -eo pipefail
   source "$(cat "$BB_RUN/previous-session")"
+  if [[ -r $BB_RUN/reviewed-tools.sh ]]; then source "$BB_RUN/reviewed-tools.sh"; fi
   ci="$INSPECTOR/cluster-inspector"
   work=$(mktemp -d "$BB_RUN/probe.XXXXXX")
   echo "Probe evidence $work"
@@ -384,6 +431,7 @@ A comparison exit of 1 requests review. Inspect `CHANGED`, `MISSING`, `ADDED` an
 (
   set -e
   source "$(cat "$BB_RUN/previous-session")"
+  if [[ -r $BB_RUN/reviewed-tools.sh ]]; then source "$BB_RUN/reviewed-tools.sh"; fi
   ci="$INSPECTOR/cluster-inspector"
   read -r -p 'Recorded node type on this host: ' node
   read -r -p 'Recorded role (runtime, build_host or both): ' role
