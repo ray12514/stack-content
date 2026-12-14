@@ -141,10 +141,11 @@ def review_legacy(root, catalog, fallback):
     print("Matching values:", path, "and", peers[0])
     for rel, sha in sorted(hashes.items()):
         print(sha, rel)
-    print(yaml.safe_dump(selected(values), sort_keys=False))
+    print_selections(values)
     # Capture a prospective review, never manufacture historical input digests.
     record = dict(kind="blueback-legacy-review-v1", workspace=str(root.resolve()),
                   manifest=manifest_hash, catalog=catalog_hash,
+                  retained_recipe=repo_fields(values, retained=True),
                   catalog_reference=str(other), values=values_hash,
                   values_reference=str(path), corroboration=str(peers[0]), locks=hashes,
                   reviewed_by=getpass.getuser(),
@@ -218,23 +219,63 @@ def validate_baseline(root, values):
         mpi = values[key]["mpi"]
         require(mpi["name"] == "cray-mpich" and mpi["source"] == "external",
                 "review unexpected MPI selection")
+    repo_fields(values, retained=True)
     return locks(root, values)
 
 
-def selected(values):
+RECIPE_ORIGIN = "https://github.com/spack/spack-packages.git"
+RECIPE_TAG = "v2026.06.0"
+RECIPE_COMMIT = "d4f7c711a6a42f1c4d551c8fd10fce9a11340a81"
+
+
+def repo_fields(values, *, retained):
+    role = "retained" if retained else "candidate"
+    spack = values.get("spack")
+    require(isinstance(spack, dict) and spack.get("commit"),
+            f"{role} spack.commit missing; recover the approved Spack tool record")
+    repo = values.get("package_repo")
+    require(isinstance(repo, dict) and repo.get("git") == RECIPE_ORIGIN,
+            f"{role} package_repo.git differs from the approved recipe origin")
+    require(repo.get("tag") == RECIPE_TAG,
+            f"{role} package_repo.tag missing or different from {RECIPE_TAG}")
+    # Prior to September 19 the values writer recorded only the origin and tag.
+    # Preserve that absence. A present but invalid commit is never a legacy case.
+    if retained and "commit" not in repo:
+        require(not any(k in repo for k in ("local_path", "local_checkout"))
+                and values.get("build", {}).get("hardening", {}).get("scope") != "closure",
+                "retained package_repo.commit missing from a pinned workspace")
+    else:
+        require(repo.get("commit") == RECIPE_COMMIT,
+                f"{role} package_repo.commit missing or different from the approved pin")
+    return {"package_repo.git": repo["git"], "package_repo.tag": repo["tag"],
+            "package_repo.commit": repo.get("commit")}
+
+
+def selected(values, *, retained=True):
     result = {"architecture": values["architecture"], "catalog_scopes": values["catalog_scopes"]}
     for key in ("shared", "platform"):
         for item in ("compiler", "mpi", "catalog_scopes"):
             result[key + "." + item] = values[key][item]
-    for section, keys in (("spack", ("source", "version", "commit")),
-                          ("package_repo", ("git", "commit"))):
-        for field in keys:
-            result[section + "." + field] = values[section][field]
+    result.update(repo_fields(values, retained=retained))
+    for field in ("source", "version", "commit"):
+        require(values["spack"].get(field), f"missing spack.{field}")
+        result["spack." + field] = values["spack"][field]
     return result
 
 
+def print_selections(values):
+    report = selected(values)
+    if report["package_repo.commit"] is None:
+        print("RECIPE TAG ONLY: previous commit unrecorded. Require the approved pin in step 4.")
+    print(yaml.safe_dump(report, sort_keys=False))
+
+
 def compare(old, new, root, hashes):
-    a, b = selected(old), selected(new)
+    a, b = selected(old), selected(new, retained=False)
+    if a["package_repo.commit"] is None:
+        # Both origins and tags and the candidate pin were checked above.
+        print("RECIPE TAG ONLY: previous commit unrecorded. Candidate pin:", b["package_repo.commit"])
+        del a["package_repo.commit"]
     changes = [k for k in a if a[k] != b[k]]
     for key in changes:
         print(key, "retained", a[key], "candidate", b[key], file=sys.stderr)
@@ -307,7 +348,7 @@ def main():
         return
     print("Verified baseline catalog, eight locks and values at", path)
     if args.action == "inspect":
-        print(yaml.safe_dump(selected(old), sort_keys=False))
+        print_selections(old)
         return
     new = read(Path(env["BUILD_VALUES"]))
     compare(old, new, root, hashes)

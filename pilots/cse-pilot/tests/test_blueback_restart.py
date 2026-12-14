@@ -173,3 +173,59 @@ def test_no_legacy_bypass(tmp_path, monkeypatch, issue):
         restart.review_legacy(old, old / "catalog", old / "values.yaml")
     assert ("cancelled" in str(exc.value)) == (issue == "decline")
     assert not restart.legacy_record().exists()
+
+
+def use_tag_only(path):
+    values = restart.read(path)
+    for key in ("commit", "local_checkout", "local_path"):
+        values["package_repo"].pop(key)
+    path.write_text(yaml.safe_dump(values))
+
+
+def test_tag_only_end_to_end(tmp_path, monkeypatch, capsys):
+    import io
+    old, new, saved = legacy_pair(tmp_path, monkeypatch)
+    for p in (old / "values.yaml", saved):
+        use_tag_only(p)
+    original = saved.read_bytes()
+    monkeypatch.setattr(restart, "open", lambda *a, **kw: io.StringIO("REVIEWED\n"), raising=False)
+    for action in ("review-legacy", "inspect", "selections", "compare", "finish"):
+        if action == "compare":
+            monkeypatch.setenv("BUILD_WORKSPACE", str(new))
+            monkeypatch.setenv("TRIAL_RELEASE", new.name)
+        monkeypatch.setattr("sys.argv", ["check", action])
+        restart.main()
+        out = capsys.readouterr().out
+        if action == "selections":
+            subprocess.run(["bash", "-n"], input=out, text=True, check=True)
+            assert all(line.startswith("export ") for line in out.splitlines())
+        else:
+            assert "RECIPE TAG ONLY" in out
+    assert json.loads(restart.legacy_record().read_text())["retained_recipe"]["package_repo.commit"] is None
+    assert saved.read_bytes() == original
+
+
+@pytest.mark.parametrize("bad", ["git", "tag", "empty", "wrong", "spack", "candidate",
+                                 "candidate-tag", "candidate-wrong", "pinned", "closure"])
+def test_tag_only_cannot_bypass_pins(tmp_path, monkeypatch, bad):
+    old, _, candidate = setup_pair(tmp_path, monkeypatch)
+    path = old / "values.yaml"
+    use_tag_only(path)
+    values = restart.read(path)
+    repo = values["package_repo"]
+    if bad in ("git", "tag"):
+        repo[bad] = "unexpected"
+    elif bad == "spack":
+        del values["spack"]["commit"]
+    elif bad == "candidate":
+        del candidate["package_repo"]["commit"]
+    elif bad in ("candidate-tag", "candidate-wrong"):
+        candidate["package_repo"]["tag" if bad == "candidate-tag" else "commit"] = "wrong"
+    elif bad == "pinned":
+        repo["local_path"] = "/recorded"
+    elif bad == "closure":
+        values["build"]["hardening"]["scope"] = "closure"
+    else:
+        repo["commit"] = "" if bad == "empty" else "f" * 40
+    with pytest.raises(ValueError, match="package_repo|spack.commit"):
+        restart.compare(values, candidate, old, restart.locks(old, values))
