@@ -7,6 +7,8 @@
 | Built GCC | `gcc/core` | `gcc/common` | `gcc/serial` | `gcc/mpi-cray-mpich` |
 | External CCE | `cce/core` | `cce/common` | `cce/serial` | `cce/mpi-cray-mpich` |
 
+**Already cloned and stopped at `import yaml`?** Go directly to [Python recovery](#python-recovery). Keep the checked-out commits.
+
 **Start here in a fresh Blueback Bash login.** Keep the site login defaults and site `WORKDIR`. Do not activate Spack, Conda, a Python environment or an operator session. Do not update the old checkouts. Each block restores the saved settings in a child shell. Run the blocks in order in the same terminal. Stop on an error. Keep site data, transcripts and logs on the restricted system.
 
 **20261214 means December 14, 2026.** It names the new trial only. Your previous release keeps its original name. If you pressed Enter at the empty commit prompt in the earlier instructions, that stopped before any clone. Start at step 1. There is no commit prompt now.
@@ -59,6 +61,12 @@ bb_locate_previous && (
   echo "Previous locks found: ${#locks[@]}/8"
   [[ ${#locks[@]} = 8 ]] || { echo "STOP — see Missing or incomplete old lock in Recovery."; exit 1; }
   echo "Proposed NEW release: $BB_NEW"
+  if [[ -r $BB_RUN/reviewed-tools.sh ]]; then source "$BB_RUN/reviewed-tools.sh"; fi
+  printf 'Saved Composer Python: %s\n' "$CSE_PYTHON"
+  if ! "$CSE_PYTHON" -B -c 'import sys; print(sys.version); import yaml; print("PyYAML", yaml.__version__); sys.exit(0 if sys.version_info >= (3, 9) else 1)'; then
+    echo 'Python needs review. See Python recovery A and B before step 2.'
+    exit 1
+  fi
   echo 'Inventory only. Confirm the old paths before step 2.'
 )
 ```
@@ -83,7 +91,7 @@ The three pins are filled in. For Content, the only permitted change after the c
   export GIT_TERMINAL_PROMPT=0 GIT_ASKPASS=false
   names=(stack-content stack-composer cluster-inspector)
   branches=(codex/cse-trial-closure-restart codex/recovery-hardening codex/simplified-render-plan)
-  pins=(057eb92fed992ab1c8172eb67164c84f8a740e78 aa8e4ee20ed23f8dcc0a0bd62734c39d15e6c195 244810616d3725321a672bd0376422b54d8c4242)
+  pins=(20733b49efed1dad002995951e8da1daf01bd2f3 aa8e4ee20ed23f8dcc0a0bd62734c39d15e6c195 244810616d3725321a672bd0376422b54d8c4242)
   mkdir -p "$(dirname "$BB_RUN")"
   if [[ ! -e $BB_RUN ]]; then mkdir "$BB_RUN"; fi
   [[ -d $BB_RUN && -O $BB_RUN && ! -L $BB_RUN && ! -e $BB_RUN/new-session ]] ||
@@ -119,9 +127,81 @@ The three pins are filled in. For Content, the only permitted change after the c
 )
 ```
 
-**Expected** — `All three source checkouts verified`, then `Baseline verified`. This checks the catalog digest, recorded values, eight locks, Spack and child process support. A baseline failure leaves the previous workspace in place. Fix the reported issue and repeat this block.
+**Expected** — `All three source checkouts verified`, then `Baseline verified`. This checks the catalog digest, recorded values, eight locks, Spack and child process support. A baseline failure leaves the previous workspace in place. For `import yaml` failures use [Python recovery](#python-recovery). For other failures, fix the reported issue and repeat this block.
 
 Confirm the saved tool commits in the session status against the approved local versions. Check the bootstrap path against the retained admission record. The printed builtin file locations are candidates only. Use the approved **directory containing `repo.yaml` and `packages/`**, possibly outside this search. Confirm its Git checkout is clean and admitted. The values helper enforces the Spack Packages origin and commit `d4f7c711a6a42f1c4d551c8fd10fce9a11340a81`. Keep Spack 1.2.2. Never reclone Spack, replace the recipe pin or bootstrap a missing solver during a build.
+
+### Python recovery
+
+**Already saw `All three source checkouts verified` and then `No module named 'yaml'`? Start here.** Stay in the same login. If you reconnected, repeat step 1 to restore the session variables, then return here. Leave the three checkouts in place. No Git pull, pip install or tool rebuild is needed to run these checks.
+
+If step 1 caught this before the first download, use A and B, then run step 2 instead of C.
+
+**A. Check the interpreter used by the baseline.** Copy the whole block. This prints the saved paths, the actual Python version and the PyYAML location. It also checks for interference from the login environment. Keep the output on Blueback.
+
+```bash
+(
+  set -eo pipefail
+  : "${BB_OLD:?Repeat step 1}" "${BB_RUN:?Repeat step 1}"
+  source "$BB_OLD"
+  if [[ -r $BB_RUN/reviewed-tools.sh ]]; then source "$BB_RUN/reviewed-tools.sh"; fi
+  printf 'Bootstrap Python: %s\nComposer Python: %s\n' "$CSE_BOOTSTRAP_PYTHON" "$CSE_PYTHON"
+  for cmd in python3 python3.11 python3.12; do
+    printf '%s on PATH: ' "$cmd"
+    command -v "$cmd" || echo 'unavailable'
+  done
+  module list 2>&1
+  [[ -x $CSE_PYTHON ]] || { echo 'STOP — saved interpreter unavailable. Check its original module.'; exit 1; }
+  "$CSE_PYTHON" -B -c 'import sys; print("Executable:",sys.executable); print("Version:",sys.version); print("Environment:",sys.prefix); print("Base:",sys.base_prefix)'
+  check='import sys, yaml; print("PyYAML:", yaml.__version__, yaml.__file__); sys.exit(0 if sys.version_info >= (3, 9) else "Python 3.9+ required")'
+  if "$CSE_PYTHON" -B -c "$check"; then
+    echo 'PASS — confirm the approved Python and PyYAML paths, then run C.'
+  elif "$CSE_PYTHON" -I -B -c "$check"; then
+    echo 'STOP — isolated mode worked. Check login Python settings and the current directory for overrides.'
+    exit 1
+  else
+    echo 'STOP — the saved interpreter cannot use PyYAML. Check the original module in B.'
+    exit 1
+  fi
+)
+```
+
+**B. Only if the original Python module is missing.** Use the full, versioned module from the previous approved setup. Discover available names below if needed. Do not guess a version or select a newer default. Skip this if the correct module is already loaded.
+
+```bash
+module spider python
+```
+
+The next block prompts for the exact module name and loads it in this login. Repeat A afterward. Loading a module can restore a runtime dependency, but it does not change the absolute path of the saved Composer interpreter.
+
+```bash
+if read -r -p 'Approved previous Python module (full name/version): ' bb_python_module </dev/tty &&
+   [[ $bb_python_module = */?* && $bb_python_module != -* && $bb_python_module != *[[:space:]]* ]]; then
+  module load "$bb_python_module" && module list
+else
+  echo 'No module loaded. Confirm the previous full name and version.'
+fi
+```
+
+If A still fails, stop before making a new workspace. Check the original Composer environment or use [Tool recovery](#tool-recovery-and-live-profile-comparison) in an approved tool-preparation context. Rebuilding Composer uses pip. Avoid installing anything into the retained environment. The reviewed Composer source specifies PyYAML 6.0.3. A successful import by a different interpreter on PATH does not establish that the saved one works.
+
+**C. Retry only the baseline after A passes.** This uses the previously verified local sources. If the checkouts have changed, return to step 2 for source verification instead.
+
+```bash
+(
+  set -eo pipefail
+  : "${BB_RUN:?Repeat step 1}" "${BB_OLD:?Repeat step 1}" "${BB_NEW:?Repeat step 1}"
+  [[ -s $BB_RUN/sources.txt ]] || { echo 'STOP — complete step 2 source verification first.'; exit 1; }
+  dir="$BB_RUN/stack-content"
+  pin=$(awk '$1=="stack-content" {print $2}' "$BB_RUN/sources.txt")
+  head=$(git -C "$dir" rev-parse HEAD)
+  dirty=$(git -C "$dir" status --porcelain)
+  [[ $pin = "$head" && -z $dirty ]] || { echo 'STOP — review changed checkout in step 2.'; exit 1; }
+  bash "$dir/systems/blueback/restart.sh" baseline
+)
+```
+
+Continue to step 3 only after `Baseline verified`. If another check fails, follow the reported step in [Recovery](#recovery).
 
 ## 3. Check live system facts and modules
 
@@ -363,7 +443,7 @@ export BB_NEW=blueback-closure-20261214
 | Missing values or inconsistent baseline | Recover the file matching the original manifest digest. Set `export BB_VALUES=/absolute/path/to/restored/values.yaml` before retrying step 2. Do not use the example file. If the old installation changed after rendering, reconcile the retained values, live module edits and last lock records before adoption. |
 | Missing or incomplete old lock | Recover that exact lock from the same release backup into a separate reference copy. Verify its digest against the retained evidence. If no backup exists, recreate a disposable **original-policy** workspace with original inputs and solve there. Review the new reference as a replacement baseline and select its session. Never solve in the retained installation or silently switch to roots-only. |
 | New default, but previous modules still resolve | Verify recorded versioned chains, prefixes, MPI flavors, OS, fabric and applicable targets. Document additions. Keep the existing catalog if selected facts are unchanged. |
-| `No module named yaml` | Confirm the saved `CSE_PYTHON` resolves to the approved Composer virtual environment. Restore that environment or follow Tool recovery. Avoid using a system Python or installing into the previous tool directory. |
+| `No module named yaml` | Follow [Python recovery](#python-recovery) to check the saved interpreter and resume without cloning again. |
 | Inspector or Composer missing, stale or incompatible | Rebuild only the affected tool from the reviewed checkout using the procedure below. Do not update an approved tool solely because a newer branch exists. |
 | Wrong permissions or group | Have the owner check membership and the setgid parent against the [restricted setup](https://github.com/ray12514/stack-planning/blob/ccfa3ab4934ae0a1ab259036683f31ff31aa271b/docs/runbook.md). Stop writers before `./cse-build login permissions` in the new workspace. Rerun verify. Avoid recursive changes to old installations. |
 | Bad builtin path, pin, bootstrap or source | Locate the admitted local checkout or restore it and the approved solver state through intake. Correct the **new** session's path before rendering. If a new values file is needed before rendering, preserve the failed attempt and use another fresh release ID for step 4. |
