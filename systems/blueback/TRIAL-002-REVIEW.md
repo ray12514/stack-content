@@ -35,12 +35,41 @@ For each discrepancy record the package, reason, affected environments, reviewed
 
 | Area | Change or finding | Follow-up |
 | --- | --- | --- |
+| Reconnect | [Use a dedicated tmux session](MONDAY.md#reconnect-in-tmux) after the clean probe. The refresh restores saved inputs. | Check reattachment on the same host, interrupted solves and safe handling of a leftover guard. |
 | Login and Python | A fresh login can select Python without PyYAML. Save the reviewed interpreter and check it on resume. | Exercise reconnect with the approved Miniforge interpreter. |
 | Reference inputs | Older runs can lack historical digests. Preserve that limitation and record the current baseline separately. | Check the original manifests and eight locks again after solving. Old locks inform comparisons and hardening scope. Generate fresh locks from new manifests. |
 | Catalog | Use a clean login observation and preserve the previous node definitions. Keep the new catalog separate. | Distinguish unrelated inventory changes from missing providers that the trial uses. Record retained node facts as carried forward. |
 | Compilers | Distinguish the selected seed, the compiler built by the trial and historical external offers. | Confirm compiler, MPI and external identities per environment after solving. |
 | Local recipes | A recipe checkout is separate from Spack and trial overlays. Several caches can hold the same revision. | Confirm one verified selection is recorded and reused on resume. Test missing and stale checkouts without changing the pin. |
 | Diagnostics | Generic shell failures can hide the actionable stop. | Show the failed check, local evidence location and recovery step together. |
+
+## Compiler flag qualification
+
+The [policy](../../pilots/cse-pilot/hardening-policy.yaml) and [template](../../pilots/cse-pilot/templates/_partials/root-hardening.j2) select flags per package version, target and compiler provider. Each of the eight environments includes the hardening configuration for its compiler family. Named requirements cover eligible source builds from the reference locks, including build dependencies. Review new dependencies and recipes without declared compiler edges separately.
+
+| Provider | C and C++ | Fortran stack protector | Link options | Linux evidence still needed |
+| --- | --- | --- | --- | --- |
+| Cray CCE | Both flags | Omitted pending qualification | Both | Blueback direct drivers and actual PE wrapper paths used by the build |
+| GCC | Both flags | Requested | Both | Blueback seed, managed GCC and consumers. Keep earlier trial evidence separate. |
+| Intel oneAPI | Both flags | Requested | Both | Qualify on the target system before claiming coverage. |
+| AOCC | Both flags | Omitted pending qualification | Both | Qualify on the target system, including the actual Fortran driver. |
+
+- C and C++ request `-fstack-protector-strong` and `-D_FORTIFY_SOURCE=2`. Check effective optimization and libc support. Fortran requests only `-fstack-protector-strong` where enabled.
+- Link steps request `-Wl,-z,relro` and `-Wl,-z,now`. Inspect the linked ELF file where applicable. Record static archives separately. Preserve recipe-specific PIE and PIC behavior.
+- Distinguish packages built **with** a site compiler from the preinstalled compiler itself. External providers including site CCE, Cray MPICH and prebuilt Miniforge do not receive local compilation flags.
+
+The [lock verifier](../../pilots/cse-pilot/templates/scripts/verify-lockfiles.py.j2) checks required flags in the resolved specs. Synthetic checks of the closure template and verifier covered GCC, CCE 20 and 21, Intel oneAPI and AOCC. These checks did not run the compilers. An omitted flag is an open qualification item, not evidence of a compiler rejection.
+
+### Build evidence to retain
+
+For each primary package, record the environment, package version and hash, actual language driver and version, effective compile and link commands, warnings, relevant artifact checks and disposition. Summarize dependency coverage and list exceptions individually. Keep raw records on the restricted system.
+
+1. During the Linux compute build, compare actual compiler and linker invocations to the lock. Include the MPI wrapper path when used. Review configure probes separately from the final build.
+2. Distinguish rejected, ignored, overridden, omitted by policy, inapplicable and unverified flags. A successful build alone cannot close these entries. Preserve the first diagnostic and affected package before changing anything.
+3. Verify applicable protections in representative objects and linked outputs. A missing stack check in a function that does not qualify for instrumentation is inconclusive. Check eligible code before reporting failure.
+4. Document any narrow exception, rationale and retest. Recheck affected locks if inputs change. Keep the original evidence and avoid globally weakening unrelated builds.
+
+References for review include the [HPE compiler overview](https://cpe.ext.hpe.com/docs/latest/getting_started/CPE-CCE-Overview.html) and [Clang option reference](https://clang.llvm.org/docs/ClangCommandLineReference.html). The installed Blueback toolchain and build logs determine the outcome.
 
 ## Before moving to Raider
 
