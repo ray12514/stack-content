@@ -12,6 +12,8 @@
 | Built GCC | `gcc/core` | `gcc/common` | `gcc/serial` | `gcc/mpi-cray-mpich` |
 | External CCE | `cce/core` | `cce/common` | `cce/serial` | `cce/mpi-cray-mpich` |
 
+**Logged back in after the clean probe?** [Reconnect in tmux](#reconnect-in-tmux) and continue directly from the saved run.
+
 **Already completed the clean Step 3 probe?** [Run the Trial 002 block](#refresh-the-catalog-and-concretize). It uses the saved comparison and runs through Step 6.
 
 **Was old CSE or Miniforge active during the probe?** [Restart at Step 3 from a fresh login](#clean-login-rerun). Leave the accepted baseline in place.
@@ -558,13 +560,34 @@ The block retrieves a pinned helper through approved Git intake if needed. It le
 
 The private directory printed at the end contains `catalog-addendum.md` and `scope.json`. It records the scope, evidence hashes, retained matches, exceptions and unresolved items. Add your module-check outcome and any review decisions to the trial record. Step 4 copies the matching report into restricted evidence. It documents reuse of the older catalog for these specific environments. It makes no claim that every current system offering is represented.
 
+### Reconnect in tmux
+
+**After the clean probe, start here.** Steps 1–3 are saved. Use a fresh SSH login on Blueback with normal site defaults. Leave the old CSE modules, Spack and Conda inactive. No manual session activation, module loads, Python setup or Git pull. Keep the original run directory if you set a custom one.
+
+**1. Open or reattach.** Run this from Bash outside tmux. Note the login host printed before the session opens. On future reconnects use that same host through the site's normal login route. The [dedicated tmux server](https://man.openbsd.org/tmux.1) is separate from older sessions. A new tmux session cannot take over a process previously started outside tmux.
+
+```bash
+(
+  [[ -z ${TMUX:-} ]] || { echo 'Already in tmux. Use a fresh SSH login for this block.'; exit 1; }
+  printf 'Blueback login host %s\n' "$HOSTNAME"
+  command -v tmux >/dev/null || { echo 'tmux unavailable. Use the connected Bash login for step 2.'; exit 1; }
+  tmux -L blueback-trial-002 new-session -A -s blueback-trial-002 'bash -l'
+)
+```
+
+**2. Check the pane first.** If the run is active, leave it running. If you see the final `8/8 verified` banner, stop here and review the solve evidence. At an idle Bash prompt with an unfinished run, paste **[Refresh the catalog and concretize](#refresh-the-catalog-and-concretize)** once. The block restores the saved interpreter, checks the retained inputs and reuses completed work. It does not install packages.
+
+**3. To disconnect**, press **Ctrl+B**, release, then **D** with the default bindings. Next login, repeat step 1 here. A host reboot or site session cleanup can end tmux. A blank pane on a different host does not prove the old run ended.
+
+**If the launcher reports an existing refresh**, leave the guard in place. Check the original host and pane, and use [Find the private log](#find-the-private-log) for the last recorded stage. If the original run was outside tmux, check for the original shell and any child solve on the original host. If their status is uncertain, ask site operations to confirm no writer remains. Never clear a guard based on age or a quiet log.
+
 ### Refresh the catalog and concretize
 
-**Stopped at “Need exactly one verified recipe directory”?** Paste the block below once in the same login. Skip the private log, compiler setup and earlier steps. A previously verified catalog is rechecked in place. This retry looks for the local Spack package recipes and continues automatically when the pin verifies. It never fetches recipes. The Git fetch in this block gets the revised workflow only.
+**Stopped at “Need exactly one verified recipe directory”?** Paste the block below once in your clean Bash or reconnected trial tmux session. Skip the private log, compiler setup and earlier steps. A previously verified catalog is rechecked in place. This retry looks for the local Spack package recipes and continues automatically when the pin verifies. It never fetches recipes. The Git fetch in this block gets the revised workflow only.
 
 **Stopped at “gcc/common needs gcc…” or the same message in multiple lanes?** Retry only the block below. It rechecks the completed catalog and old locks without running Inspector discovery or rendering the catalog again. Leave the original receipt and all files in place. The prior hold is archived before the new review is saved. [Find the private log](#find-the-private-log) if needed.
 
-**Start here after the clean probe.** This block sets `blueback-trial-002` and `blueback-catalog-002` even if the previous date-based trial variable is still set. Stay in that same Bash login. Copy the entire block below once. No prompts, cleanup, module changes in the parent shell, Git pull or new probes are needed. The default run covers Steps 4–6. Each stage uses the same release pair. Keep the terminal connected for the solve.
+**Start here after the clean probe.** This block sets `blueback-trial-002` and `blueback-catalog-002` even if the previous date-based trial variable is still set. Use the clean Bash login or the dedicated trial tmux session. Copy the entire block below once. No prompts, cleanup, module changes in the parent shell, Git pull or new probes are needed. The default run covers Steps 4–6. Each stage uses the same release pair. If using tmux, you can detach while it solves. Otherwise keep the connection open.
 
 The first lines labeled **PREVIOUS LOCKS** show the exact versions selected by the old environments. **RETAINED** shows the old catalog. **CLEAN PROBE** shows what Inspector observed. No system package is updated.
 
@@ -755,7 +778,7 @@ Compare external name, version, prefix, modules and MPI flavor in each new lock 
 
 ## Recovery
 
-**Reconnect** in fresh Bash. Set the same run directory and release as in step 1. The stage determines where to resume. If the clean probe finished, use the [Trial 002 block](#refresh-the-catalog-and-concretize) directly. Otherwise resume the last incomplete preparation step. Only run the following block if `new-session` exists. If the new session exists, check its paths and provider file first.
+**Reconnect** using [the tmux instructions](#reconnect-in-tmux) after a completed clean probe. If the probe is incomplete, use fresh Bash outside tmux and resume the last incomplete preparation step. The following status check is optional. Only run the following block if `new-session` exists. If the new session exists, check its paths and provider file first.
 
 ```bash
 export BB_NEW=blueback-trial-002
