@@ -23,7 +23,7 @@ def setup_case(tmp_path):
     compilers = [provider("gcc"), provider("cce"), provider("other")]
     fabric = provider("libfabric")
     pmi = provider("cray-pmi")
-    mpi = dict(name="cray-mpich", version="8.1", flavors={})
+    mpi = dict(name="cray-mpich", version="8.1", provider_family="platform", flavors={})
     old = dict(schema_version=1, system={"name": "blueback"}, os={}, modules_system={}, filesystem={},
                node_types={"compute": {"role": "runtime"}}, fabric=dict(userspace=[fabric, pmi]),
                compiler_providers=compilers, mpi_providers=[mpi], gpu_toolkit_modules={},
@@ -216,3 +216,92 @@ def test_monday_review_helper_pins_agree():
         actual = subprocess.check_output(git + ["rev-parse", "--verify",
                                                 commit + ":systems/blueback/review-scope.py"])
         assert actual.decode().strip() == blob
+
+
+def add_external(case, name, version, prefix="/usr"):
+    rel = next(iter(case[3]))
+    path = case[2] / rel
+    data = json.loads(path.read_bytes())
+    data["concrete_specs"][name] = dict(name=name, version=version, external={"path": prefix})
+    path.write_text(json.dumps(data))
+    case[3][rel] = hashlib.sha256(path.read_bytes()).hexdigest()
+
+
+def test_system_glibc_uses_os_version(tmp_path):
+    case = setup_case(tmp_path)
+    add_external(case, "glibc", "2.34")
+    old, live = case[-2:]
+    old["os"]["glibc"] = live["os"]["glibc"] = "2.34"
+    assert not review(*case, compare(old, live))["hold"]
+    live["os"]["glibc"] = "2.35"
+    assert "glibc" in str(review(*case, compare(old, live))["hold"])
+    live["os"]["glibc"] = "2.34"
+    add_external(case, "glibc", "2.34", str(tmp_path))
+    assert review(*case, compare(old, live))["hold"]
+
+
+def test_cce_multiple_compatible_aliases_one_installation(tmp_path):
+    case = setup_case(tmp_path)
+    old, live = case[-2:]
+    for profile in (old, live):
+        flavors = profile["mpi_providers"][0]["flavors"]
+        flavors["cce@1.0"] = copy.deepcopy(flavors["cce@1"])
+    assert not review(*case, compare(old, live))["hold"]
+    flavors["cce@1.0"]["modules"] = ["different"]
+    assert review(*case, compare(old, live))["hold"]
+
+
+def test_cray_minimum_version():
+    fn = runpy.run_path(str(ROOT / "systems/blueback/review-scope.py"))["compatible_flavors"]
+    row = dict(flavor="cce@20.0", provider_family="platform", prefix="/ofi/cray/20.0")
+    for family, version, allowed in (("cce", "21.0.1", True), ("cce", "19.0", False),
+                                     ("gcc", "21.0", False), ("cce", "20", True)):
+        assert bool(fn([row], family, version, row["prefix"], [])) is allowed
+
+
+def test_ssl_refresh_requires_single_verified_system_record_and_rendered_offer(tmp_path):
+    case = setup_case(tmp_path)
+    old, live = case[-2:]
+    add_external(case, "openssl", "3.0.7")
+    for profile, version in ((old, "3.0.7"), (live, "3.0.9")):
+        profile["system_externals"].append(dict(name="openssl", prefix="/usr", version=version,
+                                                provider_family="system", detection={"confidence": "probed"}))
+    assert review(*case, compare(old, live))["hold"]
+    result = review(*case, compare(old, live), refresh=True)
+    assert not result["hold"] and "openssl@3.0.7 -> openssl@3.0.9" in str(result["replacements"])
+    check = runpy.run_path(str(ROOT / "systems/blueback/refresh-catalog.py"))["check_offers"]
+    check(result, case[1], case[0])
+    assert "openssl@3.0.9" in str(result["hold"])
+    path = case[1] / "common/packages.yaml"
+    data = yaml.safe_load(path.read_text())
+    data["packages"]["openssl"] = {"externals": [{"spec": "openssl@3.0.9", "prefix": "/usr"}]}
+    path.write_text(yaml.safe_dump(data))
+    result["hold"].clear()
+    check(result, case[1], case[0])
+    assert not result["hold"]
+    live["system_externals"][-1]["detection"]["confidence"] = "inferred"
+    assert review(*case, compare(old, live), refresh=True)["hold"]
+    live["system_externals"].pop()
+    assert review(*case, compare(old, live), refresh=True)["hold"]
+
+
+def test_refresh_binds_two_catalogs(tmp_path, monkeypatch):
+    setup = runpy.run_path(str(Path(__file__).with_name("test_blueback_restart.py")))["setup_pair"]
+    old, new, values = setup(tmp_path, monkeypatch)
+    functions = runpy.run_path(str(ROOT / "systems/blueback/check-restart.py"))
+    catalog = new / "catalog"
+    receipt = tmp_path / "refresh.json"
+    (catalog / "manifest.yaml").write_text("system: {name: blueback}\nrelease: fresh\n")
+    receipt.write_text(json.dumps(dict(status="READY", release="fresh", catalog=str(catalog.resolve()),
+                                      locks=functions["locks"](old, values),
+                                      reference=functions["digest"](old / "catalog"),
+                                      candidate=functions["digest"](catalog))))
+    monkeypatch.setenv("BB_REFERENCE_CATALOG", str(old / "catalog"))
+    monkeypatch.setenv("BB_CATALOG_RECEIPT", str(receipt))
+    monkeypatch.setenv("CATALOG", str(catalog))
+    monkeypatch.setenv("CATALOG_RELEASE", "fresh")
+    monkeypatch.setattr("sys.argv", ["check", "compare"])
+    functions["main"]()
+    (catalog / "manifest.yaml").write_text("changed")
+    with pytest.raises(ValueError, match="catalog refresh receipt"):
+        functions["main"]()

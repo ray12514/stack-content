@@ -99,7 +99,41 @@ def read_locks(root, locks):
     return locked, external_lanes, miniforge
 
 
-def review(values, catalog, root, locks, old, live, delta):
+
+def compatible_flavors(rows, family, version, prefix, modules):
+    # As in Composer, the version on a platform flavor is a lower bound.
+    def number(v):
+        require(re.fullmatch(r"\d+(?:\.\d+)*", v), f"Check compiler version {v}")
+        parts = [int(x) for x in v.split(".")]
+        while parts and parts[-1] == 0:
+            parts.pop()
+        return tuple(parts)
+    matches = []
+    for row in rows:
+        ref = row.get("flavor") or row.get("compiler") or ""
+        provider, _, minimum = ref.partition("@")
+        if (provider != family or row.get("prefix") != prefix or
+                (modules and row.get("modules") != modules)):
+            continue
+        if minimum and minimum != version:
+            if row.get("provider_family") != "platform" or number(minimum) > number(version):
+                continue
+        matches.append(row)
+    return matches
+
+
+def installation(row):
+    return json.dumps({k: v for k, v in row.items() if k != "flavor"}, sort_keys=True)
+
+
+def system_ssl(live, prefix, modules):
+    return [r for r in live.get("system_externals", [])
+            if r.get("name") == "openssl" and r.get("prefix") == prefix
+            and (r.get("modules") or []) == modules and r.get("provider_family") == "system"
+            and (r.get("detection") or {}).get("confidence") == "probed"]
+
+
+def review(values, catalog, root, locks, old, live, delta, *, refresh=False):
     locked, external_lanes, miniforge = read_locks(root, locks)
     prior, now = records(old), records(live)
     hold, notes, checked = [], [], []
@@ -118,6 +152,8 @@ def review(values, catalog, root, locks, old, live, delta):
     selections = set()
     mpi_scopes = set()
     mpi_prefix = {}
+    selected_flavors = {}
+    replacements = []
     for side, family in (("shared", "gcc"), ("platform", "cce")):
         surface = values[side]
         compiler = surface["compiler"]
@@ -136,10 +172,18 @@ def review(values, catalog, root, locks, old, live, delta):
                 mpi_scopes.add(scope)
                 target = matches[0].get("prefix")
                 mpi_prefix[family] = target
-                flavors = [row for row in prior[key] if row.get("prefix") == target
-                           and row.get("flavor", row.get("compiler", "")).split("@")[0] == family]
-                if len(flavors) != 1 or not target:
-                    hold.append(f"{family} MPI flavor not uniquely tied to {target}")
+                version = str(surface["compiler"]["version"])
+                chain = matches[0].get("modules") or []
+                flavors = compatible_flavors(prior[key], family, version, target, chain)
+                observed = compatible_flavors(now[key], family, version, target, chain)
+                if len({installation(r) for r in flavors}) != 1 or not target:
+                    hold.append(f"{family}@{version} needs one compatible MPI installation at {target}")
+                elif {installation(r) for r in observed} != {installation(r) for r in flavors}:
+                    hold.append(f"{family}@{version} native MPI installation changed at {target}")
+                else:
+                    selected_flavors[(key, target)] = flavors
+                    notes.append(f"{family}@{version} verified at {target} with " +
+                                 ", ".join(r.get("flavor", family) for r in observed))
                 if any("cray-mpich-abi" in m for m in matches[0].get("modules") or []):
                     hold.append(f"{family} selected an ABI compatibility module")
     roles = []
@@ -228,7 +272,31 @@ def review(values, catalog, root, locks, old, live, delta):
         name = label(pair)
         if prefix and (not Path(prefix).is_absolute() or not Path(prefix).is_dir()):
             hold.append(f"{name} prefix not visible on login: {prefix}")
+        if pair[0] == "glibc":
+            # Inspector reports host libc in os.glibc, not system_externals.
+            if (prefix in ("/", "/usr") and not modules and
+                    str(old["os"].get("glibc")) == pair[1] == str(live["os"].get("glibc"))):
+                checked.append(f"{name} {prefix} | os.glibc")
+                if check and before == len(hold):
+                    check["status"] = "MATCH"
+            else:
+                hold.append(f"{name} {prefix}: check OS glibc {old['os'].get('glibc')} -> "
+                            f"{live['os'].get('glibc')} or non-system prefix in {source}")
+            continue
         rows = [r for r in prior[pair] if not prefix or str(r.get("prefix", "")).rstrip("/") == prefix.rstrip("/")]
+        if pair[0] == "openssl" and check and refresh and not any(r in now[pair] for r in rows):
+            options = system_ssl(live, prefix, modules)
+            if (len(rows) == len(options) == 1 and prefix == "/usr" and not modules
+                    and rows[0].get("provider_family") == "system"
+                    and rows[0].get("variants") == options[0].get("variants")
+                    and len(hold) == before):
+                replacement = label(identity(options[0]))
+                check["status"] = "REPLACEMENT"
+                check["candidate"] = replacement
+                replacements.append(f"{name} -> {replacement} {prefix} | {source}")
+                continue
+        if (pair, prefix) in selected_flavors:
+            rows = selected_flavors[pair, prefix]
         if pair[0] == "cray-mpich" and check:
             for lane in check["lanes"]:
                 if prefix != mpi_prefix.get(lane.split("/")[0]):
@@ -253,6 +321,9 @@ def review(values, catalog, root, locks, old, live, delta):
                 hold.append(f"{name} provider prefix not visible on login")
             selected.add(json.dumps(row, sort_keys=True))
             desc = " ".join(filter(None, (name, row.get("flavor"), row.get("prefix"))))
+            if (pair, prefix) in selected_flavors:
+                checked.append(desc + " | " + " ".join(row.get("modules") or []))
+                continue
             if row not in now[pair]:
                 choices = [r for r in now[pair] if r.get("flavor") == row.get("flavor")
                            and r["section"] == row["section"]]
@@ -280,7 +351,7 @@ def review(values, catalog, root, locks, old, live, delta):
                              row.get("flavor", "") + " " + row.get("prefix", ""))
     core = [f"{lane} Miniforge: {', '.join(sorted(miniforge[lane])) or 'not recorded'}"
             for lane in ("gcc/core", "cce/core")]
-    return {"locked_checks": checks, "core": core, "runtime": sorted(runtime),
+    return {"replacements": replacements, "locked_checks": checks, "core": core, "runtime": sorted(runtime),
             "roles": roles, "offered_only": sorted(set(offered)),
             "hold": sorted(set(hold)), "matching": sorted(set(checked)),
             "notes": sorted(set(notes)), "external_lanes": {

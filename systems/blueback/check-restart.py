@@ -342,7 +342,17 @@ def main():
     if args.action == "review-legacy":
         review_legacy(root, Path(env["CATALOG"]), Path(env["BASELINE_VALUES"]))
         return
-    old, hashes, path = baseline(root, Path(env["CATALOG"]), Path(env["BASELINE_VALUES"]))
+    catalog = Path(env["CATALOG"])
+    reference = Path(env.get("BB_REFERENCE_CATALOG", env["CATALOG"]))
+    old, hashes, path = baseline(root, reference, Path(env["BASELINE_VALUES"]))
+    if reference.resolve() != catalog.resolve():
+        receipt = json.loads(Path(env["BB_CATALOG_RECEIPT"]).read_text())
+        require(receipt["status"] == "READY" and receipt["locks"] == hashes and
+                receipt["reference"] == digest(reference) and
+                receipt["catalog"] == str(catalog.resolve()) and
+                receipt["candidate"] == digest(catalog) and
+                receipt["release"] == env["CATALOG_RELEASE"],
+                "catalog refresh receipt does not match this session")
     if args.action == "selections":
         selections(old)
         return
