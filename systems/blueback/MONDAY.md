@@ -7,6 +7,8 @@
 | Built GCC | `gcc/core` | `gcc/common` | `gcc/serial` | `gcc/mpi-cray-mpich` |
 | External CCE | `cce/core` | `cce/common` | `cce/serial` | `cce/mpi-cray-mpich` |
 
+**Step 3 reported changes?** [Check the selected providers](#check-the-selected-providers) without repeating the probe.
+
 **Stopped at `input_digests` or a missing `commit` in step 2?** [Start at retained input recovery](#retained-input-recovery).
 
 **Already cloned and stopped at `import yaml`?** Go directly to [Python recovery](#python-recovery). Keep the checked-out commits.
@@ -93,7 +95,7 @@ The three pins are filled in. Content may have one additional commit updating th
   export GIT_TERMINAL_PROMPT=0 GIT_ASKPASS=false
   names=(stack-content stack-composer cluster-inspector)
   branches=(codex/cse-trial-closure-restart codex/recovery-hardening codex/simplified-render-plan)
-  pins=(a7460b919399654086e84b1158907d90a2224264 aa8e4ee20ed23f8dcc0a0bd62734c39d15e6c195 244810616d3725321a672bd0376422b54d8c4242)
+  pins=(1992976617ea8af23518fb36458a7734da007e57 aa8e4ee20ed23f8dcc0a0bd62734c39d15e6c195 244810616d3725321a672bd0376422b54d8c4242)
   mkdir -p "$(dirname "$BB_RUN")"
   if [[ ! -e $BB_RUN ]]; then mkdir "$BB_RUN"; fi
   [[ -d $BB_RUN && -O $BB_RUN && ! -L $BB_RUN && ! -e $BB_RUN/new-session ]] ||
@@ -109,6 +111,11 @@ The three pins are filled in. Content may have one additional commit updating th
       { echo "STOP — unexpected checkout $dir. See Recovery."; exit 1; }
     head=$(git -C "$dir" rev-parse HEAD)
     pin=${pins[i]}
+    if [[ $i = 0 && -s $BB_RUN/sources.txt ]]; then
+      case "$head" in
+        a7460b919399654086e84b1158907d90a2224264|215fc922894cbc03a03d6a9b98d123276f7b72b2) pin="$head" ;;
+      esac
+    fi
     if [[ $i = 0 && -f $BB_RUN/sources.txt ]]; then
       case "$head" in
         20733b49efed1dad002995951e8da1daf01bd2f3|8c87e9e97ec03de3fe19d913cd76f83fdf76edd9|fdd7b12d47c8df97e5035b82d6f7812674838c5c|5f2caf788289f8330f9580f1bb52bfa7e0e55c52|41c64ecdbc6007799bf0b7d129ac6da5ca22724c)
@@ -165,7 +172,7 @@ This block updates only the clean candidate Content checkout if necessary. It pr
   dir="$BB_RUN/stack-content"
   record="$BB_RUN/sources.txt"
   branch=codex/cse-trial-closure-restart
-  pin=a7460b919399654086e84b1158907d90a2224264
+  pin=1992976617ea8af23518fb36458a7734da007e57
   url=https://github.com/ray12514/stack-content.git
   [[ -s $record && ! -L $record && ! -L $dir && -d $dir/.git &&
      $(git -C "$dir" remote get-url origin) = "$url" &&
@@ -176,7 +183,7 @@ This block updates only the clean candidate Content checkout if necessary. It pr
   head=$(git -C "$dir" rev-parse HEAD)
   saved=$(awk '$1=="stack-content" {print $2}' "$record")
   case "$saved" in
-    20733b49efed1dad002995951e8da1daf01bd2f3|8c87e9e97ec03de3fe19d913cd76f83fdf76edd9|fdd7b12d47c8df97e5035b82d6f7812674838c5c|5f2caf788289f8330f9580f1bb52bfa7e0e55c52|41c64ecdbc6007799bf0b7d129ac6da5ca22724c)
+    a7460b919399654086e84b1158907d90a2224264|215fc922894cbc03a03d6a9b98d123276f7b72b2|20733b49efed1dad002995951e8da1daf01bd2f3|8c87e9e97ec03de3fe19d913cd76f83fdf76edd9|fdd7b12d47c8df97e5035b82d6f7812674838c5c|5f2caf788289f8330f9580f1bb52bfa7e0e55c52|41c64ecdbc6007799bf0b7d129ac6da5ca22724c)
       [[ $head = "$saved" || $head = "$pin" ]] || stop_bb 'Content differs from the recorded commit.'
       if [[ $head != "$pin" ]]; then
         export GIT_TERMINAL_PROMPT=0 GIT_ASKPASS=false
@@ -359,7 +366,77 @@ Run Cluster Inspector from the old session. This writes a new system fragment an
 bash "$BB_RUN/stack-content/systems/blueback/restart.sh" probe
 ```
 
-**Read the comparison before continuing.** A REVIEW result is a deliberate pause. Check the reported directory for `delta.json` and compare `profile.yaml` with the retained profile. A new compiler or MPI version alone is fine if the old records, selected chains and prefixes still match. For changed or missing selections, stop before step 4 and follow Recovery. An optional section absent on both sides can be UNVERIFIED. Record whether it matters for this CPU trial. For suspected hardware drift probe the affected node classes separately. A failed probe or invalid profile is a stop.
+**Read the comparison before continuing.** Use [Check the selected providers](#check-the-selected-providers) below for the scope decision. A REVIEW result is a deliberate pause. Check the reported directory for `delta.json` and compare `profile.yaml` with the retained profile. A new compiler or MPI version alone is fine if the old records, selected chains and prefixes still match. For changed or missing selections, stop before step 4 and follow Recovery. An optional section absent on both sides can be UNVERIFIED. Record whether it matters for this CPU trial. For suspected hardware drift probe the affected node classes separately. A failed probe or invalid profile is a stop.
+
+### Check the selected providers
+
+**Already ran the Step 3 probe? Start here.** A changed inventory count does not tell you which selected providers changed. Copy this block once from a Blueback Bash login. It reuses your completed probe and previous session. If several comparisons exist, select the one whose directory was printed by Step 3.
+
+The block gets a pinned review helper through approved Git intake if needed. It leaves the three checkout revisions, catalog and workspace unchanged. No new probe, job, install or solve runs. Keep all output private. The review includes the GCC seed, external CCE, both Cray MPICH flavors, common and platform scopes, runtime dependencies and external records in the eight prior locks. A built GCC is checked through its seed and MPI selection.
+
+```bash
+(
+  set -eo pipefail
+  umask 077
+  export BB_RUN="${BB_RUN:-$HOME/STACK_TESTING/blueback-closure-20261214}"
+  [[ -s $BB_RUN/previous-session ]] || { echo 'STOP — check the run directory and accepted baseline.'; exit 1; }
+  source "$(cat "$BB_RUN/previous-session")"
+  if [[ -r $BB_RUN/reviewed-tools.sh ]]; then source "$BB_RUN/reviewed-tools.sh"; fi
+  umask 077
+  export PYTHONDONTWRITEBYTECODE=1 GIT_TERMINAL_PROMPT=0 GIT_ASKPASS=false
+  dir="$BB_RUN/stack-content"
+  saved=$(awk '$1=="stack-content" {print $2}' "$BB_RUN/sources.txt")
+  head=$(git -C "$dir" rev-parse HEAD)
+  dirty=$(git -C "$dir" status --porcelain)
+  [[ $SYSTEM_NAME = blueback && $head = "$saved" && -z $dirty ]] ||
+    { echo 'STOP — check the retained session and source record.'; exit 1; }
+  sha256sum -c "$BB_RUN/old.sha256"
+  sha256sum -c "$BB_RUN/tools.sha256"
+  shopt -s nullglob
+  probes=()
+  for p in "$BB_RUN"/probe.*; do
+    if [[ -s $p/delta.json && -s $p/profile.yaml ]]; then probes+=("$p"); fi
+  done
+  case ${#probes[@]} in
+    0) echo 'STOP — no complete comparison. Check BB_RUN and the original step 3 result.'; exit 1 ;;
+    1) probe=${probes[0]} ;;
+    *) PS3='Number of the completed Step 3 probe to review: '
+       select probe in "${probes[@]}"; do
+         [[ -n $probe ]] && break
+       done </dev/tty ;;
+  esac
+  [[ -n ${probe:-} ]] || { echo 'No probe selected.'; exit 1; }
+  echo "Reviewing $probe"
+  "$INSPECTOR/cluster-inspector" verify "$probe/profile.yaml"
+  id=1992976617ea8af23518fb36458a7734da007e57
+  blob=3694eb7275f90684e0c493ada0cfa27732bb4ac7
+  helper="$BB_RUN/review-scope-$blob.py"
+  if [[ ! -f $helper ]]; then
+    if ! git -C "$dir" cat-file -e "$id^{commit}" 2>/dev/null; then
+      git -C "$dir" -c credential.helper= fetch --no-tags \
+        https://github.com/ray12514/stack-content.git refs/heads/codex/cse-trial-closure-restart
+    fi
+    tmp=$(mktemp "$BB_RUN/helper.XXXXXX")
+    git -C "$dir" show "$id:systems/blueback/review-scope.py" > "$tmp"
+    [[ $(git hash-object --no-filters "$tmp") = "$blob" ]] || { echo 'STOP — helper digest mismatch.'; exit 1; }
+    mv "$tmp" "$helper"
+  fi
+  [[ ! -L $helper && $(git hash-object --no-filters "$helper") = "$blob" ]] ||
+    { echo 'STOP — check the saved helper.'; exit 1; }
+  if [[ -f $BB_RUN/scope-review.path ]]; then
+    mv "$BB_RUN/scope-review.path" "$(mktemp "$BB_RUN/prior-review.XXXXXX")"
+  fi
+  "$CSE_PYTHON" -B "$helper" "$probe"
+)
+```
+
+**Read the first status heading.**
+
+- **SELECTED RECORDS MATCH** — the observed records still cover the mapped CPU selections. Inspect the other changes and continue with [the previous module entrances](#check-the-previous-module-entrances) below. If the recorded module chains and prefixes work and no relevant gap remains, use the unchanged catalog in step 4. An unused new compiler, an unrelated MPI flavor or an unused GPU toolkit change alone does not require a new catalog.
+- **HOLD** — read the lines under *Review before proceeding*. A missing or changed selected entry, a prefix unavailable on the login node or an external the helper cannot map needs investigation. An unmapped external is not proof of removal. Compare its exact name, version, prefix and modules with the lane's retained lock and scope. Resolve module hierarchy issues in the recorded programming environment first. If a selected provider has actually changed, use [Recovery](#recovery) and review a new catalog revision. Preserve the old one.
+- The node records were reused. No compute or APU probe is needed just to identify provider changes. Recheck a node class if hardware or node-specific paths are in doubt. This comparison cannot certify execution, MPI transport or a future dependency graph. Check new externals after concretization in step 6.
+
+The private directory printed at the end contains `catalog-addendum.md` and `scope.json`. It records the scope, evidence hashes, retained matches, exceptions and unresolved items. Add your module-check outcome and any review decisions to the trial record. A matching report is copied to restricted evidence in step 4.
 
 ### Check the previous module entrances
 
@@ -480,6 +557,11 @@ Verify the proposed names, node types, target and job count. Resume from this ne
   install -d -m 2770 -g "$CSE_GROUP" "$BUILD_RELEASE_ROOT" "$BUILDCACHE_ROOT" \
     "$BUILD_EVIDENCE" "$BUILD_EVIDENCE/inputs"
   cp "$BB_RUN"/{sources.txt,tools.sha256,baseline.txt,old.sha256} "$BUILD_EVIDENCE/"
+  if [[ -s $BB_RUN/scope-review.path ]]; then
+    report=$(cat "$BB_RUN/scope-review.path")
+    [[ $report = "$BB_RUN"/scope-review.* && -d $report && ! -L $report ]] || exit 1
+    cp "$report"/{scope.json,catalog-addendum.md} "$BUILD_EVIDENCE/"
+  fi
   for item in "$BB_RUN/reviewed-baseline.json" "$BB_RUN"/sources.before-*.txt; do
     if [[ -f $item ]]; then cp "$item" "$BUILD_EVIDENCE/"; fi
   done
