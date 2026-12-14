@@ -111,7 +111,7 @@ The three pins are filled in. Content may have one additional commit updating th
   export GIT_TERMINAL_PROMPT=0 GIT_ASKPASS=false
   names=(stack-content stack-composer cluster-inspector)
   branches=(codex/cse-trial-closure-restart codex/recovery-hardening codex/simplified-render-plan)
-  pins=(cf188fbc837b0b791d348246d8b919f8811c54c6 aa8e4ee20ed23f8dcc0a0bd62734c39d15e6c195 244810616d3725321a672bd0376422b54d8c4242)
+  pins=(044039888d3579d1b7e9a6eed5e89f9979db2a1b aa8e4ee20ed23f8dcc0a0bd62734c39d15e6c195 244810616d3725321a672bd0376422b54d8c4242)
   mkdir -p "$(dirname "$BB_RUN")"
   if [[ ! -e $BB_RUN ]]; then mkdir "$BB_RUN"; fi
   [[ -d $BB_RUN && -O $BB_RUN && ! -L $BB_RUN && ! -e $BB_RUN/new-session ]] ||
@@ -129,7 +129,7 @@ The three pins are filled in. Content may have one additional commit updating th
     pin=${pins[i]}
     if [[ $i = 0 && -s $BB_RUN/sources.txt ]]; then
       case "$head" in
-        ab862d95995f2cac97e3b97d7871ba4031aadcc9|c73717b2c18ee9325e2d504223fdf8d7d6f44114|6e91212c96ac21d4aecd3b25420e45fdf99d1b9d|10c3edc215c30e80886f8b9f07851f4f1e6d8028|a7460b919399654086e84b1158907d90a2224264|215fc922894cbc03a03d6a9b98d123276f7b72b2|1992976617ea8af23518fb36458a7734da007e57|de5c573f28090e5dc74fbc09207d9ad2f75cd74a) pin="$head" ;;
+        cf188fbc837b0b791d348246d8b919f8811c54c6|ab862d95995f2cac97e3b97d7871ba4031aadcc9|c73717b2c18ee9325e2d504223fdf8d7d6f44114|6e91212c96ac21d4aecd3b25420e45fdf99d1b9d|10c3edc215c30e80886f8b9f07851f4f1e6d8028|a7460b919399654086e84b1158907d90a2224264|215fc922894cbc03a03d6a9b98d123276f7b72b2|1992976617ea8af23518fb36458a7734da007e57|de5c573f28090e5dc74fbc09207d9ad2f75cd74a) pin="$head" ;;
       esac
     fi
     if [[ $i = 0 && -f $BB_RUN/sources.txt ]]; then
@@ -188,7 +188,7 @@ This block updates only the clean candidate Content checkout if necessary. It pr
   dir="$BB_RUN/stack-content"
   record="$BB_RUN/sources.txt"
   branch=codex/cse-trial-closure-restart
-  pin=cf188fbc837b0b791d348246d8b919f8811c54c6
+  pin=044039888d3579d1b7e9a6eed5e89f9979db2a1b
   url=https://github.com/ray12514/stack-content.git
   [[ -s $record && ! -L $record && ! -L $dir && -d $dir/.git &&
      $(git -C "$dir" remote get-url origin) = "$url" &&
@@ -199,7 +199,7 @@ This block updates only the clean candidate Content checkout if necessary. It pr
   head=$(git -C "$dir" rev-parse HEAD)
   saved=$(awk '$1=="stack-content" {print $2}' "$record")
   case "$saved" in
-    ab862d95995f2cac97e3b97d7871ba4031aadcc9|c73717b2c18ee9325e2d504223fdf8d7d6f44114|6e91212c96ac21d4aecd3b25420e45fdf99d1b9d|10c3edc215c30e80886f8b9f07851f4f1e6d8028|1992976617ea8af23518fb36458a7734da007e57|de5c573f28090e5dc74fbc09207d9ad2f75cd74a|a7460b919399654086e84b1158907d90a2224264|215fc922894cbc03a03d6a9b98d123276f7b72b2|20733b49efed1dad002995951e8da1daf01bd2f3|8c87e9e97ec03de3fe19d913cd76f83fdf76edd9|fdd7b12d47c8df97e5035b82d6f7812674838c5c|5f2caf788289f8330f9580f1bb52bfa7e0e55c52|41c64ecdbc6007799bf0b7d129ac6da5ca22724c)
+    cf188fbc837b0b791d348246d8b919f8811c54c6|ab862d95995f2cac97e3b97d7871ba4031aadcc9|c73717b2c18ee9325e2d504223fdf8d7d6f44114|6e91212c96ac21d4aecd3b25420e45fdf99d1b9d|10c3edc215c30e80886f8b9f07851f4f1e6d8028|1992976617ea8af23518fb36458a7734da007e57|de5c573f28090e5dc74fbc09207d9ad2f75cd74a|a7460b919399654086e84b1158907d90a2224264|215fc922894cbc03a03d6a9b98d123276f7b72b2|20733b49efed1dad002995951e8da1daf01bd2f3|8c87e9e97ec03de3fe19d913cd76f83fdf76edd9|fdd7b12d47c8df97e5035b82d6f7812674838c5c|5f2caf788289f8330f9580f1bb52bfa7e0e55c52|41c64ecdbc6007799bf0b7d129ac6da5ca22724c)
       [[ $head = "$saved" || $head = "$pin" ]] || stop_bb 'Content differs from the recorded commit.'
       if [[ $head != "$pin" ]]; then
         export GIT_TERMINAL_PROMPT=0 GIT_ASKPASS=false
@@ -524,7 +524,7 @@ The block retrieves a pinned helper through approved Git intake if needed. It le
   [[ -n ${probe:-} ]] || { echo 'No probe selected.'; exit 1; }
   echo "Reviewing $probe"
   "$INSPECTOR/cluster-inspector" verify "$probe/profile.yaml"
-  id=cf188fbc837b0b791d348246d8b919f8811c54c6
+  id=044039888d3579d1b7e9a6eed5e89f9979db2a1b
   blob=76a91d6bdfe698fdc3e44579f7fe486ff89737b9
   helper="$BB_RUN/review-scope-$blob.py"
   if [[ ! -f $helper ]]; then
@@ -560,6 +560,8 @@ The private directory printed at the end contains `catalog-addendum.md` and `sco
 
 ### Refresh the catalog and concretize
 
+**Stopped at “Need exactly one verified recipe directory”?** Paste the block below once in the same login. Skip the private log, compiler setup and earlier steps. A previously verified catalog is rechecked in place. This retry looks for the local Spack package recipes and continues automatically when the pin verifies. It never fetches recipes. The Git fetch in this block gets the revised workflow only.
+
 **Stopped at “gcc/common needs gcc…” or the same message in multiple lanes?** Retry only the block below. It rechecks the completed catalog and old locks without running Inspector discovery or rendering the catalog again. Leave the original receipt and all files in place. The prior hold is archived before the new review is saved. [Find the private log](#find-the-private-log) if needed.
 
 **Start here after the clean probe.** This block sets `blueback-trial-002` and `blueback-catalog-002` even if the previous date-based trial variable is still set. Stay in that same Bash login. Copy the entire block below once. No prompts, cleanup, module changes in the parent shell, Git pull or new probes are needed. The default run covers Steps 4–6. Each stage uses the same release pair. Keep the terminal connected for the solve.
@@ -577,7 +579,7 @@ The first lines labeled **PREVIOUS LOCKS** show the exact versions selected by t
     BB_RUN="$HOME/STACK_TESTING/blueback-closure-20261214"
   fi
   export BB_RUN="${BB_RUN:-$HOME/STACK_TESTING/$BB_NEW}"
-  export BB_COMMIT=cf188fbc837b0b791d348246d8b919f8811c54c6
+  export BB_COMMIT=044039888d3579d1b7e9a6eed5e89f9979db2a1b
   export GIT_TERMINAL_PROMPT=0 GIT_ASKPASS=false PYTHONDONTWRITEBYTECODE=1
   [[ $BB_RUN = /* && -O $BB_RUN && ! -L $BB_RUN && -s $BB_RUN/previous-session &&
      -s $BB_RUN/clean-probe.path && -z ${SPACK_ENV:-} ]] ||
@@ -656,19 +658,32 @@ The launcher prints its full path at the beginning and end. For the earlier atte
 | Saved GCC seed scope changed, or a selected GCC entry does not match | Compare the printed retained and candidate prefixes and modules. A same-version installation under a different prefix needs review. Keep the saved seed and catalog intact. |
 | OpenSSL absent, wrong prefix, or multiple possible records | Compare the printed versions and the clean profile’s `system_externals` locally. A command on PATH alone does not establish the development files. Keep the previous installation intact. Do not edit the snapshot or substitute another group’s build. |
 | glibc or MPI still on hold | Check the printed version and prefix or the recorded compiler family and exact module chain. The presence of a directory alone cannot resolve a conflict. Preserve the candidate for review. |
-| Recipe directory | Use [Recipe location](#recipe-location) below. |
+| Local Spack package recipes | Read the count and any rejection messages immediately above the stop. Use [Recipe location](#recipe-location) only if no copy verifies. |
 | Overlay review | Use [overlay recovery](../../pilots/cse-pilot/OVERLAY-RECOVERY.md) to inspect the affected paths. The solve will not run while unreviewed changes remain. Do not copy the old repository wholesale. |
 | Interrupted solve with unchanged inputs | Repeat the automated block. It checks the saved receipt and session and resumes through CSE Build. Do not remove a running job’s guard directory. An existing unrelated release or changed receipt needs a separate reviewed run. |
 | Unexpected external after solve | Preserve the locks and inspect `external-delta.json` and `changes.json` in the solve directory before any intake or build. |
 
 #### Recipe location
 
-Only if automatic local discovery fails, set the exact approved absolute directory containing `repo.yaml` and `packages/`. Paste this block, enter the directory once, then repeat the automated block. It still verifies the namespace, index, origin, pinned commit and clean checkout. No recipe download is performed.
+**What this check means.** The Spack executable, the builtin package recipes and the trial overlays are separate. Trial 002 requires a clean local [Spack Packages checkout](https://github.com/spack/spack-packages/tree/d4f7c711a6a42f1c4d551c8fd10fce9a11340a81) at `d4f7c711a6a42f1c4d551c8fd10fce9a11340a81` for `v2026.06.0`. The [index](https://github.com/spack/spack-packages/blob/d4f7c711a6a42f1c4d551c8fd10fce9a11340a81/spack-repo-index.yaml) points to `repos/spack_repo/builtin`. The [CSE cache layout](../../pilots/cse-pilot/templates/cse-build.j2#L427-L428) allows multiple [Spack repository caches](https://github.com/spack/spack/blob/v1.2.2/lib/spack/docs/repositories.rst#L128-L155).
+
+The launcher checks the previous operator and workspace locations, local tool paths, CSE cache directories and the standard user cache. It verifies repository identity, namespace, index, exact commit and Git cleanliness. A saved selection stays fixed on resume. Among equivalent verified copies, a recorded location takes priority over the login cache and then other caches. The restricted `recipe-selection.json` records that decision.
+
+| Output | Next action |
+|---|---|
+| `Selected` | None. The script continues. |
+| `No local recipe checkout found` | If the approved copy lives elsewhere, use the optional block below. If no copy exists, restore the approved checkout through tool intake before continuing. |
+| `Rejected` and zero verified | Read the path and reason on screen. Choose a clean copy at the required origin and commit. Preserve any local changes. Do not substitute the Spack executable directory, the trial overlays or a generated `.spack-env/repos` snapshot. |
+| `Saved recipe selection no longer verifies` | Restore the recorded path and pin before retrying. The launcher will not silently change recipes mid-run. |
+
+**Only for an approved checkout outside the search paths**, enter its absolute root or the directory containing the builtin `repo.yaml`. Return to [the Trial 002 block](#refresh-the-catalog-and-concretize). To clear a mistaken override, press Enter at this prompt.
 
 ```bash
-read -r -p 'Approved local builtin directory: ' BB_BUILTIN </dev/tty
+read -r -p 'Approved local spack-packages checkout or builtin directory: ' BB_BUILTIN </dev/tty
 export BB_BUILTIN
 ```
+
+**Why the old locks appear.** The eight old `spack.lock` files provide the compiler and dependency information used for hardening and the reference hashes used for comparison. Composer renders new `spack.yaml` files for Trial 002, and CSE Build concretizes those into eight new locks. An earlier catalog readiness message or a passing lock checksum does not mean a solve has run.
 
 ### Check the previous module entrances
 
