@@ -556,7 +556,6 @@ The first lines labeled **PREVIOUS LOCKS** show the exact versions selected by t
     { echo 'STOP — check the saved run directory and clean Step 3 probe.'; exit 1; }
   log=$(mktemp "$BB_RUN/catalog-run.XXXXXX")
   echo "Private log $log"
-  exec > >(tee -a "$log") 2>&1
   lock="$BB_RUN/refresh.running"
   mkdir "$lock" || { echo 'STOP — check the existing refresh run before retrying.'; exit 1; }
   trap 'rmdir "$lock"' EXIT
@@ -577,7 +576,7 @@ The first lines labeled **PREVIOUS LOCKS** show the exact versions selected by t
   [[ -f $src/.git && $(git -C "$src" rev-parse HEAD) = "$BB_COMMIT" &&
      -z $(git -C "$src" status --porcelain --untracked-files=all) ]] ||
     { echo 'STOP — check the pinned refresh checkout.'; exit 1; }
-  source "$src/systems/blueback/refresh.sh"
+  ( set -eo pipefail; source "$src/systems/blueback/refresh.sh" ) 2>&1 | tee -a "$log"
 )
 ```
 
