@@ -107,6 +107,8 @@ def review(values, catalog, root, locks, old, live, delta):
                     hold.append(f"{family} selected an ABI compatibility module")
     # Include both already locked externals and candidates exposed by selected scopes.
     external_lanes = defaultdict(set)
+    locked = set()
+    roles = []
     for rel, expected in locks.items():
         path = root / rel
         raw = path.read_bytes()
@@ -122,7 +124,32 @@ def review(values, catalog, root, locks, old, live, delta):
             if pair[0] == "cray-mpich" and prefix != mpi_prefix.get(lane.split("/")[0]):
                 hold.append(f"{lane} locked MPI prefix differs from the selected flavor: {prefix}")
             external_lanes[pair].add(lane)
+            locked.add((pair, str(prefix or "").rstrip("/")))
             requests.append((pair, dict(prefix=prefix, modules=ext.get("modules")), lane))
+    # Keep the explicit compiler and MPI choices even if a seed or runtime
+    # dependency is absent from some lock DAGs. Separate other offered packages.
+    for side in ("shared", "platform"):
+        surface = values[side]
+        compiler = surface["compiler"]
+        if side == "shared":
+            roles.append("Built compiler: " + label(identity(compiler)))
+            compiler = compiler["build_with"]
+        roles.append(("GCC seed: " if side == "shared" else "External platform compiler: ")
+                     + label(identity(compiler)))
+        roles.append(side + " MPI: " + label(identity(surface["mpi"])) + " " +
+                     str(mpi_prefix.get("gcc" if side == "shared" else "cce", "unknown")))
+    scopes = {values[side]["catalog_scopes"].get(k) for side in ("shared", "platform")
+              for k in ("compiler", "runtime_compiler", "mpi")}
+    active, offered = [], []
+    for pair, entry, scope in requests:
+        prefix = str(entry.get("prefix") or "").rstrip("/")
+        if (scope in scopes or scope in external_lanes.get(pair, set()) or
+                pair in required or pair[0] in {"libfabric", "cray-pmi"} or
+                (pair, prefix) in locked or (pair, "") in locked):
+            active.append((pair, entry, scope))
+        else:
+            offered.append(label(pair) + " " + prefix + " (" + scope + ")")
+    requests = active
     names = {k[0] for k, _, _ in requests}
     for name in ("libfabric", "cray-pmi"):
         if name not in names:
@@ -202,7 +229,8 @@ def review(values, catalog, root, locks, old, live, delta):
             if row not in prior[pair]:
                 notes.append("New or changed: " + label(pair) + " " +
                              row.get("flavor", "") + " " + row.get("prefix", ""))
-    return {"hold": sorted(set(hold)), "matching": sorted(set(checked)),
+    return {"roles": roles, "offered_only": sorted(set(offered)),
+            "hold": sorted(set(hold)), "matching": sorted(set(checked)),
             "notes": sorted(set(notes)), "external_lanes": {
                 label(k): sorted(v) for k, v in sorted(external_lanes.items())}}
 
@@ -235,18 +263,26 @@ def main():
              f"Previous trial {values['release']} | {result['checked_at']}",
              f"Observed profile {probe}", "Retained catalog " + result["catalog_digest"],
              "Observed SHA-256 " + result["observed_sha256"], "",
-             "This review covers selected catalog scopes and eight previous locks.",
+             "This review covers selected compiler and MPI scopes, their runtime dependencies and eight previous locks. Check the new locks for additional selections before intake.",
              "The inventory is not a complete current system snapshot. Node definitions were reused.",
              "Login profile comparison only. Module loading, compiler execution and two-node MPI remain separate checks."]
-    for title, field in (("Review before proceeding", "hold"), ("Matching selections", "matching"),
+    for title, field in (("Trial compilers and MPI", "roles"), ("Review before proceeding", "hold"),
+                         ("Matching selections", "matching"), ("Catalog offers outside the previous locks", "offered_only"),
                          ("Other inventory changes", "notes")):
         lines += ["", "## " + title, ""] + ["- " + row for row in result[field] or ["None"]]
     (report / "catalog-addendum.md").write_text("\n".join(lines) + "\n")
-    print("\n".join(lines))
+    print(state)
+    for line in result["roles"]:
+        print(line)
+    for pair, lanes in result["external_lanes"].items():
+        print("LOCKED", pair, " ".join(lanes))
+    for reason in result["hold"]:
+        print("HOLD", reason)
+    print("Catalog-only offers and unrelated inventory changes are listed separately in catalog-addendum.md.")
     print("Private evidence:", report)
     if not result["hold"]:
         (run / "scope-review.path").write_text(str(report) + "\n")
-        print("Proceed to the previous module entrance checks. Review all notes before step 4.")
+        print("Check the previous module entrances before step 4. This does not certify execution.")
     return int(bool(result["hold"]))
 
 

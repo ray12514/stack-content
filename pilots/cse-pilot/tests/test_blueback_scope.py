@@ -44,7 +44,7 @@ def setup_case(tmp_path):
         prefix.mkdir()
         mpi["flavors"][family + "@1"] = dict(prefix=str(prefix), modules=["native/" + family])
         interface = dict(name="cray-mpich", version="8.1", prefix=str(prefix))
-        values[side] = dict(compiler=compiler if side == "platform" else {"build_with": compiler},
+        values[side] = dict(compiler=compiler if side == "platform" else {"name": "gcc", "version": "14", "build_with": compiler},
                             mpi=interface, catalog_scopes={
                                 "compiler": scope(side, [compiler]), "mpi": scope(side + "-mpi", [interface, pmi])})
         for lane in ("core", "common", "serial", "mpi-cray-mpich"):
@@ -54,6 +54,10 @@ def setup_case(tmp_path):
             node = interface if lane.startswith("mpi") else compiler
             path.write_text(json.dumps(dict(concrete_specs={"x": dict(
                 node, external=dict(path=node["prefix"]))})))
+            if lane == "common":
+                data = json.loads(path.read_text())
+                data["concrete_specs"]["curl"] = dict(name="curl", version="1", external=dict(path=str(tmp_path)))
+                path.write_text(json.dumps(data))
             locks[rel] = hashlib.sha256(path.read_bytes()).hexdigest()
     mpi["flavors"]["unused@2"] = dict(prefix="/unused")
     return values, catalog, tmp_path, locks, old, copy.deepcopy(old)
@@ -108,3 +112,23 @@ def test_lock_mutation_stops(tmp_path):
     (tmp_path / next(iter(case[3]))).write_text("{}")
     with pytest.raises(ValueError, match="Lock changed"):
         review(*case, compare(*case[-2:]))
+
+
+def test_unused_common_offer_is_separate_but_seed_stays_required(tmp_path):
+    case = setup_case(tmp_path)
+    _, catalog, _, locks, old, live = case
+    path = catalog / "common/packages.yaml"
+    packages = yaml.safe_load(path.read_text())
+    packages["packages"]["unused"] = dict(externals=[dict(spec="unused@1", prefix=str(tmp_path))])
+    path.write_text(yaml.safe_dump(packages))
+    live["system_externals"].pop()
+    # The built compiler is not the seed compiler.
+    result = review(*case, compare(old, live))
+    assert not result["hold"]
+    assert "unused@1" in str(result["offered_only"])
+    assert "curl@1" in result["external_lanes"]
+    assert "GCC seed: gcc@1" in result["roles"]
+    assert "Built compiler: gcc@14" in result["roles"]
+    assert "External platform compiler: cce@1" in result["roles"]
+    live["compiler_providers"].pop(0)
+    assert review(*case, compare(old, live))["hold"]
