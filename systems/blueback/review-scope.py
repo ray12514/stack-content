@@ -1,0 +1,257 @@
+"""Read-only Blueback CPU scope review. Reports stay in the private run."""
+from collections import defaultdict
+from datetime import datetime, timezone
+from pathlib import Path
+import hashlib
+import json
+import os
+import re
+import runpy
+import sys
+import tempfile
+
+import yaml
+
+
+def require(ok, message):
+    if not ok:
+        raise ValueError(message)
+
+
+def sha(path):
+    return hashlib.sha256(path.read_bytes()).hexdigest()
+
+
+def load(path):
+    data = yaml.safe_load(path.read_bytes())
+    require(isinstance(data, dict), f"Expected a mapping in {path}")
+    return data
+
+
+def identity(row):
+    return str(row["name"]), str(row["version"])
+
+
+def label(pair):
+    return "@".join(pair)
+
+
+def records(profile):
+    # Compare a single Cray MPICH flavor, retaining product-wide compatibility.
+    data = defaultdict(list)
+    for section in ("compiler_providers", "mpi_providers", "system_externals"):
+        for row in profile.get(section) or []:
+            base = dict(row, section=section)
+            flavors = base.pop("flavors", {})
+            if flavors:
+                for ref, flavor in flavors.items():
+                    data[identity(row)].append(dict(base, flavor=ref, **flavor))
+            else:
+                data[identity(row)].append(base)
+    for k in ("userspace", "drivers"):
+        for row in profile["fabric"].get(k) or []:
+            data[identity(row)].append(dict(row, section="fabric." + k))
+    return data
+
+
+def scope_externals(catalog, values):
+    scopes = [values["catalog_scopes"], values["shared"]["catalog_scopes"],
+              values["platform"]["catalog_scopes"]]
+    requests = []
+    for rel in sorted({x for group in scopes for x in group.values() if x}):
+        path = (catalog / rel / "packages.yaml").resolve()
+        require(catalog.resolve() in path.parents, "Unexpected catalog scope path")
+        packages = load(path).get("packages") or {}
+        for name, pkg in packages.items():
+            if not isinstance(pkg, dict):
+                continue
+            for ext in pkg.get("externals") or []:
+                match = re.match(r"^([\w.-]+)@=?([\w.-]+)(?=[+~%\s^]|$)", ext["spec"])
+                require(match and match[1] == name, f"Review external spec in {rel}: {ext['spec']}")
+                requests.append((match.groups(), ext, rel))
+    return requests
+
+
+def review(values, catalog, root, locks, old, live, delta):
+    prior, now = records(old), records(live)
+    hold, notes, checked = [], [], []
+    for key, status in delta.items():
+        if status != "MATCH" and key not in {"compiler_providers", "mpi_providers",
+                                               "system_externals", "gpu_toolkit_modules"}:
+            hold.append(f"{key} {status}")
+    requests = scope_externals(catalog, values)
+    selected = set()
+    required = set()
+    mpi_prefix = {}
+    for side, family in (("shared", "gcc"), ("platform", "cce")):
+        surface = values[side]
+        compiler = surface["compiler"]
+        if side == "shared":
+            compiler = compiler["build_with"]
+        for kind, record in (("compiler", compiler), ("mpi", surface["mpi"])):
+            key = identity(record)
+            scope = surface["catalog_scopes"][kind]
+            matches = [e for k, e, s in requests if k == key and s == scope]
+            if not scope or len(matches) != 1:
+                hold.append(f"{side} {kind} scope ambiguous or missing: {label(key)}")
+                continue
+            required.add(key)
+            if kind == "mpi":
+                target = matches[0].get("prefix")
+                mpi_prefix[family] = target
+                flavors = [row for row in prior[key] if row.get("prefix") == target
+                           and row.get("flavor", row.get("compiler", "")).split("@")[0] == family]
+                if len(flavors) != 1 or not target:
+                    hold.append(f"{family} MPI flavor not uniquely tied to {target}")
+                if any("cray-mpich-abi" in m for m in matches[0].get("modules") or []):
+                    hold.append(f"{family} selected an ABI compatibility module")
+    # Include both already locked externals and candidates exposed by selected scopes.
+    external_lanes = defaultdict(set)
+    for rel, expected in locks.items():
+        path = root / rel
+        raw = path.read_bytes()
+        require(hashlib.sha256(raw).hexdigest() == expected, f"Lock changed: {rel}")
+        for node in json.loads(raw)["concrete_specs"].values():
+            ext = node.get("external")
+            if not ext:
+                continue
+            pair = identity(node)
+            require(isinstance(ext, dict), f"Review external format for {label(pair)}")
+            prefix = ext.get("path") or ext.get("prefix")
+            lane = "/".join(Path(rel).parts[1:3])
+            if pair[0] == "cray-mpich" and prefix != mpi_prefix.get(lane.split("/")[0]):
+                hold.append(f"{lane} locked MPI prefix differs from the selected flavor: {prefix}")
+            external_lanes[pair].add(lane)
+            requests.append((pair, dict(prefix=prefix, modules=ext.get("modules")), lane))
+    names = {k[0] for k, _, _ in requests}
+    for name in ("libfabric", "cray-pmi"):
+        if name not in names:
+            hold.append(f"No retained external for {name}")
+    if not external_lanes:
+        hold.append("No external records in retained locks")
+    for pair in required:
+        if pair[0] == "cray-mpich" and pair not in external_lanes:
+            hold.append(f"No locked external {label(pair)}")
+    for family in ("gcc", "cce"):
+        mpi = values["shared" if family == "gcc" else "platform"]["mpi"]
+        if family + "/mpi-cray-mpich" not in external_lanes[identity(mpi)]:
+            hold.append(f"{family} MPI lock lacks the selected external")
+    toolkit = {"rocm", "cuda", "cudatoolkit", "nvhpc", "hip", "hsa-rocr-dev", "rocminfo"}
+    for profile in (old, live):
+        for rows in (profile.get("gpu_toolkit_modules") or {}).values():
+            for row in rows if isinstance(rows, list) else [rows]:
+                toolkit.update(x["package"] for x in row.get("spack_components") or [])
+    gpu = sorted(n for n in names if n in toolkit or n.startswith(("cuda-", "rocm-", "hip-")))
+    for _, entry, _ in requests:
+        for module in entry.get("modules") or []:
+            if re.search(r"(^|/)(rocm|cuda|nvhpc|cudatoolkit|craype-accel)([-/]|$)", module, re.I):
+                gpu.append(module)
+    if delta.get("gpu_toolkit_modules") != "MATCH":
+        if gpu or any("gpu" in s or "rocm" in s or "cuda" in s for _, _, s in requests):
+            hold.append("Check GPU toolkit selections: " + ", ".join(gpu))
+        else:
+            notes.append("GPU inventory differs or is unverified. No GPU toolkit external selected in this CPU scope.")
+    seen = set()
+    for pair, entry, source in requests:
+        prefix = str(entry.get("prefix") or "").rstrip("/") or ("/" if entry.get("prefix") == "/" else "")
+        modules = entry.get("modules") or []
+        key = pair, prefix, tuple(modules)
+        if key in seen:
+            continue
+        seen.add(key)
+        name = label(pair)
+        if prefix and (not Path(prefix).is_absolute() or not Path(prefix).is_dir()):
+            hold.append(f"{name} prefix not visible on login: {prefix}")
+        rows = [r for r in prior[pair] if not prefix or str(r.get("prefix", "")).rstrip("/") == prefix.rstrip("/")]
+        if modules:
+            matched = [r for r in rows if r.get("modules") == modules]
+            if matched:
+                rows = matched
+            elif not prefix:
+                hold.append(f"{name} cannot confirm recorded module chain from {source}")
+        if not rows:
+            hold.append(f"{name} cannot map {source} to a retained provider at {prefix or 'unknown prefix'}")
+            continue
+        if not prefix and len(rows) != 1:
+            hold.append(f"{name} ambiguous in {source}")
+        for row in rows:
+            if not prefix and (not row.get("prefix") or not Path(row["prefix"]).is_dir()):
+                hold.append(f"{name} provider prefix not visible on login")
+            selected.add(json.dumps(row, sort_keys=True))
+            desc = " ".join(filter(None, (name, row.get("flavor"), row.get("prefix"))))
+            if row not in now[pair]:
+                choices = [r for r in now[pair] if r.get("flavor") == row.get("flavor")
+                           and r["section"] == row["section"]]
+                changes = [sorted(k for k in row.keys() | r.keys() if row.get(k) != r.get(k))
+                           for r in choices]
+                if changes:
+                    idx = min(range(len(changes)), key=lambda i: len(changes[i]))
+                    reason = ", ".join(f"{k}: {row.get(k)} -> {choices[idx].get(k)}" for k in changes[idx])
+                else:
+                    reason = "missing"
+                hold.append(f"{desc} — {reason} ({source})")
+            else:
+                checked.append(desc + " | " + " ".join(row.get("modules") or []))
+    for key, rows in prior.items():
+        for row in rows:
+            if row not in now[key] and json.dumps(row, sort_keys=True) not in selected:
+                notes.append("Outside mapped selections: " + label(key) + " " +
+                             row.get("flavor", "") + " " + row.get("prefix", ""))
+    for pair, rows in now.items():
+        for row in rows:
+            if row not in prior[pair]:
+                notes.append("New or changed: " + label(pair) + " " +
+                             row.get("flavor", "") + " " + row.get("prefix", ""))
+    return {"hold": sorted(set(hold)), "matching": sorted(set(checked)),
+            "notes": sorted(set(notes)), "external_lanes": {
+                label(k): sorted(v) for k, v in sorted(external_lanes.items())}}
+
+
+def main():
+    run = Path(os.environ["BB_RUN"])
+    probe = Path(sys.argv[1])
+    require(probe.resolve().parent == run.resolve() and not probe.is_symlink(), "Check probe directory")
+    content = run / "stack-content"
+    root = Path(os.environ["BUILD_WORKSPACE"])
+    catalog = Path((run / "catalog-path").read_text().strip())
+    mod = runpy.run_path(str(content / "systems/blueback/check-restart.py"))
+    values, locks, source = mod["baseline"](root, catalog, Path((run / "values-path").read_text().strip()))
+    require(len(locks) == 8, "Eight locks required")
+    old, live = load(catalog / "profile.yaml"), load(probe / "profile.yaml")
+    require(old["system"]["name"] == live["system"]["name"] == "blueback", "Wrong profile")
+    compare = runpy.run_path(str(content / "pilots/cse-pilot/scripts/compare-platform-profile.py"))["compare"]
+    delta = compare(old, live)
+    require(delta == json.loads((probe / "delta.json").read_text()), "Probe and delta disagree")
+    result = review(values, catalog, root, locks, old, live, delta)
+    state = "HOLD" if result["hold"] else "SELECTED RECORDS MATCH"
+    result.update(source_checkout=(run / "sources.txt").read_text().splitlines(),
+                  status=state, checked_at=datetime.now(timezone.utc).isoformat(),
+                  trial=values["release"], probe=str(probe), locks=locks, delta=delta,
+                  values_sha256=sha(source), catalog_digest=mod["digest"](catalog),
+                  observed_sha256=sha(probe / "profile.yaml"), helper_sha256=sha(Path(__file__)))
+    report = Path(tempfile.mkdtemp(prefix="scope-review.", dir=run))
+    (report / "scope.json").write_text(json.dumps(result, indent=2) + "\n")
+    lines = ["# Blueback CPU trial catalog addendum", "", "## " + state, "",
+             f"Previous trial {values['release']} | {result['checked_at']}",
+             f"Observed profile {probe}", "Retained catalog " + result["catalog_digest"],
+             "Observed SHA-256 " + result["observed_sha256"], "",
+             "This review covers selected catalog scopes and eight previous locks.",
+             "The inventory is not a complete current system snapshot. Node definitions were reused.",
+             "Login profile comparison only. Module loading, compiler execution and two-node MPI remain separate checks."]
+    for title, field in (("Review before proceeding", "hold"), ("Matching selections", "matching"),
+                         ("Other inventory changes", "notes")):
+        lines += ["", "## " + title, ""] + ["- " + row for row in result[field] or ["None"]]
+    (report / "catalog-addendum.md").write_text("\n".join(lines) + "\n")
+    print("\n".join(lines))
+    print("Private evidence:", report)
+    if not result["hold"]:
+        (run / "scope-review.path").write_text(str(report) + "\n")
+        print("Proceed to the previous module entrance checks. Review all notes before step 4.")
+    return int(bool(result["hold"]))
+
+
+if __name__ == "__main__":
+    try:
+        sys.exit(main())
+    except (KeyError, IndexError, TypeError, ValueError, AttributeError, OSError, yaml.YAMLError) as error:
+        sys.exit(f"HOLD — incomplete selection review: {error}")

@@ -1,0 +1,110 @@
+from pathlib import Path
+import copy
+import hashlib
+import json
+import runpy
+
+import pytest
+import yaml
+
+
+ROOT = Path(__file__).resolve().parents[3]
+review = runpy.run_path(str(ROOT / "systems/blueback/review-scope.py"))["review"]
+compare = runpy.run_path(str(ROOT / "pilots/cse-pilot/scripts/compare-platform-profile.py"))["compare"]
+
+
+def setup_case(tmp_path):
+    def provider(name, version="1"):
+        return dict(name=name, version=version, prefix=str(tmp_path))
+    catalog = tmp_path / "catalog"
+    values = {"catalog_scopes": {"common": "common"}}
+    compilers = [provider("gcc"), provider("cce"), provider("other")]
+    fabric = provider("libfabric")
+    pmi = provider("cray-pmi")
+    mpi = dict(name="cray-mpich", version="8.1", flavors={})
+    old = dict(schema_version=1, system={"name": "blueback"}, os={}, modules_system={}, filesystem={},
+               node_types={"compute": {"role": "runtime"}}, fabric=dict(userspace=[fabric, pmi]),
+               compiler_providers=compilers, mpi_providers=[mpi], gpu_toolkit_modules={},
+               system_externals=[provider("curl"), provider("unused")])
+    locks = {}
+
+    def scope(rel, entries):
+        p = catalog / rel
+        p.mkdir(parents=True)
+        packages = {row["name"]: {"externals": [{
+            "spec": row["name"] + "@" + row["version"], "prefix": row["prefix"]
+        }]} for row in entries}
+        (p / "packages.yaml").write_text(yaml.safe_dump(dict(packages=packages)))
+        return rel
+
+    scope("common", [fabric, old["system_externals"][0]])
+    for side, compiler in zip(("shared", "platform"), compilers):
+        family = compiler["name"]
+        prefix = tmp_path / family
+        prefix.mkdir()
+        mpi["flavors"][family + "@1"] = dict(prefix=str(prefix), modules=["native/" + family])
+        interface = dict(name="cray-mpich", version="8.1", prefix=str(prefix))
+        values[side] = dict(compiler=compiler if side == "platform" else {"build_with": compiler},
+                            mpi=interface, catalog_scopes={
+                                "compiler": scope(side, [compiler]), "mpi": scope(side + "-mpi", [interface, pmi])})
+        for lane in ("core", "common", "serial", "mpi-cray-mpich"):
+            rel = f"environments/{family}/{lane}/spack.lock"
+            path = tmp_path / rel
+            path.parent.mkdir(parents=True)
+            node = interface if lane.startswith("mpi") else compiler
+            path.write_text(json.dumps(dict(concrete_specs={"x": dict(
+                node, external=dict(path=node["prefix"]))})))
+            locks[rel] = hashlib.sha256(path.read_bytes()).hexdigest()
+    mpi["flavors"]["unused@2"] = dict(prefix="/unused")
+    return values, catalog, tmp_path, locks, old, copy.deepcopy(old)
+
+
+def test_unused_changes_are_recorded(tmp_path):
+    case = setup_case(tmp_path)
+    old, live = case[-2:]
+    live["compiler_providers"].pop()
+    live["compiler_providers"].append(dict(name="added", version="2"))
+    del live["mpi_providers"][0]["flavors"]["unused@2"]
+    live["system_externals"].pop()
+    live["gpu_toolkit_modules"] = {"rocm": [{"version": "7"}]}
+    result = review(*case, compare(old, live))
+    assert not result["hold"]
+    for item in ("GPU", "unused@2", "other@1", "added@2"):
+        assert item in str(result["notes"])
+    assert "gcc@1" in str(result["matching"]) and "cce@1" in str(result["matching"])
+
+
+@pytest.mark.parametrize("change", ["seed", "cce", "gnu_mpi", "cce_mpi", "curl", "fabric", "os",
+                                    "missing_scope", "locked_external", "gpu"])
+def test_affected_changes_hold(tmp_path, change):
+    case = setup_case(tmp_path)
+    old, live = case[-2:]
+    if change in ("seed", "cce"):
+        live["compiler_providers"][int(change == "cce")]["prefix"] = "/other"
+    elif change in ("gnu_mpi", "cce_mpi"):
+        flavor = "gcc@1" if change == "gnu_mpi" else "cce@1"
+        live["mpi_providers"][0]["flavors"][flavor]["modules"] = ["other"]
+    elif change == "curl":
+        live["system_externals"].pop(0)
+    elif change == "fabric":
+        live["fabric"]["userspace"].pop()
+    elif change == "os":
+        live["os"]["major"] = 9
+    elif change == "missing_scope":
+        case[0]["shared"]["catalog_scopes"]["compiler"] = None
+    else:
+        rel = next(iter(case[3]))
+        package = "missing" if change == "locked_external" else "hip"
+        path = tmp_path / rel
+        path.write_text(json.dumps({"concrete_specs": {"x": dict(name=package, version="1",
+                                                                 external={"path": str(tmp_path)})}}))
+        case[3][rel] = hashlib.sha256(path.read_bytes()).hexdigest()
+        live["gpu_toolkit_modules"] = {"rocm": [{"version": "7"}]}
+    assert review(*case, compare(old, live))["hold"]
+
+
+def test_lock_mutation_stops(tmp_path):
+    case = setup_case(tmp_path)
+    (tmp_path / next(iter(case[3]))).write_text("{}")
+    with pytest.raises(ValueError, match="Lock changed"):
+        review(*case, compare(*case[-2:]))
