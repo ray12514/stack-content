@@ -7,6 +7,8 @@
 | Built GCC | `gcc/core` | `gcc/common` | `gcc/serial` | `gcc/mpi-cray-mpich` |
 | External CCE | `cce/core` | `cce/common` | `cce/serial` | `cce/mpi-cray-mpich` |
 
+**Already completed a clean Step 3 probe and need a separate catalog?** [Run the automated refresh](#refresh-the-catalog-and-concretize). Use this path for the glibc, OpenSSL or CCE review. Skip the other Step 3 blocks and manual Steps 4–6.
+
 **Was old CSE or Miniforge active during the probe?** [Restart at Step 3 from a fresh login](#clean-login-rerun). Leave the accepted baseline in place.
 
 **Step 3 stopped at `helper digest mismatch`?** [Retry just the corrected second block](#check-the-selected-providers). Keep the existing login, completed probe and saved workspace. No cleanup or separate pull is needed.
@@ -99,7 +101,7 @@ The three pins are filled in. Content may have one additional commit updating th
   export GIT_TERMINAL_PROMPT=0 GIT_ASKPASS=false
   names=(stack-content stack-composer cluster-inspector)
   branches=(codex/cse-trial-closure-restart codex/recovery-hardening codex/simplified-render-plan)
-  pins=(6e91212c96ac21d4aecd3b25420e45fdf99d1b9d aa8e4ee20ed23f8dcc0a0bd62734c39d15e6c195 244810616d3725321a672bd0376422b54d8c4242)
+  pins=(c73717b2c18ee9325e2d504223fdf8d7d6f44114 aa8e4ee20ed23f8dcc0a0bd62734c39d15e6c195 244810616d3725321a672bd0376422b54d8c4242)
   mkdir -p "$(dirname "$BB_RUN")"
   if [[ ! -e $BB_RUN ]]; then mkdir "$BB_RUN"; fi
   [[ -d $BB_RUN && -O $BB_RUN && ! -L $BB_RUN && ! -e $BB_RUN/new-session ]] ||
@@ -117,7 +119,7 @@ The three pins are filled in. Content may have one additional commit updating th
     pin=${pins[i]}
     if [[ $i = 0 && -s $BB_RUN/sources.txt ]]; then
       case "$head" in
-        10c3edc215c30e80886f8b9f07851f4f1e6d8028|a7460b919399654086e84b1158907d90a2224264|215fc922894cbc03a03d6a9b98d123276f7b72b2|1992976617ea8af23518fb36458a7734da007e57|de5c573f28090e5dc74fbc09207d9ad2f75cd74a) pin="$head" ;;
+        6e91212c96ac21d4aecd3b25420e45fdf99d1b9d|10c3edc215c30e80886f8b9f07851f4f1e6d8028|a7460b919399654086e84b1158907d90a2224264|215fc922894cbc03a03d6a9b98d123276f7b72b2|1992976617ea8af23518fb36458a7734da007e57|de5c573f28090e5dc74fbc09207d9ad2f75cd74a) pin="$head" ;;
       esac
     fi
     if [[ $i = 0 && -f $BB_RUN/sources.txt ]]; then
@@ -176,7 +178,7 @@ This block updates only the clean candidate Content checkout if necessary. It pr
   dir="$BB_RUN/stack-content"
   record="$BB_RUN/sources.txt"
   branch=codex/cse-trial-closure-restart
-  pin=6e91212c96ac21d4aecd3b25420e45fdf99d1b9d
+  pin=c73717b2c18ee9325e2d504223fdf8d7d6f44114
   url=https://github.com/ray12514/stack-content.git
   [[ -s $record && ! -L $record && ! -L $dir && -d $dir/.git &&
      $(git -C "$dir" remote get-url origin) = "$url" &&
@@ -187,7 +189,7 @@ This block updates only the clean candidate Content checkout if necessary. It pr
   head=$(git -C "$dir" rev-parse HEAD)
   saved=$(awk '$1=="stack-content" {print $2}' "$record")
   case "$saved" in
-    10c3edc215c30e80886f8b9f07851f4f1e6d8028|1992976617ea8af23518fb36458a7734da007e57|de5c573f28090e5dc74fbc09207d9ad2f75cd74a|a7460b919399654086e84b1158907d90a2224264|215fc922894cbc03a03d6a9b98d123276f7b72b2|20733b49efed1dad002995951e8da1daf01bd2f3|8c87e9e97ec03de3fe19d913cd76f83fdf76edd9|fdd7b12d47c8df97e5035b82d6f7812674838c5c|5f2caf788289f8330f9580f1bb52bfa7e0e55c52|41c64ecdbc6007799bf0b7d129ac6da5ca22724c)
+    6e91212c96ac21d4aecd3b25420e45fdf99d1b9d|10c3edc215c30e80886f8b9f07851f4f1e6d8028|1992976617ea8af23518fb36458a7734da007e57|de5c573f28090e5dc74fbc09207d9ad2f75cd74a|a7460b919399654086e84b1158907d90a2224264|215fc922894cbc03a03d6a9b98d123276f7b72b2|20733b49efed1dad002995951e8da1daf01bd2f3|8c87e9e97ec03de3fe19d913cd76f83fdf76edd9|fdd7b12d47c8df97e5035b82d6f7812674838c5c|5f2caf788289f8330f9580f1bb52bfa7e0e55c52|41c64ecdbc6007799bf0b7d129ac6da5ca22724c)
       [[ $head = "$saved" || $head = "$pin" ]] || stop_bb 'Content differs from the recorded commit.'
       if [[ $head != "$pin" ]]; then
         export GIT_TERMINAL_PROMPT=0 GIT_ASKPASS=false
@@ -501,8 +503,8 @@ The block retrieves a pinned helper through approved Git intake if needed. It le
   [[ -n ${probe:-} ]] || { echo 'No probe selected.'; exit 1; }
   echo "Reviewing $probe"
   "$INSPECTOR/cluster-inspector" verify "$probe/profile.yaml"
-  id=6e91212c96ac21d4aecd3b25420e45fdf99d1b9d
-  blob=9b7c625b1fb929ac68c369dd32d1621f37112e2e
+  id=c73717b2c18ee9325e2d504223fdf8d7d6f44114
+  blob=7edcc128c4e40a368efef4ba73bcf9740286423e
   helper="$BB_RUN/review-scope-$blob.py"
   if [[ ! -f $helper ]]; then
     if ! git -C "$dir" cat-file -e "$id^{commit}" 2>/dev/null; then
@@ -534,6 +536,80 @@ The block retrieves a pinned helper through approved Git intake if needed. It le
 - The node records were reused. No compute or APU probe is needed just to identify provider changes. Recheck a node class if hardware or node-specific paths are in doubt. This comparison cannot certify execution, MPI transport or a future dependency graph. Check new externals after concretization in step 6.
 
 The private directory printed at the end contains `catalog-addendum.md` and `scope.json`. It records the scope, evidence hashes, retained matches, exceptions and unresolved items. Add your module-check outcome and any review decisions to the trial record. Step 4 copies the matching report into restricted evidence. It documents reuse of the older catalog for these specific environments. It makes no claim that every current system offering is represented.
+
+### Refresh the catalog and concretize
+
+**Start here if the clean probe finished and the old external check stopped.** Stay in that same Bash login. Copy the entire block below once. No prompts, cleanup, module changes in the parent shell, Git pull or new probes are needed. This replaces the remaining Step 3 checks and manual Steps 4–6. Do not run both paths. Keep the terminal connected for the solve.
+
+The first lines labeled **PREVIOUS LOCKS** show the exact versions selected by the old environments. **RETAINED** shows the old catalog. **CLEAN PROBE** shows what Inspector observed. No system package is updated.
+
+```bash
+(
+  set -eo pipefail
+  umask 077
+  export BB_RUN="${BB_RUN:-$HOME/STACK_TESTING/blueback-closure-20261214}"
+  export BB_NEW="${BB_NEW:-blueback-closure-20261214}"
+  export BB_COMMIT=c73717b2c18ee9325e2d504223fdf8d7d6f44114
+  export GIT_TERMINAL_PROMPT=0 GIT_ASKPASS=false PYTHONDONTWRITEBYTECODE=1
+  [[ $BB_RUN = /* && -O $BB_RUN && ! -L $BB_RUN && -s $BB_RUN/previous-session &&
+     -s $BB_RUN/clean-probe.path && -z ${SPACK_ENV:-} ]] ||
+    { echo 'STOP — check the saved run directory and clean Step 3 probe.'; exit 1; }
+  log=$(mktemp "$BB_RUN/catalog-run.XXXXXX")
+  echo "Private log $log"
+  exec > >(tee -a "$log") 2>&1
+  lock="$BB_RUN/refresh.running"
+  mkdir "$lock" || { echo 'STOP — check the existing refresh run before retrying.'; exit 1; }
+  trap 'rmdir "$lock"' EXIT
+  dir="$BB_RUN/stack-content"
+  src="$BB_RUN/refresh-$BB_COMMIT"
+  saved=$(awk '$1=="stack-content" {print $2}' "$BB_RUN/sources.txt")
+  [[ -n $saved && $(git -C "$dir" rev-parse HEAD) = "$saved" &&
+     -z $(git -C "$dir" status --porcelain) && ! -L $src ]] ||
+    { echo 'STOP — check the accepted source checkout.'; exit 1; }
+  if ! git -C "$dir" cat-file -e "$BB_COMMIT^{commit}" 2>/dev/null; then
+    echo 'Getting the pinned refresh scripts from GitHub'
+    git -C "$dir" -c credential.helper= fetch --no-tags \
+      https://github.com/ray12514/stack-content.git refs/heads/codex/cse-trial-closure-restart
+  fi
+  if [[ ! -e $src ]]; then
+    git -C "$dir" worktree add --detach "$src" "$BB_COMMIT"
+  fi
+  [[ -f $src/.git && $(git -C "$src" rev-parse HEAD) = "$BB_COMMIT" &&
+     -z $(git -C "$src" status --porcelain --untracked-files=all) ]] ||
+    { echo 'STOP — check the pinned refresh checkout.'; exit 1; }
+  source "$src/systems/blueback/refresh.sh"
+)
+```
+
+**Finish at `8/8 verified`.** The workspace and locks are ready for source review. Check the printed evidence directory for package, external, overlay and module differences before intake. This procedure does not install software, publish modules, sign releases or validate MPI execution.
+
+#### What changes
+
+- The saved clean profile is validated against its comparison and all previous node definitions. The script runs no system, CPU or accelerator probes. It creates a separate catalog under the restricted `catalogs/blueback/static` directory. The previous catalog and workspace remain intact. The log and `refresh.json` stay in the private run, with a copy of the receipt in the new evidence directory.
+- The pinned source is a separate Git worktree. The earlier checkout stays at its accepted commit. The new session retains the approved Spack tools and looks for a clean, pinned local recipe checkout. The script checks existing module entrances in child shells and compares compiler, native MPI, architecture and hardening inputs before rendering.
+- For system glibc, the check compares both profiles’ `os.glibc` to the version in the locks at a system prefix. Cray MPICH compiler references can share a native installation if they satisfy [Composer’s family and minimum version rule](https://github.com/ray12514/stack-composer/blob/aa8e4ee20ed23f8dcc0a0bd62734c39d15e6c195/src/stack_composer/render/mpi.py#L145-L173) and agree on the installation. A directory ending in `cray/20.0` alone does not identify the selected CCE version.
+- Only a single probed system OpenSSL at the same `/usr` prefix with matching variants and no module substitution can replace a missing locked version automatically. The new common or selected scope must provide that version. The receipt records the change and the final check verifies the new selections by lane. The old locks remain the hardening reference.
+- The active recipe overlays are compared before the solve. The approved Miniforge recipe is checked against the pinned source. Other overlay differences stop for review. CSE Build concretizes and verifies the eight environments. The final external comparison checks for unexpected additions or changes in each lane.
+
+#### If it stops
+
+| Last message | Action |
+|---|---|
+| OpenSSL absent, wrong prefix, or multiple possible records | Compare the printed versions and the clean profile’s `system_externals` locally. A command on PATH alone does not establish the development files. Keep the previous installation intact. Do not edit the snapshot or substitute another group’s build. |
+| glibc or MPI still on hold | Check the printed version and prefix or the recorded compiler family and exact module chain. The presence of a directory alone cannot resolve a conflict. Preserve the candidate for review. |
+| Recipe directory | Use [Recipe location](#recipe-location) below. |
+| Overlay review | Use [overlay recovery](../../pilots/cse-pilot/OVERLAY-RECOVERY.md) to inspect the affected paths. The solve will not run while unreviewed changes remain. Do not copy the old repository wholesale. |
+| Interrupted solve with unchanged inputs | Repeat the automated block. It checks the saved receipt and session and resumes through CSE Build. Do not remove a running job’s guard directory. An existing unrelated release or changed receipt needs a separate reviewed run. |
+| Unexpected external after solve | Preserve the locks and inspect `external-delta.json` and `changes.json` in the solve directory before any intake or build. |
+
+#### Recipe location
+
+Only if automatic local discovery fails, set the exact approved absolute directory containing `repo.yaml` and `packages/`. Paste this block, enter the directory once, then repeat the automated block. It still verifies the namespace, index, origin, pinned commit and clean checkout. No recipe download is performed.
+
+```bash
+read -r -p 'Approved local builtin directory: ' BB_BUILTIN </dev/tty
+export BB_BUILTIN
+```
 
 ### Check the previous module entrances
 
