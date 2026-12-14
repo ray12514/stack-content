@@ -9,7 +9,7 @@
 
 **Already cloned and stopped at `import yaml`?** Go directly to [Python recovery](#python-recovery). Keep the checked-out commits.
 
-**Start here in a fresh Blueback Bash login.** Keep the site login defaults and site `WORKDIR`. Do not activate Spack, Conda, a Python environment or an operator session. Do not update the old checkouts. Each block restores the saved settings in a child shell. Run the blocks in order in the same terminal. Stop on an error. Keep site data, transcripts and logs on the restricted system.
+**Start here in a fresh Blueback Bash login.** Keep the site login defaults and site `WORKDIR`. Leave Spack and operator sessions inactive. Start without Conda and use your existing Miniforge setup only if needed in [Python recovery B](#b-use-the-existing-miniforge-environment). Do not update the old checkouts. Each block restores the saved settings in a child shell. Run the blocks in order in the same terminal. Stop on an error. Keep site data, transcripts and logs on the restricted system.
 
 **20261214 means December 14, 2026.** It names the new trial only. Your previous release keeps its original name. If you pressed Enter at the empty commit prompt in the earlier instructions, that stopped before any clone. Start at step 1. There is no commit prompt now.
 
@@ -81,7 +81,7 @@ Skip this if step 1 found the right session. For a nonstandard location, set `BB
 
 Use approved Git intake access. This creates separate source checkouts under `BB_RUN` and reuses them on retry. The Inspector and Composer clones are recovery sources. The commands run the existing tools. No packages or tools are installed. Keep [planning guidance](https://github.com/ray12514/stack-planning/blob/ccfa3ab4934ae0a1ab259036683f31ff31aa271b/docs/runbook.md) in a signed-in browser. Do not clone the private repo or enter credentials here.
 
-The three pins are filled in. For Content, the only permitted change after the code pin is one commit updating this runbook alone.
+The three pins are filled in. Content may have one additional commit updating this runbook alone. A previously recorded December 14 checkout at `20733b4` can be reused unchanged.
 
 ```bash
 (
@@ -91,7 +91,7 @@ The three pins are filled in. For Content, the only permitted change after the c
   export GIT_TERMINAL_PROMPT=0 GIT_ASKPASS=false
   names=(stack-content stack-composer cluster-inspector)
   branches=(codex/cse-trial-closure-restart codex/recovery-hardening codex/simplified-render-plan)
-  pins=(20733b49efed1dad002995951e8da1daf01bd2f3 aa8e4ee20ed23f8dcc0a0bd62734c39d15e6c195 244810616d3725321a672bd0376422b54d8c4242)
+  pins=(8c87e9e97ec03de3fe19d913cd76f83fdf76edd9 aa8e4ee20ed23f8dcc0a0bd62734c39d15e6c195 244810616d3725321a672bd0376422b54d8c4242)
   mkdir -p "$(dirname "$BB_RUN")"
   if [[ ! -e $BB_RUN ]]; then mkdir "$BB_RUN"; fi
   [[ -d $BB_RUN && -O $BB_RUN && ! -L $BB_RUN && ! -e $BB_RUN/new-session ]] ||
@@ -107,6 +107,9 @@ The three pins are filled in. For Content, the only permitted change after the c
       { echo "STOP — unexpected checkout $dir. See Recovery."; exit 1; }
     head=$(git -C "$dir" rev-parse HEAD)
     pin=${pins[i]}
+    if [[ $i = 0 && $head = 20733b49efed1dad002995951e8da1daf01bd2f3 && -f $BB_RUN/sources.txt ]]; then
+      pin=20733b49efed1dad002995951e8da1daf01bd2f3
+    fi
     if [[ $head != "$pin" ]]; then
       [[ $i = 0 && $(git -C "$dir" rev-parse HEAD^) = "$pin" &&
          $(git -C "$dir" diff --name-only "$pin" HEAD) = systems/blueback/MONDAY.md ]] ||
@@ -137,7 +140,9 @@ Confirm the saved tool commits in the session status against the approved local 
 
 If step 1 caught this before the first download, use A and B, then run step 2 instead of C.
 
-**A. Check the interpreter used by the baseline.** Copy the whole block. This prints the saved paths, the actual Python version and the PyYAML location. It also checks for interference from the login environment. Keep the output on Blueback.
+#### A. Check the saved interpreter
+
+Copy the whole block. This prints the saved paths, the actual Python version and the PyYAML location. It also checks for interference from the login environment. Keep the output on Blueback.
 
 ```bash
 (
@@ -151,7 +156,7 @@ If step 1 caught this before the first download, use A and B, then run step 2 in
     command -v "$cmd" || echo 'unavailable'
   done
   module list 2>&1
-  [[ -x $CSE_PYTHON ]] || { echo 'STOP — saved interpreter unavailable. Check its original module.'; exit 1; }
+  [[ -x $CSE_PYTHON ]] || { echo 'STOP — saved interpreter unavailable. Continue to B to check Miniforge.'; exit 1; }
   "$CSE_PYTHON" -B -c 'import sys; print("Executable:",sys.executable); print("Version:",sys.version); print("Environment:",sys.prefix); print("Base:",sys.base_prefix)'
   check='import sys, yaml; print("PyYAML:", yaml.__version__, yaml.__file__); sys.exit(0 if sys.version_info >= (3, 9) else "Python 3.9+ required")'
   if "$CSE_PYTHON" -B -c "$check"; then
@@ -160,32 +165,72 @@ If step 1 caught this before the first download, use A and B, then run step 2 in
     echo 'STOP — isolated mode worked. Check login Python settings and the current directory for overrides.'
     exit 1
   else
-    echo 'STOP — the saved interpreter cannot use PyYAML. Check the original module in B.'
+    echo 'STOP — the saved interpreter cannot use PyYAML. Continue to B to check Miniforge.'
     exit 1
   fi
 )
 ```
 
-**B. Only if the original Python module is missing.** Use the full, versioned module from the previous approved setup. Discover available names below if needed. Do not guess a version or select a newer default. Skip this if the correct module is already loaded.
+#### B. Use the existing Miniforge environment
+
+**If A just failed, start here.** Use your usual Blueback procedure to access the approved Miniforge environment that supplies your preparation Python. Stay in the same Bash login. There is no standalone Python module to load in this procedure. Use an existing approved environment outside the trial being replaced. Do not activate a trial installation under review.
+
+Copy this block once. It compares the saved interpreter with Miniforge, tests PyYAML and the existing Composer archive, and prints the selected paths. If the saved interpreter works, keep it. Otherwise, type `USE` only if the displayed Miniforge interpreter and PyYAML version are approved for this work. Enter alone cancels. The only change on confirmation is a private `reviewed-tools.sh` in the new run directory. The old session, Python environments, Spack and checkouts stay intact.
 
 ```bash
-module spider python
+(
+  set -eo pipefail
+  : "${BB_RUN:?Repeat step 1}" "${BB_OLD:?Repeat step 1}" "${BB_NEW:?Repeat step 1}"
+  prefix=${CONDA_PREFIX:-}
+  from_path=$(type -P python || true)
+  source "$BB_OLD"
+  umask 077
+  [[ $SYSTEM_NAME = blueback && $TRIAL_RELEASE != "$BB_NEW" ]] || { echo 'STOP — check previous session.'; exit 1; }
+  file="$BB_RUN/reviewed-tools.sh"
+  if [[ -r $file ]]; then source "$file"; fi
+  printf 'Saved preparation Python: %s\nActive Conda prefix: %s\n' "$CSE_PYTHON" "${prefix:-unset}"
+  if [[ -x $CSE_PYTHON ]] && "$CSE_PYTHON" -B -c 'import sys,yaml; print(sys.version, yaml.__version__, yaml.__file__); sys.exit(int(sys.version_info < (3,9)))' &&
+     "$CSE_PYTHON" -B "$STACK_COMPOSER" init-workspace --help >/dev/null; then
+    echo 'PASS — saved interpreter works. Keep it and continue to C if already cloned.'
+    exit 0
+  fi
+  echo 'Saved interpreter failed. Checking Miniforge separately.'
+  if [[ -z $prefix && $from_path = /*/bin/python ]]; then prefix=${from_path%/bin/python}; fi
+  if [[ $prefix != /* || ! -d $prefix/conda-meta ]]; then
+    read -r -p 'Absolute path of the approved existing Miniforge environment (Enter cancels): ' prefix </dev/tty
+  fi
+  [[ $prefix = /* && -d $prefix/conda-meta ]] || { echo 'STOP — no confirmed Conda environment.'; exit 1; }
+  py="$prefix/bin/python"
+  [[ -x $py && -r $STACK_COMPOSER ]] || { echo 'STOP — check Miniforge Python and the saved Composer archive.'; exit 1; }
+  check='import sys, pathlib, yaml
+p = pathlib.Path(sys.prefix).resolve()
+y = pathlib.Path(yaml.__file__).resolve()
+print("Python:", sys.executable, sys.version.split()[0])
+print("PyYAML:", yaml.__version__, y)
+if sys.version_info < (3, 9) or p != pathlib.Path(sys.argv[1]).resolve() or p not in y.parents:
+    sys.exit("STOP — need Python 3.9+ and PyYAML from the selected environment.")'
+  "$py" -I -B -c "$check" "$prefix"
+  "$py" -B -c "$check" "$prefix"
+  "$py" -B "$STACK_COMPOSER" init-workspace --help >/dev/null
+  [[ ! -e $file && ! -L $file && ! -e $BB_RUN/new-session && ! -e $BB_RUN/previous-session ]] ||
+    { echo 'STOP — existing override or accepted session. Preserve it and review the recorded tools.'; exit 1; }
+  printf 'Proposed preparation Python: %s\nRun-only file: %s\n' "$py" "$file"
+  read -r -p 'Type USE to save this approved interpreter for this run: ' answer </dev/tty
+  [[ $answer = USE ]] || { echo 'Cancelled. No override saved.'; exit 1; }
+  mkdir -p "$BB_RUN"
+  [[ -O $BB_RUN && ! -L $BB_RUN ]] || { echo 'STOP — check run directory owner and path.'; exit 1; }
+  ( set -C; printf 'export CSE_PYTHON=%q\n' "$py" > "$file" )
+  echo 'Saved the run-only selection. Return to the clean login environment and run A again.'
+)
 ```
 
-The next block prompts for the exact module name and loads it in this login. Repeat A afterward. Loading a module can restore a runtime dependency, but it does not change the absolute path of the saved Composer interpreter.
+Return to the site login environment using your usual Miniforge deactivation procedure. If you reconnect, repeat step 1. Run A again to verify that the absolute interpreter works without changing the login module inventory. If the checkouts were already verified, go to C. Otherwise run step 2. The saved selection is read by the baseline and probe and carried into the new session in step 4.
 
-```bash
-if read -r -p 'Approved previous Python module (full name/version): ' bb_python_module </dev/tty &&
-   [[ $bb_python_module = */?* && $bb_python_module != -* && $bb_python_module != *[[:space:]]* ]]; then
-  module load "$bb_python_module" && module list
-else
-  echo 'No module loaded. Confirm the previous full name and version.'
-fi
-```
+If Miniforge itself reports missing PyYAML or a different prefix, stop. Select the correct approved preparation environment and repeat B. The reviewed Composer project specifies PyYAML 6.0.3. Check any version difference against the approved tool record. Do not install into the retained environment. If no approved environment works, see [Tool recovery](#tool-recovery-and-live-profile-comparison). Rebuilding Composer uses pip and belongs in tool preparation.
 
-If A still fails, stop before making a new workspace. Check the original Composer environment or use [Tool recovery](#tool-recovery-and-live-profile-comparison) in an approved tool-preparation context. Rebuilding Composer uses pip. Avoid installing anything into the retained environment. The reviewed Composer source specifies PyYAML 6.0.3. A successful import by a different interpreter on PATH does not establish that the saved one works.
+#### C. Retry the baseline
 
-**C. Retry only the baseline after A passes.** This uses the previously verified local sources. If the checkouts have changed, return to step 2 for source verification instead.
+After A passes, copy this block. This uses the previously verified local sources. If the checkouts have changed, return to step 2 for source verification instead.
 
 ```bash
 (
@@ -225,7 +270,7 @@ Use the module chains and exact versions printed in `baseline.txt`. Confirm one 
   type module
   module list 2>&1 | tee "$BB_RUN/login-modules.txt"
   for m in PrgEnv-gnu PrgEnv-cray cce cray-mpich libfabric cray-pmi; do
-    module spider "$m" 2>&1 | tee "$BB_RUN/$m.txt"
+    module avail "$m" 2>&1 | tee "$BB_RUN/$m.txt"
   done
   root="$BUILD_RELEASE_ROOT/modules"
   if test -d "$root"; then
@@ -257,7 +302,7 @@ Use the module chains and exact versions printed in `baseline.txt`. Confirm one 
 )
 ```
 
-An existing entrance should resolve to the old release, show Core/Common packages, then expose Serial packages. Missing previous exposure is an evidence gap. A load error, conflicting module, different compiler flavor or missing external prefix requires investigation. Check each selected external with `module spider` using its full recorded name. Check its concrete prefix and the login and compute targets against the validated profile. Never accept `cray-mpich-abi*` as native MPI. Preserve the GCC MPI hold until native two-node validation. No MPI execution is required today.
+An existing entrance should resolve to the old release, show Core/Common packages, then expose Serial packages. Missing previous exposure is an evidence gap. A load error, conflicting module, different compiler flavor or missing external prefix requires investigation. On Environment Modules or Lmod, use `module avail` in each recorded prerequisite environment, then `module show` with the full versioned name. A hidden module may require the recorded compiler or programming environment first. Check its concrete prefix and the login and compute targets against the validated profile. Never accept `cray-mpich-abi*` as native MPI. Preserve the GCC MPI hold until native two-node validation. No MPI execution is required today.
 
 ## 4. Create a separate saved session and compare inputs
 
@@ -551,4 +596,4 @@ After approval of the source list, run `./cse-build login fetch` in the candidat
 
 The [hardening policy](../../pilots/cse-pilot/hardening-policy.yaml) applies to eligible builds across the dependency graph. Verify effective compiler and linker flags and output-specific PIE/PIC on actual builds. Record CCE Fortran limitations and inspect packages lacking language edges. Verify Miniforge as an approved binary. Defer parallel HDF5, NetCDF and FFTW checks until private modules and two physical nodes are available. Complete SBOM, validation, release membership, review and signing separately under the [seven checkpoints](../../pilots/cse-pilot/TRIAL-RESTART-DRAFT.md).
 
-Command references include [Git clone](https://git-scm.com/docs/git-clone), [Git ls-remote](https://git-scm.com/docs/git-ls-remote), [Lmod](https://lmod.readthedocs.io/en/latest/010_user.html) and [Spack environments](https://spack.readthedocs.io/en/v1.2.0/environments.html). CSE commands follow the launcher in this branch.
+Command references include [Git clone](https://git-scm.com/docs/git-clone), [Git ls-remote](https://git-scm.com/docs/git-ls-remote), [Environment Modules](https://modules.readthedocs.io/en/latest/module.html), [Lmod](https://lmod.readthedocs.io/en/latest/010_user.html), [Conda environments](https://docs.conda.io/projects/conda/en/latest/user-guide/tasks/manage-environments.html), [Python isolated mode](https://docs.python.org/3.11/using/cmdline.html#cmdoption-I) and [Spack environments](https://spack.readthedocs.io/en/v1.2.0/environments.html). CSE commands follow the launcher in this branch.
