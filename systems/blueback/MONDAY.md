@@ -11,7 +11,9 @@ Use a fresh **Bash** login on Blueback with site `WORKDIR`, Git, Lmod and no act
 
 ## 1. Get clean, separate source checkouts
 
-Paste the full reviewed Stack Content commit ID from GitHub when prompted. The other three refs below were checked on December 11. A moved branch requires review. This leaves the existing checkouts, Python environment and tools in place. Use one fresh source directory for this pass.
+Paste the full reviewed Stack Content commit ID from GitHub when prompted. The Composer and Inspector pins were checked on December 14. A moved branch requires review. This leaves the existing checkouts, Python environment and tools in place. Use one fresh source directory for this pass.
+
+Only `stack-content`, `stack-composer` and `cluster-inspector` are needed on Blueback for this restart. Keep `stack-planning` private. Open the [pinned planning runbook](https://github.com/ray12514/stack-planning/blob/ccfa3ab4934ae0a1ab259036683f31ff31aa271b/docs/runbook.md) in a signed-in browser for recovery guidance. Skip its four-repository checkout instructions. Do not enter GitHub credentials on Blueback.
 
 ```bash
 export BB_RUN="$HOME/STACK_TESTING/blueback-closure-20261214"
@@ -24,10 +26,10 @@ export BB_NEW=blueback-closure-20261214
   read -r -p 'Reviewed stack-content commit (40 hex characters): ' candidate
   [[ $candidate =~ ^[0-9a-f]{40}$ ]] || exit 1
   export GIT_TERMINAL_PROMPT=0 GIT_ASKPASS=false
-  names=(stack-content stack-planning stack-composer cluster-inspector)
-  branches=(codex/cse-trial-closure-restart codex/cse-system-readiness codex/recovery-hardening codex/simplified-render-plan)
-  pins=("$candidate" ccfa3ab4934ae0a1ab259036683f31ff31aa271b aa8e4ee20ed23f8dcc0a0bd62734c39d15e6c195 244810616d3725321a672bd0376422b54d8c4242)
-  for i in 0 1 2 3; do
+  names=(stack-content stack-composer cluster-inspector)
+  branches=(codex/cse-trial-closure-restart codex/recovery-hardening codex/simplified-render-plan)
+  pins=("$candidate" aa8e4ee20ed23f8dcc0a0bd62734c39d15e6c195 244810616d3725321a672bd0376422b54d8c4242)
+  for i in "${!names[@]}"; do
     url="https://github.com/ray12514/${names[i]}.git"
     ref="refs/heads/${branches[i]}"
     head=$(git -c credential.helper= ls-remote --exit-code "$url" "$ref")
@@ -36,7 +38,7 @@ export BB_NEW=blueback-closure-20261214
   done
   mkdir -p "$(dirname "$BB_RUN")"
   mkdir "$BB_RUN"
-  for i in 0 1 2 3; do
+  for i in "${!names[@]}"; do
     dir="$BB_RUN/${names[i]}"
     git -c credential.helper= clone --single-branch --branch "${branches[i]}" \
       "https://github.com/ray12514/${names[i]}.git" "$dir"
@@ -45,7 +47,7 @@ export BB_NEW=blueback-closure-20261214
     printf '%s %s\n' "${names[i]}" "${pins[i]}" >> "$BB_RUN/sources.txt"
   done
   test -f "$BB_RUN/stack-content/systems/blueback/check-restart.py"
-  echo 'All four source checkouts verified'
+  echo 'All three source checkouts verified'
 )
 ```
 
@@ -317,13 +319,15 @@ export BB_NEW=blueback-closure-20261214
 | Missing or incomplete old lock | Recover that exact lock from the same release backup into a separate reference copy. Verify its digest against the retained evidence. If no backup exists, recreate a disposable **original-policy** workspace with original inputs and solve there. Review the new reference as a replacement baseline and select its session. Never solve in the retained installation or silently switch to roots-only. |
 | New default, but previous modules still resolve | Verify recorded versioned chains, prefixes, MPI flavors, OS, fabric and applicable targets. Document additions. Keep the existing catalog if selected facts are unchanged. |
 | Inspector or Composer missing, stale or incompatible | Rebuild only the affected tool from the reviewed checkout using the procedure below. Do not update an approved tool solely because a newer branch exists. |
-| Wrong permissions or group | Have the owner check membership and the setgid parent against the [restricted setup](https://github.com/ray12514/stack-planning/blob/codex/cse-system-readiness/docs/runbook.md). Stop writers before `./cse-build login permissions` in the new workspace. Rerun verify. Avoid recursive changes to old installations. |
+| Wrong permissions or group | Have the owner check membership and the setgid parent against the [restricted setup](https://github.com/ray12514/stack-planning/blob/ccfa3ab4934ae0a1ab259036683f31ff31aa271b/docs/runbook.md). Stop writers before `./cse-build login permissions` in the new workspace. Rerun verify. Avoid recursive changes to old installations. |
 | Bad builtin path, pin, bootstrap or source | Locate the admitted local checkout or restore it and the approved solver state through intake. Correct the **new** session's path before rendering. If a new values file is needed before rendering, preserve the failed attempt and use another fresh release ID for step 4. |
 | Shared MPI consumer or module policy differs | Compare the exact differences printed by the check. Preserve any accepted fixes in the candidate source and repeat with reviewed inputs. Never mix Cray MPI flavors, add ABI compatibility modules or bypass a held selector. |
 | Solver or hardening failure | Save the first error, environment and lock comparison. Check target, compiler edges, overlays and provider scopes. Correct the owning input. A new compiled coordinate needs reviewed flag coverage and a fresh render if the generated policy changes. Never remove hardening to make the solve pass. |
 | Busy workspace, interrupted command or failed process check | Wait for the owning job to finish and confirm no writers remain. Do not delete lock files. Use status, then repeat step 6 if inputs are unchanged. For a changed recipe, follow the focused repair below. |
 
 ### Tool recovery and live profile comparison
+
+The pinned Inspector and Composer sources bundle the same profile schema. It does not accept the optional `build_resources` field. If the retained profile contains that field, keep the approved tools that handled it or recover a compatible, reviewed pair before rendering. Never strip fields from the catalog to force acceptance.
 
 Run only for the affected tool in an approved tool-preparation context. Use the fresh clones. Composer rebuilds can fetch Python dependencies and Inspector needs Go 1.22+. Retain build receipts and approve the replacement before use. If rebuilding Composer before step 2, set `COMPOSER`, `CSE_PYTHON` and `STACK_COMPOSER` as below after sourcing the old session in steps 2 and 4. Retain these overrides in the new provider file, then regenerate and verify the tool hashes. Keep the old tool and session stamps intact.
 
@@ -332,6 +336,14 @@ Run only for the affected tool in an approved tool-preparation context. Use the 
   set -eo pipefail
   source "$(cat "$BB_RUN/previous-session")"
   source "$BB_RUN/stack-content/pilots/cse-pilot/scripts/operator-session.sh"
+  unset STACK_PLANNING  # Use the schemas bundled with the reviewed tool sources.
+  test ! -e "$BB_RUN/stack-planning" || exit 1
+  if grep -q 'build_resources' "$BUILD_WORKSPACE/catalog/profile.yaml"; then
+    echo "Check build_resources compatibility before replacing any tool." >&2
+    exit 1
+  else
+    test "$?" = 1 || exit 1
+  fi
   export CSE_TOOL_STATE_ROOT="$BB_RUN/tool-state"
   mkdir -p "$CSE_TOOL_STATE_ROOT"
   export INSPECTOR="$BB_RUN/cluster-inspector"
@@ -384,7 +396,7 @@ A comparison exit of 1 requests review. Inspect `CHANGED`, `MISSING`, `ADDED` an
 )
 ```
 
-If selected inputs changed, stop the unchanged-baseline path. Follow [the profile and render-static steps](https://github.com/ray12514/stack-planning/blob/codex/cse-system-readiness/docs/runbook.md) with a new catalog ID and a new trial ID, then review provider selection and the new reference. Never edit the old catalog or waive a failed comparison.
+If selected inputs changed, stop the unchanged-baseline path. Follow [the profile and render-static steps](https://github.com/ray12514/stack-planning/blob/ccfa3ab4934ae0a1ab259036683f31ff31aa271b/docs/runbook.md) with a new catalog ID and a new trial ID, then review provider selection and the new reference. Never edit the old catalog or waive a failed comparison.
 
 ### Focused repair
 
