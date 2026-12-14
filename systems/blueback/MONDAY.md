@@ -7,6 +7,8 @@
 | Built GCC | `gcc/core` | `gcc/common` | `gcc/serial` | `gcc/mpi-cray-mpich` |
 | External CCE | `cce/core` | `cce/common` | `cce/serial` | `cce/mpi-cray-mpich` |
 
+**Was old CSE or Miniforge active during the probe?** [Restart at Step 3 from a fresh login](#clean-login-rerun). Leave the accepted baseline in place.
+
 **Step 3 reported changes?** [Check the selected providers](#check-the-selected-providers) without repeating the probe.
 
 **Stopped at `input_digests` or a missing `commit` in step 2?** [Start at retained input recovery](#retained-input-recovery).
@@ -95,7 +97,7 @@ The three pins are filled in. Content may have one additional commit updating th
   export GIT_TERMINAL_PROMPT=0 GIT_ASKPASS=false
   names=(stack-content stack-composer cluster-inspector)
   branches=(codex/cse-trial-closure-restart codex/recovery-hardening codex/simplified-render-plan)
-  pins=(1992976617ea8af23518fb36458a7734da007e57 aa8e4ee20ed23f8dcc0a0bd62734c39d15e6c195 244810616d3725321a672bd0376422b54d8c4242)
+  pins=(10c3edc215c30e80886f8b9f07851f4f1e6d8028 aa8e4ee20ed23f8dcc0a0bd62734c39d15e6c195 244810616d3725321a672bd0376422b54d8c4242)
   mkdir -p "$(dirname "$BB_RUN")"
   if [[ ! -e $BB_RUN ]]; then mkdir "$BB_RUN"; fi
   [[ -d $BB_RUN && -O $BB_RUN && ! -L $BB_RUN && ! -e $BB_RUN/new-session ]] ||
@@ -113,7 +115,7 @@ The three pins are filled in. Content may have one additional commit updating th
     pin=${pins[i]}
     if [[ $i = 0 && -s $BB_RUN/sources.txt ]]; then
       case "$head" in
-        a7460b919399654086e84b1158907d90a2224264|215fc922894cbc03a03d6a9b98d123276f7b72b2) pin="$head" ;;
+        a7460b919399654086e84b1158907d90a2224264|215fc922894cbc03a03d6a9b98d123276f7b72b2|1992976617ea8af23518fb36458a7734da007e57|de5c573f28090e5dc74fbc09207d9ad2f75cd74a) pin="$head" ;;
       esac
     fi
     if [[ $i = 0 && -f $BB_RUN/sources.txt ]]; then
@@ -172,7 +174,7 @@ This block updates only the clean candidate Content checkout if necessary. It pr
   dir="$BB_RUN/stack-content"
   record="$BB_RUN/sources.txt"
   branch=codex/cse-trial-closure-restart
-  pin=1992976617ea8af23518fb36458a7734da007e57
+  pin=10c3edc215c30e80886f8b9f07851f4f1e6d8028
   url=https://github.com/ray12514/stack-content.git
   [[ -s $record && ! -L $record && ! -L $dir && -d $dir/.git &&
      $(git -C "$dir" remote get-url origin) = "$url" &&
@@ -183,7 +185,7 @@ This block updates only the clean candidate Content checkout if necessary. It pr
   head=$(git -C "$dir" rev-parse HEAD)
   saved=$(awk '$1=="stack-content" {print $2}' "$record")
   case "$saved" in
-    a7460b919399654086e84b1158907d90a2224264|215fc922894cbc03a03d6a9b98d123276f7b72b2|20733b49efed1dad002995951e8da1daf01bd2f3|8c87e9e97ec03de3fe19d913cd76f83fdf76edd9|fdd7b12d47c8df97e5035b82d6f7812674838c5c|5f2caf788289f8330f9580f1bb52bfa7e0e55c52|41c64ecdbc6007799bf0b7d129ac6da5ca22724c)
+    1992976617ea8af23518fb36458a7734da007e57|de5c573f28090e5dc74fbc09207d9ad2f75cd74a|a7460b919399654086e84b1158907d90a2224264|215fc922894cbc03a03d6a9b98d123276f7b72b2|20733b49efed1dad002995951e8da1daf01bd2f3|8c87e9e97ec03de3fe19d913cd76f83fdf76edd9|fdd7b12d47c8df97e5035b82d6f7812674838c5c|5f2caf788289f8330f9580f1bb52bfa7e0e55c52|41c64ecdbc6007799bf0b7d129ac6da5ca22724c)
       [[ $head = "$saved" || $head = "$pin" ]] || stop_bb 'Content differs from the recorded commit.'
       if [[ $head != "$pin" ]]; then
         export GIT_TERMINAL_PROMPT=0 GIT_ASKPASS=false
@@ -360,19 +362,96 @@ Continue to step 3 only after `Baseline verified`. If another check fails, follo
 
 ## 3. Check live system facts and modules
 
-Run Cluster Inspector from the old session. This writes a new system fragment and a private comparison under `BB_RUN`. It verifies the retained profile, reuses its node definitions and verifies the merged result. No old scratch fragments are required. This does not re-probe compute or APU hardware.
+### Clean login rerun
+
+**Start here after the baseline passed.** Keep the old tmux session. You can leave it open and use another terminal, or detach with the default **Ctrl+B**, then **D**. Open a new SSH connection to Blueback and use a fresh Bash login outside tmux. Keep the site defaults. Leave the old CSE stack, Conda and Spack environments inactive. No repeat of steps 1 or 2, manual activation, Git pull or compute job is needed.
+
+**First block** — copy the whole block below. It restores the run variables and uses the saved absolute preparation Python. If you originally chose a different run directory, set that same `BB_RUN` before pasting. Check the displayed module list, module roots and executable paths. Type **CLEAN** only if they reflect the intended site login. An unexpected path for OpenSSL or curl is a reason to stop. Do not purge the site programming environment or edit the retained catalog.
 
 ```bash
-bash "$BB_RUN/stack-content/systems/blueback/restart.sh" probe
+export BB_NEW=blueback-closure-20261214
+export BB_RUN="${BB_RUN:-$HOME/STACK_TESTING/$BB_NEW}"
+(
+  set -eo pipefail
+  umask 077
+  [[ -s $BB_RUN/previous-session && ! -e $BB_RUN/new-session ]] ||
+    { echo 'STOP — check BB_RUN and the accepted pre-render session.'; exit 1; }
+  for mark in scope-review.path clean-probe.path; do
+    if [[ -f $BB_RUN/$mark ]]; then
+      mv "$BB_RUN/$mark" "$(mktemp "$BB_RUN/prior-$mark.XXXXXX")"
+    fi
+  done
+  echo 'Pending clean login check' > "$BB_RUN/clean-probe.path"
+  [[ -z ${SPACK_ENV:-} && -z ${CONDA_PREFIX:-} && -z ${VIRTUAL_ENV:-} ]] ||
+    { echo 'STOP — use a fresh Bash login outside active Spack, Conda and virtual environments.'; exit 1; }
+  source "$(cat "$BB_RUN/previous-session")"
+  if [[ -r $BB_RUN/reviewed-tools.sh ]]; then source "$BB_RUN/reviewed-tools.sh"; fi
+  umask 077
+  [[ $SYSTEM_NAME = blueback && $TRIAL_RELEASE != "$BB_NEW" ]] || exit 1
+  [[ -z ${CONDA_PREFIX:-} && -z ${VIRTUAL_ENV:-} && -z ${SPACK_ENV:-} ]] ||
+    { echo 'STOP — check the saved session for an active environment.'; exit 1; }
+  dir="$BB_RUN/stack-content"
+  saved=$(awk '$1=="stack-content" {print $2}' "$BB_RUN/sources.txt")
+  head=$(git -C "$dir" rev-parse HEAD)
+  dirty=$(git -C "$dir" status --porcelain)
+  [[ $head = "$saved" && -z $dirty ]] || { echo 'STOP — candidate checkout changed.'; exit 1; }
+  sha256sum -c "$BB_RUN/tools.sha256"
+  log=$(mktemp "$BB_RUN/login-check.XXXXXX")
+  {
+    echo "Previous release $TRIAL_RELEASE"
+    echo "Inspector binary $INSPECTOR/cluster-inspector"
+    if [[ -r $CSE_TOOL_STATE_ROOT/cluster-inspector.commit ]]; then
+      printf 'Recorded Inspector revision: '; cat "$CSE_TOOL_STATE_ROOT/cluster-inspector.commit"
+    fi
+    module list 2>&1
+    for tool in openssl curl gcc cc mpicc; do
+      printf '%s: ' "$tool"
+      type -P "$tool" || echo 'not currently on PATH'
+    done
+    printf 'Visible module roots:\n'
+    printf '%s\n' "${MODULEPATH:-}" | tr ':' '\n'
+  } | tee "$log"
+  paths="${PATH:-}:${MODULEPATH:-}:${LD_LIBRARY_PATH:-}:${PKG_CONFIG_PATH:-}:${CPATH:-}:${LIBRARY_PATH:-}:${CMAKE_PREFIX_PATH:-}:${_LMFILES_:-}"
+  for root in "$BUILD_WORKSPACE" "${BUILD_RELEASE_ROOT:-}" "${PUBLISH_RELEASE_ROOT:-}"; do
+    if [[ -n $root && $paths = *"$root/"* ]]; then
+      echo 'STOP — previous release paths are still active. Check login startup settings.'
+      exit 1
+    fi
+  done
+  if [[ :${LOADEDMODULES:-}: =~ :([Cc][Ss][Ee]([/:.-])|Serial:|MPI:) ]]; then
+    echo 'STOP — a trial module is still active. Check the login module list.'
+    exit 1
+  fi
+  read -r -p 'Site defaults only and expected OpenSSL/curl paths? Type CLEAN to probe: ' ok </dev/tty
+  [[ $ok = CLEAN ]] || { echo 'Stopped before probing.'; exit 1; }
+  "$CSE_PYTHON" -B -c 'import yaml'
+  output=$(mktemp "$BB_RUN/clean-probe-log.XXXXXX")
+  rc=0
+  echo "Running system probe. Private log: $output"
+  bash "$dir/systems/blueback/restart.sh" probe > "$output" 2>&1 || rc=$?
+  probe=$(sed -n 's/^Private comparison directory: //p' "$output")
+  if [[ $probe != "$BB_RUN"/probe.* || ! -s $probe/delta.json || ! -s $probe/profile.yaml ]] ||
+     { [[ $rc != 0 ]] && ! grep -q '^REVIEW ' "$output"; }; then
+    tail -20 "$output"
+    echo "STOP — incomplete probe. See $output"
+    exit 1
+  fi
+  cp "$log" "$probe/login-check.txt"
+  printf '%s\n' "$probe" > "$BB_RUN/clean-probe.path"
+  echo "Fresh probe complete: $probe"
+  echo "Inventory differences are in $output. Run Check the selected providers next."
+)
 ```
 
-**Read the comparison before continuing.** Use [Check the selected providers](#check-the-selected-providers) below for the scope decision. A REVIEW result is a deliberate pause. Check the reported directory for `delta.json` and compare `profile.yaml` with the retained profile. A new compiler or MPI version alone is fine if the old records, selected chains and prefixes still match. For changed or missing selections, stop before step 4 and follow Recovery. An optional section absent on both sides can be UNVERIFIED. Record whether it matters for this CPU trial. For suspected hardware drift probe the affected node classes separately. A failed probe or invalid profile is a stop.
+The previous probes and reports remain available. A completed rerun selects its own fresh directory for the next block. The probe checks system facts on the login node. The saved login, compute and APU node definitions are reused.
+
+**Why other providers can appear.** The pinned Inspector checks [commands visible in the current environment](https://github.com/ray12514/cluster-inspector/blob/244810616d3725321a672bd0376422b54d8c4242/internal/probes/system_externals.go#L61-L85), [visible module trees and module hierarchies](https://github.com/ray12514/cluster-inspector/blob/244810616d3725321a672bd0376422b54d8c4242/internal/probes/modules.go#L52-L114) and [Cray PE products](https://github.com/ray12514/cluster-inspector/blob/244810616d3725321a672bd0376422b54d8c4242/internal/probes/cray.go). Availability alone does not make another group's compiler or MPI a trial dependency. Leave unrelated records in the private probe. To investigate origin, compare `login-check.txt` with `module_paths`, `modules`, `prefix` and `evidence` in that probe's `system.frag.yaml`. The retained binary can be older than the pinned recovery sources. Check its recorded revision before attributing a discovery change.
 
 ### Check the selected providers
 
-**Already ran the Step 3 probe? Start here.** A changed inventory count does not tell you which selected providers changed. Copy this block once from a Blueback Bash login. It reuses your completed probe and previous session. If several comparisons exist, select the one whose directory was printed by Step 3.
+**Second block** — run in the same login. After a clean rerun this automatically uses the new probe. If no clean rerun was requested, pick the correct completed comparison when prompted. Never use a probe taken under the old CSE stack for this decision.
 
-The block gets a pinned review helper through approved Git intake if needed. It leaves the three checkout revisions, catalog and workspace unchanged. No new probe, job, install or solve runs. Keep all output private. The review includes the GCC seed, external CCE, both Cray MPICH flavors, common and platform scopes, runtime dependencies and external records in the eight prior locks. A built GCC is checked through its seed and MPI selection.
+The block gets a pinned review helper through approved Git intake if needed. It leaves the three checkout revisions, catalog and workspace unchanged. No new probe, job, install or solve runs. Keep all output private. The review includes the GCC seed, external CCE, both Cray MPICH flavors, common and platform scopes, runtime dependencies and external records in the eight prior locks. The terminal shows the recorded built GCC, seed compiler, exact CCE and MPI versions, locked externals by lane and any holds. The report lists other catalog offers and unrelated inventory changes separately. The previous locks describe the baseline only. Review additions in the new locks at step 6 before intake.
 
 ```bash
 (
@@ -397,6 +476,12 @@ The block gets a pinned review helper through approved Git intake if needed. It 
   for p in "$BB_RUN"/probe.*; do
     if [[ -s $p/delta.json && -s $p/profile.yaml ]]; then probes+=("$p"); fi
   done
+  if [[ -s $BB_RUN/clean-probe.path ]]; then
+    probe=$(cat "$BB_RUN/clean-probe.path")
+    [[ $probe = "$BB_RUN"/probe.* && -s $probe/delta.json && -s $probe/login-check.txt ]] ||
+      { echo "STOP — finish the clean Step 3 probe before reviewing."; exit 1; }
+    probes=("$probe")
+  fi
   case ${#probes[@]} in
     0) echo 'STOP — no complete comparison. Check BB_RUN and the original step 3 result.'; exit 1 ;;
     1) probe=${probes[0]} ;;
@@ -408,8 +493,8 @@ The block gets a pinned review helper through approved Git intake if needed. It 
   [[ -n ${probe:-} ]] || { echo 'No probe selected.'; exit 1; }
   echo "Reviewing $probe"
   "$INSPECTOR/cluster-inspector" verify "$probe/profile.yaml"
-  id=1992976617ea8af23518fb36458a7734da007e57
-  blob=3694eb7275f90684e0c493ada0cfa27732bb4ac7
+  id=10c3edc215c30e80886f8b9f07851f4f1e6d8028
+  blob=62866c5e31f67bb0294c3abc5376f4c5a3daa841
   helper="$BB_RUN/review-scope-$blob.py"
   if [[ ! -f $helper ]]; then
     if ! git -C "$dir" cat-file -e "$id^{commit}" 2>/dev/null; then
@@ -432,7 +517,7 @@ The block gets a pinned review helper through approved Git intake if needed. It 
 
 **Read the first status heading.**
 
-- **SELECTED RECORDS MATCH** — the observed records still cover the mapped CPU selections. Inspect the other changes and continue with [the previous module entrances](#check-the-previous-module-entrances) below. If the recorded module chains and prefixes work and no relevant gap remains, use the unchanged catalog in step 4. An unused new compiler, an unrelated MPI flavor or an unused GPU toolkit change alone does not require a new catalog.
+- **SELECTED RECORDS MATCH** — the observed records still cover the selected compiler and MPI scopes, their required runtime providers and the mapped external dependencies in the eight previous locks. Inspect the other changes and continue with [the previous module entrances](#check-the-previous-module-entrances) below. If the recorded module chains and prefixes work and no relevant gap remains, use the unchanged catalog in step 4. An unused new compiler, an unrelated MPI flavor or an unused GPU toolkit change alone does not require a new catalog.
 - **HOLD** — read the lines under *Review before proceeding*. A missing or changed selected entry, a prefix unavailable on the login node or an external the helper cannot map needs investigation. An unmapped external is not proof of removal. Compare its exact name, version, prefix and modules with the lane's retained lock and scope. Resolve module hierarchy issues in the recorded programming environment first. If a selected provider has actually changed, use [Recovery](#recovery) and review a new catalog revision. Preserve the old one.
 - The node records were reused. No compute or APU probe is needed just to identify provider changes. Recheck a node class if hardware or node-specific paths are in doubt. This comparison cannot certify execution, MPI transport or a future dependency graph. Check new externals after concretization in step 6.
 
