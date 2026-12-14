@@ -40,8 +40,10 @@ for tool in "$STACK_COMPOSER" "$INSPECTOR/cluster-inspector"; do
 done
 [[ $(git -C "$src" rev-parse HEAD) == "$BB_COMMIT" && -z $(git -C "$src" status --porcelain) ]] ||
   stop 'Unexpected candidate source'
-stage 'Report previous versions and render a separate catalog from the saved clean profile'
+stage 'Verify previous versions and create or reuse the Trial 002 catalog'
 "$CSE_PYTHON" -u "$helper" refresh
+stage 'Verify local Spack package recipes'
+"$CSE_PYTHON" -u "$helper" recipes
 builtin=$(cat "$run/builtin.path")
 [[ -d $SPACK_USER_STATE_ROOT/bootstrap ]] || stop 'Check approved bootstrap directory'
 verify_spack_tool_root || stop 'Check retained Spack tool pin'
@@ -87,7 +89,7 @@ if [[ ! -e $run/refresh-session.sha256 ]]; then
     echo 'export BUILD_VALUES="$BUILD_EVIDENCE/inputs/cse-trials-build-values.yaml"'
   } > "$session/provider-selections.sh"
   printf '%s\n' "$session/activate.sh" > "$run/new-session"
-  sha256sum "$session"/{activate.sh,provider-selections.sh} "$run"/{refresh.json,builtin.path,new-session} > "$run/refresh-session.sha256"
+  sha256sum "$session"/{activate.sh,provider-selections.sh} "$run"/{refresh.json,recipe-selection.json,builtin.path,new-session} > "$run/refresh-session.sha256"
 fi
 sha256sum -c "$run/refresh-session.sha256"
 # shellcheck disable=SC1091
@@ -110,7 +112,7 @@ if [[ ! -f $run/refresh-created ]]; then
   parent=$(dirname "$BUILD_WORKSPACE")
   [[ -w $parent && -g $parent && $(stat -c %G "$parent") == "$CSE_GROUP" ]] || stop 'Check shared workspace parent permissions'
   install -d -m 2770 -g "$CSE_GROUP" "$BUILD_RELEASE_ROOT" "$BUILDCACHE_ROOT" "$BUILD_EVIDENCE" "$BUILD_EVIDENCE/inputs"
-  cp "$run"/{sources.txt,tools.sha256,baseline.txt,old.sha256,refresh.json} "$BUILD_EVIDENCE/"
+  cp "$run"/{sources.txt,tools.sha256,baseline.txt,old.sha256,refresh.json,recipe-selection.json} "$BUILD_EVIDENCE/"
   for item in "$run"/refresh-hold-*.json "$run/reviewed-baseline.json" "$run"/sources.before-*.txt; do
     if [[ -f $item ]]; then cp "$item" "$BUILD_EVIDENCE/"; fi
   done

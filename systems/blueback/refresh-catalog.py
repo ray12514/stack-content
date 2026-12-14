@@ -27,25 +27,110 @@ def save(path, data):
         stream.write("\n")
 
 
-def builtin(root, values):
-    requested = os.environ.get("BB_BUILTIN")
-    choices = [requested] if requested else [
-        os.environ.get("CSE_BUILTIN_REPO_PATH"), values["package_repo"].get("local_path")]
-    if not requested:
-        for parent, dirs, files in os.walk(root):
-            dirs[:] = [d for d in dirs if d not in {".git", "packages", "gpg"}]
-            if "repo.yaml" in files and Path(parent).name == "builtin":
-                choices.append(parent)
-    found = set()
-    for item in filter(None, choices):
+def recipe_candidates(root, values):
+    """Restrict discovery to saved paths, CSE state and known Spack checkout locations."""
+    explicit = os.environ.get("BB_BUILTIN")
+    if explicit:
+        yield "explicit BB_BUILTIN", Path(explicit)
+        return
+    repo = values["package_repo"]
+    for label, key in (("operator", os.environ.get("CSE_BUILTIN_REPO_PATH")),
+                       ("retained values", repo.get("local_path")),
+                       ("retained checkout", repo.get("local_checkout"))):
+        if key:
+            yield label, Path(key)
+    workspace = os.environ.get("BASELINE_WORKSPACE")
+    if workspace:
+        config = Path(workspace) / "configs/common/repos.yaml"
+        if config.is_file():
+            try:
+                saved = (read(config).get("repos") or {}).get("builtin")
+                if isinstance(saved, dict):
+                    saved = saved.get("destination")
+                if isinstance(saved, str) and Path(saved).is_absolute():
+                    yield "retained destination", Path(saved)
+            except (ValueError, OSError, yaml.YAMLError) as error:
+                print("Cannot inspect retained repository configuration:", error)
+    for name in ("WORK_ROOT", "CSE_TOOLS_ROOT", "BB_RUN"):
+        if os.environ.get(name):
+            location = Path(os.environ[name]) / "spack-packages"
+            if location.is_dir():
+                yield name, location
+    # The standard CSE launch context is login/all. Multiple contexts can
+    # contain clean clones at exactly the same admitted commit.
+    caches = [root / "cache/login/all", root / "cache"]
+    if os.environ.get("SPACK_USER_CACHE_PATH"):
+        caches.append(Path(os.environ["SPACK_USER_CACHE_PATH"]))
+    for cache in caches:
+        for checkout in sorted((cache / "package_repos").glob("*/spack-repo-index.yaml")):
+            yield "CSE cache", checkout.parent
+    def warn(error):
+        print("Cannot inspect recipe path:", error)
+    for parent, dirs, files in os.walk(root, onerror=warn):
+        dirs[:] = sorted(d for d in dirs if d not in {".git", "gpg", ".spack-env"})
+        if "spack-repo-index.yaml" in files:
+            yield "CSE state", Path(parent)
+            dirs[:] = []
+        elif "repo.yaml" in files:
+            if Path(parent).name == "builtin":
+                yield "CSE state", Path(parent)
+            dirs[:] = []
+    for checkout in sorted((Path.home() / ".spack/package_repos").glob("*/spack-repo-index.yaml")):
+        yield "Spack default cache", checkout.parent
+
+
+def builtin(root, values, run):
+    saved = run / "builtin.path"
+    require(not saved.is_symlink(), "Unexpected builtin.path symlink")
+    if saved.exists():
+        candidates = [("saved selection", Path(saved.read_text().strip()))]
+    else:
+        candidates = recipe_candidates(root, values)
+    checked, valid = set(), []
+    print("Required local recipes:", base["RECIPE_TAG"], base["RECIPE_COMMIT"])
+    for label, item in candidates:
         try:
-            path, _ = build["approved_builtin_path"](
-                Path(item), base["RECIPE_COMMIT"], base["RECIPE_ORIGIN"])
-            found.add(path)
+            require(item.is_absolute(), "use an absolute recipe path")
+            if item.name in {"repo.yaml", "spack-repo-index.yaml"}:
+                item = item.parent
+            if (item / "spack-repo-index.yaml").is_file():
+                item = item / "repos/spack_repo/builtin"
+            item = item.resolve()
+            if item in checked:
+                continue
+            checked.add(item)
+            path, checkout = build["approved_builtin_path"](
+                item, base["RECIPE_COMMIT"], base["RECIPE_ORIGIN"])
+            valid.append((path, checkout, label))
+            print("Verified", label, path)
         except (build["InputError"], OSError, ValueError, yaml.YAMLError) as error:
-            print("Skipped recipe directory", item, error, file=sys.stderr)
-    require(len(found) == 1, "Need exactly one verified recipe directory. See Recipe location in MONDAY.md.")
-    return found.pop()
+            print("Rejected", label, item, error)
+    print(f"Verified {len(valid)} of {len(checked)} distinct recipe directories")
+    if not valid:
+        if saved.exists():
+            raise ValueError("Saved recipe selection no longer verifies. Restore its original checkout.")
+        if os.environ.get("BB_BUILTIN"):
+            raise ValueError("BB_BUILTIN did not verify. Check the rejection above or unset the override.")
+        print("CSE state:", root, "| default cache:", Path.home() / ".spack/package_repos")
+        if checked:
+            raise ValueError("No candidate passed admission. Review the rejection reasons above. See Recipe location.")
+        raise ValueError("No local recipe checkout found. See Recipe location for a checkout outside these paths.")
+    path, checkout, label = valid[0]
+    print("Selected", label, path)
+    record = run / "recipe-selection.json"
+    if record.exists():
+        previous = json.loads(record.read_text())
+        require(previous["path"] == str(path) and previous["commit"] == base["RECIPE_COMMIT"]
+                and previous["checkout"] == str(checkout) and previous["origin"] == base["RECIPE_ORIGIN"],
+                "Recipe selection differs from recorded checkout")
+    else:
+        save(record, dict(path=str(path), checkout=str(checkout), origin=base["RECIPE_ORIGIN"],
+                          commit=base["RECIPE_COMMIT"], tag=base["RECIPE_TAG"], selected_from=label,
+                          equivalent_checkouts=[str(p) for p, _, _ in valid]))
+    if not saved.exists():
+        with saved.open("x") as stream:
+            stream.write(str(path) + "\n")
+    return path
 
 
 def inventory(locks, root, old, live):
@@ -73,6 +158,7 @@ def validate_catalog(catalog, profile, release, commit):
             "Check generated profile, source, release and missing MPI dependencies")
 
 
+GCC_REFRESH = "cf188fbc837b0b791d348246d8b919f8811c54c6"
 ORIGINAL_REFRESH = "ab862d95995f2cac97e3b97d7871ba4031aadcc9"
 
 
@@ -195,14 +281,18 @@ def refresh(run, root, reference, values, locks):
     require(parent.is_dir() and not catalog.is_symlink() and catalog.resolve() != reference.resolve()
             and root.resolve() not in catalog.resolve().parents, "Check restricted catalog parent and release ID")
     receipt = run / "refresh.json"
-    catalog_commit = commit
+    catalog_commit = review_commit = commit
     upgrade = False
     if receipt.exists():
         require(not receipt.is_symlink(), "Unexpected receipt symlink")
         previous = json.loads(receipt.read_text())
         catalog_commit = previous.get("catalog_commit", previous["commit"])
-        require(catalog_commit in (commit, ORIGINAL_REFRESH), "Unrecognized catalog source")
-        if previous["commit"] != commit:
+        require(catalog_commit in (commit, ORIGINAL_REFRESH, GCC_REFRESH), "Unrecognized catalog source")
+        # Preserve the accepted review byte for byte when only recipe discovery changes.
+        # Full receipt equality below still binds the probe, digests, selections and locks.
+        if previous["commit"] == GCC_REFRESH and previous["status"] == "READY":
+            review_commit = GCC_REFRESH
+        elif previous["commit"] != commit:
             upgrade = (previous["commit"] == ORIGINAL_REFRESH and previous["status"] == "HOLD"
                        and not (run / "new-session").exists() and not (run / "refresh-created").exists()
                        and previous["observed_sha256"] == scope["sha"](profile)
@@ -233,7 +323,7 @@ def refresh(run, root, reference, values, locks):
                   trial_release=trial, catalog_release=release,
                   reference_trial_release=values["release"], reference_catalog_release=reference_release,
                   probe=str(probe), observed_sha256=scope["sha"](profile), locks=locks,
-                  commit=commit, catalog_commit=catalog_commit, delta=delta, node_types_reused=sorted(old["node_types"]))
+                  commit=review_commit, catalog_commit=catalog_commit, delta=delta, node_types_reused=sorted(old["node_types"]))
     if upgrade:
         # Retain the exact original receipt. Never modify the catalog, locks or probe.
         archived = run / ("refresh-hold-" + scope["sha"](receipt) + ".json")
@@ -256,8 +346,6 @@ def refresh(run, root, reference, values, locks):
         print("HOLD", reason)
     require(not result["hold"], "Review only the listed discrepancies. No solve was started.")
     print("Catalog verified. Saved node definitions reused without probing.")
-    recipe = builtin(Path(os.environ["SPACK_USER_STATE_ROOT"]), values)
-    (run / "builtin.path").write_text(str(recipe) + "\n")
 
 
 def locked_after(run, root, values, provenance):
@@ -292,7 +380,8 @@ def locked_after(run, root, values, provenance):
         reference_trial_release=receipt["reference_trial_release"],
         reference_catalog_release=receipt["reference_catalog_release"],
         recorded_at=datetime.now(timezone.utc).isoformat(), stage="verified-locks",
-        source_commit=receipt["commit"], catalog_source_commit=receipt.get("catalog_commit", receipt["commit"]),
+        source_commit=os.environ.get("BB_COMMIT", receipt["commit"]), review_commit=receipt["commit"],
+        recipe_commit=values["package_repo"].get("commit"), catalog_source_commit=receipt.get("catalog_commit", receipt["commit"]),
         catalog_digest=receipt["candidate"],
         hardening_scope=values["build"]["hardening"]["scope"],
         refresh_sha256=scope["sha"](run / "refresh.json"),
@@ -331,6 +420,11 @@ def main():
     root = Path(os.environ["BASELINE_WORKSPACE"])
     reference = Path(os.environ["BB_REFERENCE_CATALOG"])
     values, locks, _ = base["baseline"](root, reference, Path(os.environ["BASELINE_VALUES"]))
+    if sys.argv[1] == "recipes":
+        receipt = json.loads((run / "refresh.json").read_text())
+        require(receipt["status"] == "READY" and receipt["locks"] == locks, "Verify the catalog before recipes")
+        builtin(Path(os.environ["SPACK_USER_STATE_ROOT"]), values, run)
+        return
     refresh(run, root, reference, values, locks)
 
 
@@ -338,4 +432,5 @@ if __name__ == "__main__":
     try:
         main()
     except (OSError, ValueError, KeyError, TypeError, AttributeError, yaml.YAMLError, subprocess.CalledProcessError) as error:
-        sys.exit(f"STOP — catalog refresh: {error}")
+        stage = "local Spack recipes" if sys.argv[1] == "recipes" else "catalog refresh"
+        sys.exit(f"STOP — {stage}: {error}")
