@@ -1,4 +1,9 @@
-# Blueback | Monday, December 14, 2026
+# Blueback Trial 002 | Monday, December 14, 2026
+
+| Release | ID | Used for |
+|---|---|---|
+| Hardened trial | `blueback-trial-002` | Operator session, workspace, installation, build cache and evidence |
+| Platform catalog | `blueback-catalog-002` | Separate restricted static catalog and the new workspace snapshot |
 
 **Finish with a new restricted workspace and eight verified locks.** Retain the existing release, installed prefixes, catalog, package corrections and local module work. This is a CPU trial. Do not refresh old controls, install packages or publish modules during this procedure.
 
@@ -7,7 +12,7 @@
 | Built GCC | `gcc/core` | `gcc/common` | `gcc/serial` | `gcc/mpi-cray-mpich` |
 | External CCE | `cce/core` | `cce/common` | `cce/serial` | `cce/mpi-cray-mpich` |
 
-**Already completed a clean Step 3 probe and need a separate catalog?** [Run the automated refresh](#refresh-the-catalog-and-concretize). Use this path for the glibc, OpenSSL or CCE review. Skip the other Step 3 blocks and manual Steps 4–6.
+**Already completed the clean Step 3 probe?** [Run the Trial 002 block](#refresh-the-catalog-and-concretize). It uses the saved comparison and runs through Step 6.
 
 **Was old CSE or Miniforge active during the probe?** [Restart at Step 3 from a fresh login](#clean-login-rerun). Leave the accepted baseline in place.
 
@@ -21,15 +26,20 @@
 
 **Start here in a fresh Blueback Bash login.** Keep the site login defaults and site `WORKDIR`. Leave Spack and operator sessions inactive. Start without Conda and use your existing Miniforge setup only if needed in [Python recovery B](#b-use-the-existing-miniforge-environment). Do not update the old checkouts. Each block restores the saved settings in a child shell. Run the blocks in order in the same terminal. Stop on an error. Keep site data, transcripts and logs on the restricted system.
 
-**20261214 means December 14, 2026.** It names the new trial only. Your previous release keeps its original name. If you pressed Enter at the empty commit prompt in the earlier instructions, that stopped before any clone. Start at step 1. There is no commit prompt now.
+**The date identifies the preparation directory only.** The launcher keeps your current `BB_RUN` and reuses the earlier dated directory after reconnecting if it holds the accepted baseline and no new preparation directory exists. Leave it in place. New runs default to `$HOME/STACK_TESTING/blueback-trial-002`. Previous trial and catalog IDs come from the retained inputs.
 
 ## 1. Find the previous Blueback workspace
 
 No Git downloads, workspace creation or package installation here. The session helper may ensure private cache and tool-state directories exist. One saved session is selected automatically. If several appear, enter the number for the previous module trial. Check the printed paths.
 
 ```bash
-export BB_RUN="$HOME/STACK_TESTING/blueback-closure-20261214"
-export BB_NEW=blueback-closure-20261214
+export BB_NEW=blueback-trial-002
+export BB_RELEASE=blueback-catalog-002
+if [[ -z ${BB_RUN:-} && ! -e $HOME/STACK_TESTING/$BB_NEW &&
+      -s $HOME/STACK_TESTING/blueback-closure-20261214/previous-session ]]; then
+  BB_RUN="$HOME/STACK_TESTING/blueback-closure-20261214"
+fi
+export BB_RUN="${BB_RUN:-$HOME/STACK_TESTING/$BB_NEW}"
 unset BB_OLD
 bb_locate_previous() {
   local f chosen base="${WORK_ROOT:-$HOME/STACK_TESTING}"
@@ -70,7 +80,7 @@ bb_locate_previous && (
   locks=("$BUILD_WORKSPACE"/environments/*/*/spack.lock)
   echo "Previous locks found: ${#locks[@]}/8"
   [[ ${#locks[@]} = 8 ]] || { echo "STOP — see Missing or incomplete old lock in Recovery."; exit 1; }
-  echo "Proposed NEW release: $BB_NEW"
+  echo "Proposed trial $BB_NEW | catalog $BB_RELEASE"
   if [[ -r $BB_RUN/reviewed-tools.sh ]]; then source "$BB_RUN/reviewed-tools.sh"; fi
   printf 'Saved Composer Python: %s\n' "$CSE_PYTHON"
   if ! "$CSE_PYTHON" -B -c 'import sys; print(sys.version); import yaml; print("PyYAML", yaml.__version__); sys.exit(0 if sys.version_info >= (3, 9) else 1)'; then
@@ -101,7 +111,7 @@ The three pins are filled in. Content may have one additional commit updating th
   export GIT_TERMINAL_PROMPT=0 GIT_ASKPASS=false
   names=(stack-content stack-composer cluster-inspector)
   branches=(codex/cse-trial-closure-restart codex/recovery-hardening codex/simplified-render-plan)
-  pins=(c73717b2c18ee9325e2d504223fdf8d7d6f44114 aa8e4ee20ed23f8dcc0a0bd62734c39d15e6c195 244810616d3725321a672bd0376422b54d8c4242)
+  pins=(ab862d95995f2cac97e3b97d7871ba4031aadcc9 aa8e4ee20ed23f8dcc0a0bd62734c39d15e6c195 244810616d3725321a672bd0376422b54d8c4242)
   mkdir -p "$(dirname "$BB_RUN")"
   if [[ ! -e $BB_RUN ]]; then mkdir "$BB_RUN"; fi
   [[ -d $BB_RUN && -O $BB_RUN && ! -L $BB_RUN && ! -e $BB_RUN/new-session ]] ||
@@ -119,7 +129,7 @@ The three pins are filled in. Content may have one additional commit updating th
     pin=${pins[i]}
     if [[ $i = 0 && -s $BB_RUN/sources.txt ]]; then
       case "$head" in
-        6e91212c96ac21d4aecd3b25420e45fdf99d1b9d|10c3edc215c30e80886f8b9f07851f4f1e6d8028|a7460b919399654086e84b1158907d90a2224264|215fc922894cbc03a03d6a9b98d123276f7b72b2|1992976617ea8af23518fb36458a7734da007e57|de5c573f28090e5dc74fbc09207d9ad2f75cd74a) pin="$head" ;;
+        c73717b2c18ee9325e2d504223fdf8d7d6f44114|6e91212c96ac21d4aecd3b25420e45fdf99d1b9d|10c3edc215c30e80886f8b9f07851f4f1e6d8028|a7460b919399654086e84b1158907d90a2224264|215fc922894cbc03a03d6a9b98d123276f7b72b2|1992976617ea8af23518fb36458a7734da007e57|de5c573f28090e5dc74fbc09207d9ad2f75cd74a) pin="$head" ;;
       esac
     fi
     if [[ $i = 0 && -f $BB_RUN/sources.txt ]]; then
@@ -178,7 +188,7 @@ This block updates only the clean candidate Content checkout if necessary. It pr
   dir="$BB_RUN/stack-content"
   record="$BB_RUN/sources.txt"
   branch=codex/cse-trial-closure-restart
-  pin=c73717b2c18ee9325e2d504223fdf8d7d6f44114
+  pin=ab862d95995f2cac97e3b97d7871ba4031aadcc9
   url=https://github.com/ray12514/stack-content.git
   [[ -s $record && ! -L $record && ! -L $dir && -d $dir/.git &&
      $(git -C "$dir" remote get-url origin) = "$url" &&
@@ -189,7 +199,7 @@ This block updates only the clean candidate Content checkout if necessary. It pr
   head=$(git -C "$dir" rev-parse HEAD)
   saved=$(awk '$1=="stack-content" {print $2}' "$record")
   case "$saved" in
-    6e91212c96ac21d4aecd3b25420e45fdf99d1b9d|10c3edc215c30e80886f8b9f07851f4f1e6d8028|1992976617ea8af23518fb36458a7734da007e57|de5c573f28090e5dc74fbc09207d9ad2f75cd74a|a7460b919399654086e84b1158907d90a2224264|215fc922894cbc03a03d6a9b98d123276f7b72b2|20733b49efed1dad002995951e8da1daf01bd2f3|8c87e9e97ec03de3fe19d913cd76f83fdf76edd9|fdd7b12d47c8df97e5035b82d6f7812674838c5c|5f2caf788289f8330f9580f1bb52bfa7e0e55c52|41c64ecdbc6007799bf0b7d129ac6da5ca22724c)
+    c73717b2c18ee9325e2d504223fdf8d7d6f44114|6e91212c96ac21d4aecd3b25420e45fdf99d1b9d|10c3edc215c30e80886f8b9f07851f4f1e6d8028|1992976617ea8af23518fb36458a7734da007e57|de5c573f28090e5dc74fbc09207d9ad2f75cd74a|a7460b919399654086e84b1158907d90a2224264|215fc922894cbc03a03d6a9b98d123276f7b72b2|20733b49efed1dad002995951e8da1daf01bd2f3|8c87e9e97ec03de3fe19d913cd76f83fdf76edd9|fdd7b12d47c8df97e5035b82d6f7812674838c5c|5f2caf788289f8330f9580f1bb52bfa7e0e55c52|41c64ecdbc6007799bf0b7d129ac6da5ca22724c)
       [[ $head = "$saved" || $head = "$pin" ]] || stop_bb 'Content differs from the recorded commit.'
       if [[ $head != "$pin" ]]; then
         export GIT_TERMINAL_PROMPT=0 GIT_ASKPASS=false
@@ -373,7 +383,12 @@ Continue to step 3 only after `Baseline verified`. If another check fails, follo
 **First block** — copy the whole block below. It restores the run variables and uses the saved absolute preparation Python. If you originally chose a different run directory, set that same `BB_RUN` before pasting. Check the displayed module list, module roots and executable paths. Type **CLEAN** only if they reflect the intended site login. An unexpected path for OpenSSL or curl is a reason to stop. Do not purge the site programming environment or edit the retained catalog.
 
 ```bash
-export BB_NEW=blueback-closure-20261214
+export BB_NEW=blueback-trial-002
+export BB_RELEASE=blueback-catalog-002
+if [[ -z ${BB_RUN:-} && ! -e $HOME/STACK_TESTING/$BB_NEW &&
+      -s $HOME/STACK_TESTING/blueback-closure-20261214/previous-session ]]; then
+  BB_RUN="$HOME/STACK_TESTING/blueback-closure-20261214"
+fi
 export BB_RUN="${BB_RUN:-$HOME/STACK_TESTING/$BB_NEW}"
 (
   set -eo pipefail
@@ -467,7 +482,13 @@ The block retrieves a pinned helper through approved Git intake if needed. It le
 (
   set -eo pipefail
   umask 077
-  export BB_RUN="${BB_RUN:-$HOME/STACK_TESTING/blueback-closure-20261214}"
+  export BB_NEW=blueback-trial-002
+  export BB_RELEASE=blueback-catalog-002
+  if [[ -z ${BB_RUN:-} && ! -e $HOME/STACK_TESTING/$BB_NEW &&
+        -s $HOME/STACK_TESTING/blueback-closure-20261214/previous-session ]]; then
+    BB_RUN="$HOME/STACK_TESTING/blueback-closure-20261214"
+  fi
+  export BB_RUN="${BB_RUN:-$HOME/STACK_TESTING/$BB_NEW}"
   [[ -s $BB_RUN/previous-session ]] || { echo 'STOP — check the run directory and accepted baseline.'; exit 1; }
   source "$(cat "$BB_RUN/previous-session")"
   if [[ -r $BB_RUN/reviewed-tools.sh ]]; then source "$BB_RUN/reviewed-tools.sh"; fi
@@ -503,8 +524,8 @@ The block retrieves a pinned helper through approved Git intake if needed. It le
   [[ -n ${probe:-} ]] || { echo 'No probe selected.'; exit 1; }
   echo "Reviewing $probe"
   "$INSPECTOR/cluster-inspector" verify "$probe/profile.yaml"
-  id=c73717b2c18ee9325e2d504223fdf8d7d6f44114
-  blob=7edcc128c4e40a368efef4ba73bcf9740286423e
+  id=ab862d95995f2cac97e3b97d7871ba4031aadcc9
+  blob=76a91d6bdfe698fdc3e44579f7fe486ff89737b9
   helper="$BB_RUN/review-scope-$blob.py"
   if [[ ! -f $helper ]]; then
     if ! git -C "$dir" cat-file -e "$id^{commit}" 2>/dev/null; then
@@ -531,7 +552,7 @@ The block retrieves a pinned helper through approved Git intake if needed. It le
 
 **Read the first status heading.**
 
-- **SELECTED RECORDS MATCH** — the previous external selections and required platform records matched the login observation. Continue with [the previous module entrances](#check-the-previous-module-entrances), then reuse the retained catalog in step 4 if those checks pass. Leave unrelated additions and unused offers in the addendum. No need to reconcile the entire inventory.
+- **SELECTED RECORDS MATCH** — use [the Trial 002 block](#refresh-the-catalog-and-concretize) after the clean probe. It checks the previous module entrances and creates `blueback-catalog-002` separately.
 - **HOLD** — check only the printed hold reasons and any rows marked **REVIEW**. A missing or changed selected entry, a prefix unavailable on the login node or an external the helper cannot map needs investigation. An unmapped external is not proof of removal. Compare its exact name, version, prefix and modules with the lane's retained lock and scope. Resolve module hierarchy issues in the recorded programming environment first. If a selected provider has actually changed, use [Recovery](#recovery) and review a new catalog revision. Preserve the old one.
 - The node records were reused. No compute or APU probe is needed just to identify provider changes. Recheck a node class if hardware or node-specific paths are in doubt. This comparison cannot certify execution, MPI transport or a future dependency graph. Check new externals after concretization in step 6.
 
@@ -539,7 +560,7 @@ The private directory printed at the end contains `catalog-addendum.md` and `sco
 
 ### Refresh the catalog and concretize
 
-**Start here if the clean probe finished and the old external check stopped.** Stay in that same Bash login. Copy the entire block below once. No prompts, cleanup, module changes in the parent shell, Git pull or new probes are needed. This replaces the remaining Step 3 checks and manual Steps 4–6. Do not run both paths. Keep the terminal connected for the solve.
+**Start here after the clean probe.** This block sets `blueback-trial-002` and `blueback-catalog-002` even if the previous date-based trial variable is still set. Stay in that same Bash login. Copy the entire block below once. No prompts, cleanup, module changes in the parent shell, Git pull or new probes are needed. The default run covers Steps 4–6. Each stage uses the same release pair. Keep the terminal connected for the solve.
 
 The first lines labeled **PREVIOUS LOCKS** show the exact versions selected by the old environments. **RETAINED** shows the old catalog. **CLEAN PROBE** shows what Inspector observed. No system package is updated.
 
@@ -547,9 +568,14 @@ The first lines labeled **PREVIOUS LOCKS** show the exact versions selected by t
 (
   set -eo pipefail
   umask 077
-  export BB_RUN="${BB_RUN:-$HOME/STACK_TESTING/blueback-closure-20261214}"
-  export BB_NEW="${BB_NEW:-blueback-closure-20261214}"
-  export BB_COMMIT=c73717b2c18ee9325e2d504223fdf8d7d6f44114
+  export BB_NEW=blueback-trial-002
+  export BB_RELEASE=blueback-catalog-002
+  if [[ -z ${BB_RUN:-} && ! -e $HOME/STACK_TESTING/$BB_NEW &&
+        -s $HOME/STACK_TESTING/blueback-closure-20261214/previous-session ]]; then
+    BB_RUN="$HOME/STACK_TESTING/blueback-closure-20261214"
+  fi
+  export BB_RUN="${BB_RUN:-$HOME/STACK_TESTING/$BB_NEW}"
+  export BB_COMMIT=ab862d95995f2cac97e3b97d7871ba4031aadcc9
   export GIT_TERMINAL_PROMPT=0 GIT_ASKPASS=false PYTHONDONTWRITEBYTECODE=1
   [[ $BB_RUN = /* && -O $BB_RUN && ! -L $BB_RUN && -s $BB_RUN/previous-session &&
      -s $BB_RUN/clean-probe.path && -z ${SPACK_ENV:-} ]] ||
@@ -584,7 +610,7 @@ The first lines labeled **PREVIOUS LOCKS** show the exact versions selected by t
 
 #### What changes
 
-- The saved clean profile is validated against its comparison and all previous node definitions. The script runs no system, CPU or accelerator probes. It creates a separate catalog under the restricted `catalogs/blueback/static` directory. The previous catalog and workspace remain intact. The log and `refresh.json` stay in the private run, with a copy of the receipt in the new evidence directory.
+- The saved clean profile is validated against its comparison and all previous node definitions. The script runs no system, CPU or accelerator probes. It creates `catalogs/blueback/static/blueback-catalog-002` under the restricted root. The previous catalog and workspace remain intact. The log and `refresh.json` stay in the private run, with a copy of the receipt in the new evidence directory.
 - The pinned source is a separate Git worktree. The earlier checkout stays at its accepted commit. The new session retains the approved Spack tools and looks for a clean, pinned local recipe checkout. The script checks existing module entrances in child shells and compares compiler, native MPI, architecture and hardening inputs before rendering.
 - For system glibc, the check compares both profiles’ `os.glibc` to the version in the locks at a system prefix. Cray MPICH compiler references can share a native installation if they satisfy [Composer’s family and minimum version rule](https://github.com/ray12514/stack-composer/blob/aa8e4ee20ed23f8dcc0a0bd62734c39d15e6c195/src/stack_composer/render/mpi.py#L145-L173) and agree on the installation. A directory ending in `cray/20.0` alone does not identify the selected CCE version.
 - Only a single probed system OpenSSL at the same `/usr` prefix with matching variants and no module substitution can replace a missing locked version automatically. The new common or selected scope must provide that version. The receipt records the change and the final check verifies the new selections by lane. The old locks remain the hardening reference.
@@ -658,188 +684,43 @@ An existing entrance should resolve to the old release, show Core/Common package
 
 ## 4. Create a separate saved session and compare inputs
 
-Use the retained catalog snapshot when its digest matches. If the previous review shows material drift, use [Recovery](#recovery) before continuing. At the prompt, paste the absolute directory confirmed in step 2. Omit the trailing `/repo.yaml`. The new operator session keeps the existing work root for the admitted tools and redirects Content to the clean candidate. The current site group and shared parent permissions must already be valid.
+The [Trial 002 block](#refresh-the-catalog-and-concretize) runs Steps 4–6 in sequence. The descriptions below explain the checkpoints. No additional commands are required on the normal path.
 
-```bash
-(
-  set -eo pipefail
-  source "$(cat "$BB_RUN/previous-session")"
-  if [[ -r $BB_RUN/reviewed-tools.sh ]]; then source "$BB_RUN/reviewed-tools.sh"; fi
-  export BASELINE_WORKSPACE="$BUILD_WORKSPACE" BASELINE_VALUES="$BUILD_VALUES"
-  CATALOG=$(cat "$BB_RUN/catalog-path")
-  BASELINE_VALUES=$(cat "$BB_RUN/values-path")
-  export CATALOG BASELINE_VALUES
-  candidate="$BB_RUN/stack-content"
-  scripts="$candidate/pilots/cse-pilot/scripts"
-  check="$candidate/systems/blueback/check-restart.py"
-  read -r -p 'Paste the approved absolute builtin DIRECTORY containing repo.yaml and packages/: ' builtin </dev/tty
-  [[ $builtin = /* && -r $builtin/repo.yaml && -d $builtin/packages ]] || { echo "STOP — invalid builtin directory. See step 2."; exit 1; }
-  test -d "$SPACK_USER_STATE_ROOT/bootstrap"
-  session="$WORK_ROOT/operator-sessions/blueback/$BB_NEW"
-  test ! -e "$session"
-  test ! -L "$session"
-  "$CSE_PYTHON" "$check" selections > "$BB_RUN/recovered.sh"
-  cat "$BB_RUN/recovered.sh"
-  "$CSE_PYTHON" "$scripts/create-operator-session.py" \
-    --system blueback --trial-root "$CSE_TRIAL_ROOT" --tools-root "$CSE_TOOLS_ROOT" \
-    --work-root "$WORK_ROOT" --bootstrap-python "$CSE_BOOTSTRAP_PYTHON" \
-    --trial-release "$BB_NEW" --catalog-release "$CATALOG_RELEASE" \
-    --branch codex/cse-trial-closure-restart --group "$CSE_GROUP" \
-    --spack-mode "$SPACK_RUNTIME_MODE" --spack-source "$SPACK_SOURCE" \
-    --spack-version "$SPACK_VERSION" --spack-commit "$SPACK_COMMIT"
-  {
-    cat "$BB_RUN/recovered.sh"
-    if [[ -r $BB_RUN/reviewed-tools.sh ]]; then cat "$BB_RUN/reviewed-tools.sh"; echo; fi
-    printf 'export BB_RUN=%q\n' "$BB_RUN"
-    printf 'export BASELINE_WORKSPACE=%q\n' "$BASELINE_WORKSPACE"
-    printf 'export BASELINE_VALUES=%q\n' "$BASELINE_VALUES"
-    printf 'export CONTENT=%q\n' "$candidate"
-    printf 'export CATALOG=%q\n' "$CATALOG"
-    printf 'export CSE_BUILTIN_REPO_PATH=%q\n' "$builtin"
-    echo 'export SYSTEM_DIR="$CONTENT/systems/blueback"'
-    echo 'export CSE_HARDENING_REFERENCE_WORKSPACE="$BASELINE_WORKSPACE"'
-    echo 'export CSE_HARDENING_SCOPE=closure'
-    echo 'export BUILD_VALUES="$BUILD_EVIDENCE/inputs/cse-trials-build-values.yaml"'
-  } > "$session/provider-selections.sh"
-  printf '%s\n' "$session/activate.sh" > "$BB_RUN/new-session"
-  echo "Review $session/provider-selections.sh before using the new session"
-)
-```
+For an optional manual pause, set `BB_STOP_AFTER=4` or `BB_STOP_AFTER=5` in the same shell before copying the block. To continue, unset `BB_STOP_AFTER` and run the block again. Each retry validates the receipt and session before proceeding.
 
-Verify the proposed names, node types, target and job count. Resume from this next block if the session exists but the workspace has never been rendered. The new session may report missing tool stamps. Verify the previously accepted binaries and commits, then retain the matching stamps. Never stamp an unverified executable.
-
-```bash
-(
-  set -eo pipefail
-  source "$(cat "$BB_RUN/new-session")"
-  test "$SYSTEM_NAME" = blueback
-  test "$TRIAL_RELEASE" = "$BB_NEW"
-  test "$BUILD_WORKSPACE" != "$BASELINE_WORKSPACE"
-  test "$CSE_HARDENING_SCOPE" = closure
-  sha256sum -c "$BB_RUN/tools.sha256"
-  sha256sum -c "$BB_RUN/old.sha256"
-  verify_spack_tool_root
-  for d in "$BUILD_WORKSPACE" "$BUILD_RELEASE_ROOT" "$BUILDCACHE_ROOT" "$BUILD_EVIDENCE"; do
-    test ! -e "$d" && test ! -L "$d" || { echo "Already exists $d"; exit 1; }
-  done
-  parent="$(dirname "$BUILD_WORKSPACE")"
-  test -w "$parent"
-  test -g "$parent"
-  test "$(stat -c %G "$parent")" = "$CSE_GROUP"
-  install -d -m 2770 -g "$CSE_GROUP" "$BUILD_RELEASE_ROOT" "$BUILDCACHE_ROOT" \
-    "$BUILD_EVIDENCE" "$BUILD_EVIDENCE/inputs"
-  cp "$BB_RUN"/{sources.txt,tools.sha256,baseline.txt,old.sha256} "$BUILD_EVIDENCE/"
-  if [[ -s $BB_RUN/scope-review.path ]]; then
-    report=$(cat "$BB_RUN/scope-review.path")
-    [[ $report = "$BB_RUN"/scope-review.* && -d $report && ! -L $report ]] || exit 1
-    cp "$report"/{scope.json,catalog-addendum.md} "$BUILD_EVIDENCE/"
-  fi
-  for item in "$BB_RUN/reviewed-baseline.json" "$BB_RUN"/sources.before-*.txt; do
-    if [[ -f $item ]]; then cp "$item" "$BUILD_EVIDENCE/"; fi
-  done
-  "$CSE_PYTHON" "$CONTENT/pilots/cse-pilot/scripts/create-build-values.py"
-  "$CSE_PYTHON" "$SYSTEM_DIR/check-restart.py" compare
-  echo "Selections verified. Review $BUILD_VALUES"
-)
-```
+The session under `operator-sessions/blueback/blueback-trial-002` uses the restricted catalog `blueback-catalog-002`. The old workspace snapshot is used only for the baseline. Check `refresh.json` for the trial and catalog IDs, previous release IDs, digest of each catalog, source commit and comparison results.
 
 The check compares the compiler, seed, MPI, module chains, target, scopes, Spack and builtin pins and the eight reference hashes. Keep changed paths under the new release. Read the stored job count against current site limits. Keep the same reviewed source cache. New path names and closure requirements are expected. Investigate other changes.
 
 ## 5. Render once and review before solving
 
-```bash
-(
-  set -eo pipefail
-  source "$(cat "$BB_RUN/new-session")"
-  test "$TRIAL_RELEASE" = "$BB_NEW"
-  test ! -e "$BUILD_WORKSPACE"
-  test ! -L "$BUILD_WORKSPACE"
-  "$CSE_PYTHON" "$SYSTEM_DIR/check-restart.py" compare
-  pilot="$CONTENT/pilots/cse-pilot"
-  "$CSE_PYTHON" "$STACK_COMPOSER" init-workspace \
-    --blueprint "$pilot" --catalog "$CATALOG" \
-    --values "$BUILD_VALUES" --output "$BUILD_WORKSPACE"
-  cd "$BUILD_WORKSPACE"
-  "$CSE_PYTHON" - <<'PY'
-import hashlib, os, pathlib, runpy, yaml
-p = pathlib.Path
-data = yaml.safe_load(p("workspace-manifest.yaml").read_bytes()).get("input_digests") or {}
-digest = runpy.run_path(str(p(os.environ["SYSTEM_DIR"]) / "check-restart.py"))["digest"]
-if data.get("catalog") != digest(p("catalog")) or data.get("values") != "sha256:" + hashlib.sha256(p(os.environ["BUILD_VALUES"]).read_bytes()).hexdigest():
-    raise SystemExit("STOP — new workspace lacks matching input digests. Verify Composer before solving.")
-PY
-  test -x ./cse-build
-  test "$(stat -c %G .)" = "$CSE_GROUP"
-  test "$(stat -c %a .)" = 2770
-  test "$(stat -c %a cse-build)" = 770
-  test -z "$(find environments -name spack.lock -print -quit)"
-  "$CSE_PYTHON" scripts/verify-lockfiles.py --workspace-only
-  grep -Fx 'CLOSURE_HARDENING = True' scripts/verify-lockfiles.py
-  for file in environments/*/*/spack.yaml; do
-    grep -H 'hardening.yaml' "$file"
-  done
-  "$CSE_PYTHON" "$pilot/scripts/compare-trial-workspaces.py" \
-    "$BASELINE_WORKSPACE" "$BUILD_WORKSPACE" --overlays-only \
-    | tee "$BUILD_EVIDENCE/overlays.json"
-  for tree in modulefiles configs/environments; do
-    if diff -ru "$BASELINE_WORKSPACE/$tree" "$tree" > "$BUILD_EVIDENCE/$(basename "$tree").diff"; then
-      echo "Identical $tree"
-    else
-      rc=$?
-      test "$rc" = 1
-      echo "Review $tree differences under $BUILD_EVIDENCE"
-    fi
-  done
-  ./cse-build login overlay status
-  ./cse-build login status
-)
-```
+The launcher initializes the new workspace, compares the catalog snapshot and values with the verified digests, and checks permissions, hardening includes and overlays. It saves the module and environment differences in the solve directory.
 
-**Pause for review.** Retain changes needed by both compiler surfaces. Review `retained_only`, `changed` and `candidate_only` packages and supporting files. Use [overlay recovery](../../pilots/cse-pilot/OVERLAY-RECOVERY.md) to dry-run and apply accepted corrections. Never copy the entire old recipe tree. Keep the approved Miniforge 26.9.4-1 overlay and verify its installer digest during intake. Check both new compiler entrances, Serial and MPI selectors and `cse/<package>/<version>` naming against local changes. Expected release path differences are harmless after review. Keep actual user exposure disabled.
+**If overlay differences stop the run**, review the affected paths. Retain changes needed by both compiler surfaces. Review `retained_only`, `changed` and `candidate_only` packages and supporting files. Use [overlay recovery](../../pilots/cse-pilot/OVERLAY-RECOVERY.md) to dry-run and apply accepted corrections. Never copy the entire old recipe tree. Keep the approved Miniforge 26.9.4-1 overlay and verify its installer digest during intake. Check both new compiler entrances, Serial and MPI selectors and `cse/<package>/<version>` naming against local changes. Expected release path differences are harmless after review. Keep actual user exposure disabled.
 
 ## 6. Concretize all eight and verify
 
-The unfiltered CSE Build command creates missing locks. In this fresh workspace all eight are missing. Retry the same block after an interruption with unchanged inputs. Each attempt retains its own logs.
-
-```bash
-(
-  set -eo pipefail
-  source "$(cat "$BB_RUN/new-session")"
-  test "$TRIAL_RELEASE" = "$BB_NEW"
-  test "$BUILD_WORKSPACE" != "$BASELINE_WORKSPACE"
-  cd "$BUILD_WORKSPACE"
-  "$CSE_PYTHON" "$SYSTEM_DIR/check-restart.py" compare
-  sha256sum -c "$BB_RUN/old.sha256"
-  test "$(git -C "$CONTENT" rev-parse HEAD)" = "$(awk '$1=="stack-content"{print $2}' "$BB_RUN/sources.txt")"
-  test -z "$(git -C "$CONTENT" status --porcelain --untracked-files=normal)"
-  logs=$(mktemp -d "$BUILD_EVIDENCE/solve.XXXXXX")
-  chmod 2770 "$logs"
-  echo "Evidence $logs"
-  ./cse-build login concretize 2>&1 | tee "$logs/concretize.log"
-  ./cse-build login verify 2>&1 | tee "$logs/verify.log"
-  "$CSE_PYTHON" "$SYSTEM_DIR/check-restart.py" finish | tee "$logs/summary.txt"
-  "$CSE_PYTHON" "$CONTENT/pilots/cse-pilot/scripts/compare-trial-workspaces.py" \
-    "$BASELINE_WORKSPACE" "$BUILD_WORKSPACE" | tee "$logs/changes.json"
-  sha256sum environments/*/*/spack.lock > "$logs/locks.sha256"
-  sha256sum -c "$logs/locks.sha256"
-  sha256sum -c "$BB_RUN/old.sha256"
-  echo "Eight locks checked. Review $logs/changes.json before intake."
-)
-```
+The launcher runs CSE Build on missing locks and verifies all eight. For an interrupted solve with unchanged inputs, repeat the [Trial 002 block](#refresh-the-catalog-and-concretize). Each attempt has its own logs. On success, `solve.*/provenance.json` links both release IDs to the source commit, catalog digest, workspace manifest, refresh receipt and eight lock hashes. This records a verified solve only. Keep this evidence with `blueback-trial-002` through intake, build, validation and signing.
 
 Compare external name, version, prefix, modules and MPI flavor in each new lock against the Step 3 report. Verify any added or changed external against the current system before intake. Review additions and removals, structure changes and missing compiler edges. A changed hash can follow a flag change alone. A changed source, variant, patch or resource warrants an intake review. Do not infer source completeness from matching package names. Record unresolved decisions and hold affected builds. [Fran uses Blueback for source acquisition](../fran/runbook-notes.md#restricted-network-source-transfer-through-blueback). Confirm the route Monday and use Fran's own locks for its transfer.
 
 ## Recovery
 
-**Reconnect** in fresh Bash. Set the same run directory and release as in step 1. The stage determines where to resume. If you have no new session, repeat step 1 and step 2 with the same previous session. Verified checkouts are reused. Then continue at step 3. Only run the following block if `new-session` exists. If the new session exists, check its paths and provider file first.
+**Reconnect** in fresh Bash. Set the same run directory and release as in step 1. The stage determines where to resume. If the clean probe finished, use the [Trial 002 block](#refresh-the-catalog-and-concretize) directly. Otherwise resume the last incomplete preparation step. Only run the following block if `new-session` exists. If the new session exists, check its paths and provider file first.
 
 ```bash
-export BB_RUN="$HOME/STACK_TESTING/blueback-closure-20261214"
-export BB_NEW=blueback-closure-20261214
+export BB_NEW=blueback-trial-002
+export BB_RELEASE=blueback-catalog-002
+if [[ -z ${BB_RUN:-} && ! -e $HOME/STACK_TESTING/$BB_NEW &&
+      -s $HOME/STACK_TESTING/blueback-closure-20261214/previous-session ]]; then
+  BB_RUN="$HOME/STACK_TESTING/blueback-closure-20261214"
+fi
+export BB_RUN="${BB_RUN:-$HOME/STACK_TESTING/$BB_NEW}"
 (
   set -e
   source "$(cat "$BB_RUN/new-session")"
-  test "$TRIAL_RELEASE" = "$BB_NEW"
+  test "$TRIAL_RELEASE" = blueback-trial-002
+  test "$CATALOG_RELEASE" = blueback-catalog-002
   if test -x "$BUILD_WORKSPACE/cse-build"; then
     cd "$BUILD_WORKSPACE"
     ./cse-build login status
@@ -948,7 +829,8 @@ After a reviewed overlay change, obtain the affected environments from `overlay 
 (
   set -eo pipefail
   source "$(cat "$BB_RUN/new-session")"
-  test "$TRIAL_RELEASE" = "$BB_NEW"
+  test "$TRIAL_RELEASE" = blueback-trial-002
+  test "$CATALOG_RELEASE" = blueback-catalog-002
   cd "$BUILD_WORKSPACE"
   ./cse-build login overlay status
   read -r -p 'Affected compiler/lane from the table: ' lane
@@ -959,7 +841,7 @@ After a reviewed overlay change, obtain the affected environments from `overlay 
 
 ## Handoff
 
-Save the module comparison, selected profile decision, tool pins, overlay dispositions and eight lock digests with restricted evidence. Record gaps explicitly. Pass Monday's milestone only when the launcher and the independent summary both pass, previous lock checksums still match, and unexplained changes have been resolved.
+Use `blueback-trial-002` and `blueback-catalog-002` throughout the handoff. Save the module comparison, selected profile decision, tool pins, overlay dispositions and eight lock digests with restricted evidence. Record gaps explicitly. Pass Monday's milestone only when the launcher and the independent summary both pass, previous lock checksums still match, and unexplained changes have been resolved.
 
 After approval of the source list, run `./cse-build login fetch` in the candidate workspace in the approved intake context. Review the eight intake receipts, archive verification and scans separately. Build later with `./cse-build compute install` inside a real compute allocation. This is a prefetch procedure with site restrictions. It supplies no guarantee of outbound denial. Send missing inputs back through intake.
 
