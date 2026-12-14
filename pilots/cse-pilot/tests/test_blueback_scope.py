@@ -340,3 +340,56 @@ def test_trial_002_provenance(tmp_path, monkeypatch):
     with pytest.raises(ValueError, match="release identity"):
         check["locked_after"](tmp_path, new, values, tmp_path / "wrong.json")
     assert not (tmp_path / "wrong.json").exists()
+
+
+def test_gcc_seed_and_old_transitive_external_are_distinct(tmp_path):
+    case = setup_case(tmp_path)
+    values, reference, root, locks, old, live = case
+    for profile in (old, live):
+        profile["compiler_providers"].append(dict(name="gcc", version="0", prefix=str(tmp_path)))
+    add_external(case, "gcc", "0", str(tmp_path))
+    path = root / next(iter(locks))
+    data = json.loads(path.read_bytes())
+    nodes = data["concrete_specs"]
+    def using(key):
+        return [{"hash": key, "parameters": {"virtuals": ["c"]}}]
+    nodes["cc"] = dict(name="gcc", version="14", dependencies=using("x"))
+    nodes["dep"] = dict(name="libexample", version="1", dependencies=using("gcc"))
+    data["roots"] = [{"hash": "cc"}, {"hash": "dep"}]
+    path.write_text(json.dumps(data))
+    locks[next(iter(locks))] = hashlib.sha256(path.read_bytes()).hexdigest()
+    for rel in list(locks)[1:]:
+        f = root / rel
+        f.write_text(json.dumps(dict(json.loads(f.read_bytes()), roots=[{"hash": "x"}])))
+        locks[rel] = hashlib.sha256(f.read_bytes()).hexdigest()
+    api = runpy.run_path(str(ROOT / "systems/blueback/refresh-catalog.py"))
+    trace = {row["spec"]: row for row in api["gcc_trace"](root, locks)["gcc/core"]}
+    assert trace["gcc@1"]["builds_gcc"] == ["gcc@14"]
+    assert trace["gcc@0"]["consumers"] == ["libexample@1 [c]"]
+    (reference / "manifest.yaml").write_text("scopes: []")
+    result = review(*case, compare(old, live))
+    api["check_offers"](result, reference, values, reference)
+    assert not result["hold"]
+    assert result["gcc_seed"]["spec"] == "gcc@1"
+    assert next(r for r in result["locked_checks"] if r["spec"] == "gcc@0")["historical_gcc_lanes"] == ["gcc/core"]
+    live["compiler_providers"].pop()
+    result = review(*case, compare(old, live))
+    api["check_offers"](result, reference, values, reference)
+    assert result["hold"]
+
+
+def test_seed_prefix_change_blocks(tmp_path):
+    import shutil
+    case = setup_case(tmp_path)
+    values, reference = case[:2]
+    candidate = tmp_path / "candidate"
+    (reference / "manifest.yaml").write_text("scopes: []")
+    shutil.copytree(reference, candidate)
+    path = candidate / "shared/packages.yaml"
+    data = yaml.safe_load(path.read_bytes())
+    data["packages"]["gcc"]["externals"][0]["prefix"] = "/another-installation"
+    path.write_text(yaml.safe_dump(data))
+    result = review(*case, compare(*case[-2:]))
+    check = runpy.run_path(str(ROOT / "systems/blueback/refresh-catalog.py"))["check_offers"]
+    check(result, candidate, values, reference)
+    assert "seed scope changed" in str(result["hold"])

@@ -111,7 +111,7 @@ if [[ ! -f $run/refresh-created ]]; then
   [[ -w $parent && -g $parent && $(stat -c %G "$parent") == "$CSE_GROUP" ]] || stop 'Check shared workspace parent permissions'
   install -d -m 2770 -g "$CSE_GROUP" "$BUILD_RELEASE_ROOT" "$BUILDCACHE_ROOT" "$BUILD_EVIDENCE" "$BUILD_EVIDENCE/inputs"
   cp "$run"/{sources.txt,tools.sha256,baseline.txt,old.sha256,refresh.json} "$BUILD_EVIDENCE/"
-  for item in "$run/reviewed-baseline.json" "$run"/sources.before-*.txt; do
+  for item in "$run"/refresh-hold-*.json "$run/reviewed-baseline.json" "$run"/sources.before-*.txt; do
     if [[ -f $item ]]; then cp "$item" "$BUILD_EVIDENCE/"; fi
   done
   printf 'stack-content %s\ntrial_release %s\ncatalog_release %s\n' "$BB_COMMIT" "$BB_NEW" "$BB_RELEASE" > "$BUILD_EVIDENCE/candidate-source.txt"
