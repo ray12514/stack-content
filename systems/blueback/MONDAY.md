@@ -97,7 +97,7 @@ The three pins are filled in. Content may have one additional commit updating th
   export GIT_TERMINAL_PROMPT=0 GIT_ASKPASS=false
   names=(stack-content stack-composer cluster-inspector)
   branches=(codex/cse-trial-closure-restart codex/recovery-hardening codex/simplified-render-plan)
-  pins=(10c3edc215c30e80886f8b9f07851f4f1e6d8028 aa8e4ee20ed23f8dcc0a0bd62734c39d15e6c195 244810616d3725321a672bd0376422b54d8c4242)
+  pins=(6e91212c96ac21d4aecd3b25420e45fdf99d1b9d aa8e4ee20ed23f8dcc0a0bd62734c39d15e6c195 244810616d3725321a672bd0376422b54d8c4242)
   mkdir -p "$(dirname "$BB_RUN")"
   if [[ ! -e $BB_RUN ]]; then mkdir "$BB_RUN"; fi
   [[ -d $BB_RUN && -O $BB_RUN && ! -L $BB_RUN && ! -e $BB_RUN/new-session ]] ||
@@ -451,7 +451,13 @@ The previous probes and reports remain available. A completed rerun selects its 
 
 **Second block** — run in the same login. After a clean rerun this automatically uses the new probe. If no clean rerun was requested, pick the correct completed comparison when prompted. Never use a probe taken under the old CSE stack for this decision.
 
-The block gets a pinned review helper through approved Git intake if needed. It leaves the three checkout revisions, catalog and workspace unchanged. No new probe, job, install or solve runs. Keep all output private. The review includes the GCC seed, external CCE, both Cray MPICH flavors, common and platform scopes, runtime dependencies and external records in the eight prior locks. The terminal shows the recorded built GCC, seed compiler, exact CCE and MPI versions, locked externals by lane and any holds. The report lists other catalog offers and unrelated inventory changes separately. The previous locks describe the baseline only. Review additions in the new locks at step 6 before intake.
+**Did Blueback keep the externals the old environments used?** Run the block below once. It reads the eight previous `spack.lock` files and compares the external installations with the clean Step 3 observation and visible directories. You do not need to select compilers, pick a new catalog or run Inspector again. The [Spack manifest and lock](https://spack.readthedocs.io/en/latest/environments.html) serve different purposes. An external offered through `spack.yaml` or an included `packages.yaml` might never have been used.
+
+- **Locked externals** show the exact version, prefix and modules where recorded, followed by the environments that used each installation. Different Cray MPICH prefixes stay separate even at the same version.
+- **Toolchain and Cray MPI runtime** show the built GCC, its seed, external CCE and both MPI selections. The saved build values and retained scopes cover required setup that may be absent from the locks. Cray MPICH can be a leaf in Spack, so we also check its PMI and libfabric runtime.
+- **Miniforge** shows what the two old Core locks selected. If both report `26.9.4-1`, the approved version is already in the reference. Step 6 checks both new Core locks again.
+
+The block retrieves a pinned helper through approved Git intake if needed. It leaves all checkouts, the old workspace and the catalog unchanged. Keep all output private.
 
 ```bash
 (
@@ -494,7 +500,7 @@ The block gets a pinned review helper through approved Git intake if needed. It 
   echo "Reviewing $probe"
   "$INSPECTOR/cluster-inspector" verify "$probe/profile.yaml"
   id=10c3edc215c30e80886f8b9f07851f4f1e6d8028
-  blob=62866c5e31f67bb0294c3abc5376f4c5a3daa841
+  blob=9b7c625b1fb929ac68c369dd32d1621f37112e2e
   helper="$BB_RUN/review-scope-$blob.py"
   if [[ ! -f $helper ]]; then
     if ! git -C "$dir" cat-file -e "$id^{commit}" 2>/dev/null; then
@@ -517,11 +523,11 @@ The block gets a pinned review helper through approved Git intake if needed. It 
 
 **Read the first status heading.**
 
-- **SELECTED RECORDS MATCH** — the observed records still cover the selected compiler and MPI scopes, their required runtime providers and the mapped external dependencies in the eight previous locks. Inspect the other changes and continue with [the previous module entrances](#check-the-previous-module-entrances) below. If the recorded module chains and prefixes work and no relevant gap remains, use the unchanged catalog in step 4. An unused new compiler, an unrelated MPI flavor or an unused GPU toolkit change alone does not require a new catalog.
-- **HOLD** — read the lines under *Review before proceeding*. A missing or changed selected entry, a prefix unavailable on the login node or an external the helper cannot map needs investigation. An unmapped external is not proof of removal. Compare its exact name, version, prefix and modules with the lane's retained lock and scope. Resolve module hierarchy issues in the recorded programming environment first. If a selected provider has actually changed, use [Recovery](#recovery) and review a new catalog revision. Preserve the old one.
+- **SELECTED RECORDS MATCH** — the previous external selections and required platform records matched the login observation. Continue with [the previous module entrances](#check-the-previous-module-entrances), then reuse the retained catalog in step 4 if those checks pass. Leave unrelated additions and unused offers in the addendum. No need to reconcile the entire inventory.
+- **HOLD** — check only the printed hold reasons and any rows marked **REVIEW**. A missing or changed selected entry, a prefix unavailable on the login node or an external the helper cannot map needs investigation. An unmapped external is not proof of removal. Compare its exact name, version, prefix and modules with the lane's retained lock and scope. Resolve module hierarchy issues in the recorded programming environment first. If a selected provider has actually changed, use [Recovery](#recovery) and review a new catalog revision. Preserve the old one.
 - The node records were reused. No compute or APU probe is needed just to identify provider changes. Recheck a node class if hardware or node-specific paths are in doubt. This comparison cannot certify execution, MPI transport or a future dependency graph. Check new externals after concretization in step 6.
 
-The private directory printed at the end contains `catalog-addendum.md` and `scope.json`. It records the scope, evidence hashes, retained matches, exceptions and unresolved items. Add your module-check outcome and any review decisions to the trial record. A matching report is copied to restricted evidence in step 4.
+The private directory printed at the end contains `catalog-addendum.md` and `scope.json`. It records the scope, evidence hashes, retained matches, exceptions and unresolved items. Add your module-check outcome and any review decisions to the trial record. Step 4 copies the matching report into restricted evidence. It documents reuse of the older catalog for these specific environments. It makes no claim that every current system offering is represented.
 
 ### Check the previous module entrances
 
@@ -740,7 +746,7 @@ The unfiltered CSE Build command creates missing locks. In this fresh workspace 
 )
 ```
 
-Review additions and removals, structure changes and missing compiler edges. A changed hash can follow a flag change alone. A changed source, variant, patch or resource warrants an intake review. Do not infer source completeness from matching package names. Record unresolved decisions and hold affected builds. [Fran uses Blueback for source acquisition](../fran/runbook-notes.md#restricted-network-source-transfer-through-blueback). Confirm the route Monday and use Fran's own locks for its transfer.
+Compare external name, version, prefix, modules and MPI flavor in each new lock against the Step 3 report. Verify any added or changed external against the current system before intake. Review additions and removals, structure changes and missing compiler edges. A changed hash can follow a flag change alone. A changed source, variant, patch or resource warrants an intake review. Do not infer source completeness from matching package names. Record unresolved decisions and hold affected builds. [Fran uses Blueback for source acquisition](../fran/runbook-notes.md#restricted-network-source-transfer-through-blueback). Confirm the route Monday and use Fran's own locks for its transfer.
 
 ## Recovery
 
