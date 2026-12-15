@@ -12,6 +12,8 @@
 | Built GCC | `gcc/core` | `gcc/common` | `gcc/serial` | `gcc/mpi-cray-mpich` |
 | External CCE | `cce/core` | `cce/common` | `cce/serial` | `cce/mpi-cray-mpich` |
 
+**On a different login node or unsure which host you used?** [Start a new tmux session here](#resume-from-a-different-login-node).
+
 **Logged back in after the clean probe?** [Reconnect in tmux](#reconnect-in-tmux) and continue directly from the saved run.
 
 **Already completed the clean Step 3 probe?** [Run the Trial 002 block](#refresh-the-catalog-and-concretize). It uses the saved comparison and runs through Step 6.
@@ -560,6 +562,22 @@ The block retrieves a pinned helper through approved Git intake if needed. It le
 
 The private directory printed at the end contains `catalog-addendum.md` and `scope.json`. It records the scope, evidence hashes, retained matches, exceptions and unresolved items. Add your module-check outcome and any review decisions to the trial record. Step 4 copies the matching report into restricted evidence. It documents reuse of the older catalog for these specific environments. It makes no claim that every current system offering is represented.
 
+### Resume from a different login node
+
+**1. Start a fresh session on this Blueback login node.** Use Bash outside tmux with the normal site defaults. No need to find the previous node, activate Miniforge, pull repositories or repeat Steps 1–3. This [tmux server](https://man.openbsd.org/tmux.1) uses a separate socket from yesterday's session. Repeat this same block on this host to reattach later.
+
+```bash
+(
+  [[ -z ${TMUX:-} ]] || { echo 'Already in tmux. Use the current idle Bash pane for step 2.'; exit 1; }
+  printf 'Current Blueback login host %s\n' "$HOSTNAME"
+  tmux -L blueback-trial-002-restart new-session -A -s blueback-trial-002 'bash -l'
+)
+```
+
+**2. In the new pane, paste [Refresh the catalog and concretize](#refresh-the-catalog-and-concretize) once.** It uses the saved run, restores the reviewed Python and checks the catalog and workspace before creating missing locks. Only restore `BB_RUN` manually if you chose a custom directory. Keep the old CSE environment inactive.
+
+**3. Leave it running.** Detach with **Ctrl+B**, release, then **D**. Finish at `8/8 verified`. A **HOLD** for an existing refresh means the shared guard survived. Keep it in place while checking the last stage. A fresh tmux session does not cancel an earlier solve.
+
 ### Reconnect in tmux
 
 **After the clean probe, start here.** Steps 1–3 are saved. Use a fresh SSH login on Blueback with normal site defaults. Leave the old CSE modules, Spack and Conda inactive. No manual session activation, module loads, Python setup or Git pull. Keep the original run directory if you set a custom one.
@@ -608,9 +626,25 @@ The first lines labeled **PREVIOUS LOCKS** show the exact versions selected by t
      -s $BB_RUN/clean-probe.path && -z ${SPACK_ENV:-} ]] ||
     { echo 'STOP — check the saved run directory and clean Step 3 probe.'; exit 1; }
   lock="$BB_RUN/refresh.running"
-  mkdir "$lock" || { echo 'STOP — check the existing refresh run before retrying.'; exit 1; }
+  if ! mkdir "$lock" 2>/dev/null; then
+    [[ -d $lock && ! -L $lock ]] || { echo 'STOP — cannot create the refresh guard. Check run permissions.'; exit 1; }
+    echo 'HOLD — existing refresh guard. No second solve started. Leave the guard in place.'
+    latest=
+    for f in "$BB_RUN"/catalog-run.*; do
+      [[ -f $f && ! -L $f ]] || continue
+      if [[ -z $latest || $f -nt $latest ]]; then latest=$f; fi
+    done
+    if [[ -n $latest ]]; then
+      printf 'Latest private log %s\n' "$latest"
+      awk '/^Refresh host / {print} /^=== / {stage=$0} END {if (stage) print stage}' "$latest"
+      tail -n 3 "$latest"
+    fi
+    exit 1
+  fi
+  trap 'rmdir "$lock"' EXIT
   log=$(mktemp "$BB_RUN/catalog-run.XXXXXX")
   trap 'rmdir "$lock"; echo "Private log $log"' EXIT
+  printf 'Refresh host %s | shell PID %s\n' "$HOSTNAME" "$BASHPID" | tee -a "$log"
   echo "Private log $log"
   dir="$BB_RUN/stack-content"
   src="$BB_RUN/refresh-$BB_COMMIT"
