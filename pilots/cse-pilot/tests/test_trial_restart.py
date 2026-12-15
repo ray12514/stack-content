@@ -20,6 +20,63 @@ COMPARE = load("profile_compare", PILOT / "scripts/compare-platform-profile.py")
 BUILD = load("trial_build", PILOT / "templates/scripts/workspace-build.py")
 
 
+@pytest.mark.parametrize("provider,package", [("cce", "cce"), ("oneapi", "intel-oneapi-compilers")])
+def test_closure_main_uses_rendered_compiler_names(tmp_path, monkeypatch, provider, package):
+    """Exercise the real build-values entry point, including all eight reference locks."""
+    import hashlib
+    import yaml
+
+    catalog = tmp_path / "catalog"
+    (catalog / "reports").mkdir(parents=True)
+    (catalog / "reports/static-plan.yaml").write_text("{}")
+    scopes = [
+        dict(kind="common", path="common"),
+        dict(kind="compiler", name="gcc", version="12.3.0", path="seed"),
+        dict(kind="compiler", name=provider, package=package, version="20.0.0", path="platform"),
+    ]
+    for scope in scopes:
+        (catalog / scope["path"]).mkdir()
+    (catalog / "common/packages.yaml").write_text("packages: {}")
+    (catalog / "manifest.yaml").write_text(yaml.safe_dump(dict(system=dict(name="test"), scopes=scopes)))
+    reference = tmp_path / "old"
+    expected = {}
+    for name in ("gcc", package):
+        cc = dict(name=name, version="12.5.0" if name == "gcc" else "20.0.0", external={"path": "/site"})
+        tool = dict(name="gmake", version="4.4.1", arch=dict(target="x86_64_v3"),
+                    dependencies=[dict(hash="cc", parameters=dict(virtuals=["c"]))])
+        for lane in ("common", "core", "serial", "mpi-test"):
+            path = reference / "environments" / name / lane / "spack.lock"
+            path.parent.mkdir(parents=True)
+            path.write_text(json.dumps({"concrete_specs": {"cc": cc, "tool": tool}}))
+            expected[path.relative_to(reference).as_posix()] = hashlib.sha256(path.read_bytes()).hexdigest()
+
+    output = tmp_path / "values.yaml"
+    env = dict(CSE_HARDENING_SCOPE="closure", CSE_HARDENING_REFERENCE_WORKSPACE=reference,
+               CSE_BUILTIN_REPO_PATH=tmp_path, SYSTEM_NAME="test", CATALOG=catalog, BUILD_VALUES=output,
+               CSE_SHARED_COMPILER_REF="gcc@12.5.0", CSE_SHARED_COMPILER_SEED_REF="gcc@12.3.0",
+               CSE_PLATFORM_COMPILER_REF=provider + "@20.0.0", CSE_PLATFORM_COMPILER_PUBLIC_NAME="Vendor",
+               CSE_SHARED_COMPILER_PUBLIC_NAME="GNU", CSE_SHARED_MPI_SOURCE="external",
+               CSE_PLATFORM_MPI_SOURCE="external", CSE_SHARED_MPI_REF="test@1", CSE_PLATFORM_MPI_REF="test@1",
+               TRIAL_RELEASE="new", BUILD_RELEASE_ROOT=tmp_path, CSE_RESTRICTED_ROOT=tmp_path,
+               SPACK_SOURCE="shared", SPACK_VERSION="1.2.2", SPACK_TAG="v1.2.2", SPACK_RUNTIME_MODE="shared",
+               SPACK_COMMIT="a" * 40, CSE_TOOLS_ROOT=tmp_path, SPACK_ROOT=tmp_path, BUILDCACHE_URL="file:///cache",
+               CSE_GROUP="trial", BUILD_JOBS="1")
+    for key, value in env.items():
+        monkeypatch.setenv(key, str(value))
+    monkeypatch.setattr(VALUES, "approved_builtin_path", lambda *args: (tmp_path, tmp_path))
+    monkeypatch.setattr(VALUES, "build_contexts", lambda *args, **kwargs: {})
+    monkeypatch.setattr(VALUES, "portable_cpu_target", lambda manifest: ("x86_64_v3", ["cpu"]))
+    monkeypatch.setattr(VALUES, "mpi_values", lambda **kwargs: ({}, "mpi"))
+    assert VALUES.main() == 0
+    values = yaml.safe_load(output.read_text())
+    hardening = values["build"]["hardening"]
+    assert values["platform"]["compiler"]["name"] == package
+    assert hardening["reference_lock_sha256"] == expected
+    assert set(hardening["closure_packages"]) == {"gcc", package}
+    for name, packages in hardening["closure_packages"].items():
+        assert packages["gmake"][0]["compiler"]["name"] == name
+
+
 def test_closure_inventory_includes_build_only_and_requires_every_lane(tmp_path):
     provider = {"name": "gcc", "version": "12.5.0", "external": {"path": "/usr"}}
     node = {"name": "gmake", "version": "4.4.1", "arch": {"target": "x86_64_v3"},

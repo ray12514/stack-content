@@ -92,9 +92,22 @@ if [[ ! -e $run/refresh-session.sha256 ]]; then
   sha256sum "$session"/{activate.sh,provider-selections.sh} "$run"/{refresh.json,recipe-selection.json,builtin.path,new-session} > "$run/refresh-session.sha256"
 fi
 sha256sum -c "$run/refresh-session.sha256"
+launcher_commit=$BB_COMMIT
 # shellcheck disable=SC1091
 source "$session/activate.sh"
 check_pair
+# The first closure generator failed after session creation, before writing values.
+# Keep that verified session intact and use the corrected source in this child only.
+export BB_SESSION_COMMIT="$BB_COMMIT"
+if [[ $BB_COMMIT != "$launcher_commit" ]]; then
+  [[ $BB_COMMIT == 044039888d3579d1b7e9a6eed5e89f9979db2a1b &&
+     $BB_RUN == "$run" && ! -L $run/refresh-$BB_COMMIT && $CONTENT -ef "$run/refresh-$BB_COMMIT" &&
+     $(git -C "$CONTENT" rev-parse HEAD) == "$BB_COMMIT" ]] &&
+    previous_status=$(git -C "$CONTENT" status --porcelain --untracked-files=all) && [[ -z $previous_status ]] ||
+    stop 'Unexpected saved session source. Preserve the previous receipt.'
+  export BB_COMMIT="$launcher_commit" CONTENT="$src" SYSTEM_DIR="$src/systems/blueback"
+  echo "Resuming verified session $BB_SESSION_COMMIT with corrected build values from $BB_COMMIT"
+fi
 [[ $TRIAL_RELEASE == "$BB_NEW" && $CATALOG_RELEASE == "$BB_RELEASE" && $BUILD_WORKSPACE != "$BASELINE_WORKSPACE" &&
    $CATALOG == "$STATIC_ROOT/blueback/static/$BB_RELEASE" && $CONTENT == "$src" &&
    $CSE_BUILTIN_REPO_PATH == "$builtin" && $CSE_HARDENING_SCOPE == closure ]] || stop 'Incorrect candidate session'
@@ -120,6 +133,21 @@ if [[ ! -f $run/refresh-created ]]; then
   printf '%s\n' "$BUILD_WORKSPACE" > "$run/refresh-created"
 fi
 [[ $(cat "$run/refresh-created") == "$BUILD_WORKSPACE" ]] || stop 'Workspace path changed'
+if [[ $BB_SESSION_COMMIT != "$BB_COMMIT" ]]; then
+  record="$BUILD_EVIDENCE/values-recovery.txt"
+  recovery_source() {
+    printf 'session %s\nstack-content %s\n' "$BB_SESSION_COMMIT" "$BB_COMMIT"
+    sha256sum "$pilot/scripts/create-build-values.py" "$run/refresh-session.sha256"
+  }
+  if [[ ! -e $record && ! -L $record ]]; then
+    [[ ! -e $BUILD_VALUES && ! -L $BUILD_VALUES && ! -e $BUILD_WORKSPACE &&
+       ! -e $run/refresh-workspace.sha256 ]] || stop 'Recovery requires the original pre-values stop'
+    ( set -C; recovery_source > "$record" )
+  fi
+  if [[ ! -f $record || -L $record ]] || ! recovery_source | cmp -s - "$record"; then
+    stop 'Build-values recovery source differs from recorded evidence'
+  fi
+fi
 if [[ ! -e $BUILD_VALUES ]]; then
   "$CSE_PYTHON" "$pilot/scripts/create-build-values.py"
 fi

@@ -1086,7 +1086,9 @@ def main() -> int:
                 values["package_repo"]["git"])
             values["package_repo"].update(local_path=str(builtin), local_checkout=str(checkout))
             reference = required_absolute_path("CSE_HARDENING_REFERENCE_WORKSPACE").resolve()
-            packages, digests = closure_inventory(reference, {shared_compiler_name, platform_compiler_name})
+            # Workspace directories use Spack package names, which may differ from provider aliases.
+            surfaces = {values[side]["compiler"]["name"] for side in ("shared", "platform")}
+            packages, digests = closure_inventory(reference, surfaces)
             values["build"]["hardening"].update({
                 "reference_workspace": str(reference),
                 "reference_lock_sha256": digests,

@@ -158,6 +158,7 @@ def validate_catalog(catalog, profile, release, commit):
             "Check generated profile, source, release and missing MPI dependencies")
 
 
+RECIPE_REFRESH = "044039888d3579d1b7e9a6eed5e89f9979db2a1b"
 GCC_REFRESH = "cf188fbc837b0b791d348246d8b919f8811c54c6"
 ORIGINAL_REFRESH = "ab862d95995f2cac97e3b97d7871ba4031aadcc9"
 
@@ -287,11 +288,11 @@ def refresh(run, root, reference, values, locks):
         require(not receipt.is_symlink(), "Unexpected receipt symlink")
         previous = json.loads(receipt.read_text())
         catalog_commit = previous.get("catalog_commit", previous["commit"])
-        require(catalog_commit in (commit, ORIGINAL_REFRESH, GCC_REFRESH), "Unrecognized catalog source")
-        # Preserve the accepted review byte for byte when only recipe discovery changes.
+        require(catalog_commit in (commit, ORIGINAL_REFRESH, GCC_REFRESH, RECIPE_REFRESH), "Unrecognized catalog source")
+        # Preserve the accepted review byte for byte across recipe and build-values repairs.
         # Full receipt equality below still binds the probe, digests, selections and locks.
-        if previous["commit"] == GCC_REFRESH and previous["status"] == "READY":
-            review_commit = GCC_REFRESH
+        if previous["commit"] in (GCC_REFRESH, RECIPE_REFRESH) and previous["status"] == "READY":
+            review_commit = previous["commit"]
         elif previous["commit"] != commit:
             upgrade = (previous["commit"] == ORIGINAL_REFRESH and previous["status"] == "HOLD"
                        and not (run / "new-session").exists() and not (run / "refresh-created").exists()
@@ -380,6 +381,7 @@ def locked_after(run, root, values, provenance):
         reference_trial_release=receipt["reference_trial_release"],
         reference_catalog_release=receipt["reference_catalog_release"],
         recorded_at=datetime.now(timezone.utc).isoformat(), stage="verified-locks",
+        session_commit=os.environ.get("BB_SESSION_COMMIT", os.environ.get("BB_COMMIT", receipt["commit"])),
         source_commit=os.environ.get("BB_COMMIT", receipt["commit"]), review_commit=receipt["commit"],
         recipe_commit=values["package_repo"].get("commit"), catalog_source_commit=receipt.get("catalog_commit", receipt["commit"]),
         catalog_digest=receipt["candidate"],
