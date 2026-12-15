@@ -1,6 +1,6 @@
 # Raider system notes
 
-Start with [the copy-and-paste update for Raider](UPDATE.md) for the current launcher, build and module pass.
+Start [Raider Trial 002](TRIAL-002.md) from a fresh login for a separate catalog and a new hardened trial. The [earlier update](UPDATE.md) is for in-place maintenance of a retained workspace only.
 
 For the current update, follow [the four-system readiness procedure](../../pilots/cse-pilot/SYSTEM-READINESS.md).
 Retain the AOCC/GCC package corrections and verify the built MPI provider before cache admission.
