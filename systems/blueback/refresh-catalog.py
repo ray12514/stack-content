@@ -513,6 +513,14 @@ def locked_after(run, root, values, provenance):
                     root / "package-repos"), "Overlay inputs changed during solve")
         overlay_evidence = dict(driver_commit=reviewed["driver_commit"], overlays_sha256=scope["sha"](report),
                                 overlay_inventory_sha256=reviewed["inventory_sha256"])
+    if os.environ.get("BB_SEED_RECORD"):
+        record = Path(os.environ["BB_SEED_RECORD"])
+        recovery = json.loads(record.read_bytes())
+        require(recovery["workspace"] == str(root) and recovery["source_commit"] == os.environ["BB_COMMIT"]
+                and recovery["correction"] == values["build"]["hardening"]["seed_recovery"],
+                "Bootstrap retry record does not match the workspace")
+        overlay_evidence.update(bootstrap_record_sha256=scope["sha"](record),
+                                bootstrap_seed=recovery["seed"], workspace=str(root))
     save(provenance, dict(**overlay_evidence,
         trial_release=receipt["trial_release"], catalog_release=receipt["catalog_release"],
         reference_trial_release=receipt["reference_trial_release"],

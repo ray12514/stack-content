@@ -26,8 +26,17 @@ packages:
 {% for name, entries in values.build.hardening.closure_packages[surface.compiler.name] | dictsort %}
   {{ name | yaml_scalar }}:
     require:
+{% set repair = values.build.hardening.get('seed_recovery', {}).get('dependencies', {}).get(name) if surface.compiler.name == 'gcc' else none %}
+{% if repair %}
+{# For reviewed GCC coordinates, do not depend on a historical provider test.
+   The recovery checks the actual provider edges before accepting any lock. #}
+      - spec: {{ repair.flags | yaml_scalar }}
+        when: {{ ('@=' ~ repair.version ~ ' target=' ~ repair.target) | yaml_scalar }}
+{% endif %}
 {% for entry in entries %}
+{% if not repair or entry.version != repair.version or entry.target != repair.target %}
 {{ requirements('@=' ~ entry.version, entry.compiler, entry.target, data.hardening) }}
+{% endif %}
 {% endfor %}
 {% endfor %}
 {% elif scope != 'roots-only' %}
