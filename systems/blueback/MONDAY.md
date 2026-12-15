@@ -601,13 +601,17 @@ The private directory printed at the end contains `catalog-addendum.md` and `sco
 
 ### Refresh the catalog and concretize
 
+**Stopped at HDF5 and Netlib LAPACK overlay review, line 185?** In the same idle tmux pane, paste the full Bash block below once. It fetches the updated launcher, keeps the existing workspace and build-values pin, and checks the old recipes before solving. No manual pull, copy, re-render or module change. Look for `Overlay check passed`, then `Concretize all eight environments and verify`.
+
+**If the old inventory is absent**, the block displays a local comparison. Only enter the displayed `ADMIT` phrase if you recognize and approve the complete old corrections and supporting files. Enter alone cancels. An inventory mismatch requires investigation. Keep the private evidence on Blueback. [Overlay decisions](#blueback-overlay-decisions) explains how the files are selected.
+
 **Stopped at `platform_compiler_name is not defined` or line 124 of the old launcher?** Stay in your current tmux pane. Paste the entire Bash block below once. It fetches the corrected code, verifies the existing session and resumes at the build values for `blueback-trial-002`. Leave the trial directories, saved session and `blueback-catalog-002` intact. No manual pull, session activation, probe or cleanup. Look for `Resuming verified session` and then `Provider, architecture, scope, Spack and recipe selections match.` The original session source and corrected generator are recorded separately in `values-recovery.txt`.
 
 **Stopped at “Need exactly one verified recipe directory”?** Paste the block below once in your clean Bash or reconnected trial tmux session. Skip the private log, compiler setup and earlier steps. A previously verified catalog is rechecked in place. This retry looks for the local Spack package recipes and continues automatically when the pin verifies. It never fetches recipes. The Git fetch in this block gets the revised workflow only.
 
 **Stopped at “gcc/common needs gcc…” or the same message in multiple lanes?** Retry only the block below. It rechecks the completed catalog and old locks without running Inspector discovery or rendering the catalog again. Leave the original receipt and all files in place. The prior hold is archived before the new review is saved. [Find the private log](#find-the-private-log) if needed.
 
-**Start here after the clean probe.** This block sets `blueback-trial-002` and `blueback-catalog-002` even if the previous date-based trial variable is still set. Use the clean Bash login or the dedicated trial tmux session. Copy the entire block below once. No prompts, cleanup, module changes in the parent shell, Git pull or new probes are needed. The default run covers Steps 4–6. Each stage uses the same release pair. If using tmux, you can detach while it solves. Otherwise keep the connection open.
+**Start here after the clean probe.** This block sets `blueback-trial-002` and `blueback-catalog-002` even if the previous date-based trial variable is still set. Use the clean Bash login or the dedicated trial tmux session. Copy the entire block below once. The launcher handles source updates. Leave the parent shell and saved probe unchanged. A legacy overlay review can prompt as described above. The default run covers Steps 4–6. Each stage uses the same release pair. If using tmux, you can detach while it solves. Otherwise keep the connection open.
 
 The first lines labeled **PREVIOUS LOCKS** show the exact versions selected by the old environments. **RETAINED** shows the old catalog. **CLEAN PROBE** shows what Inspector observed. No system package is updated.
 
@@ -623,6 +627,7 @@ The first lines labeled **PREVIOUS LOCKS** show the exact versions selected by t
   fi
   export BB_RUN="${BB_RUN:-$HOME/STACK_TESTING/$BB_NEW}"
   export BB_COMMIT=7212e81baba876ab48bf92bb178755d9cf13ece6
+  export BB_DRIVER_COMMIT=859d8f04e22f5c0fb04b5418a6b5152e10f2bc24
   export GIT_TERMINAL_PROMPT=0 GIT_ASKPASS=false PYTHONDONTWRITEBYTECODE=1
   [[ $BB_RUN = /* && -O $BB_RUN && ! -L $BB_RUN && -s $BB_RUN/previous-session &&
      -s $BB_RUN/clean-probe.path && -z ${SPACK_ENV:-} ]] ||
@@ -654,18 +659,23 @@ The first lines labeled **PREVIOUS LOCKS** show the exact versions selected by t
   [[ -n $saved && $(git -C "$dir" rev-parse HEAD) = "$saved" &&
      -z $(git -C "$dir" status --porcelain) && ! -L $src ]] ||
     { echo 'STOP — check the accepted source checkout.'; exit 1; }
-  if ! git -C "$dir" cat-file -e "$BB_COMMIT^{commit}" 2>/dev/null; then
+  if ! git -C "$dir" cat-file -e "$BB_DRIVER_COMMIT^{commit}" 2>/dev/null ||
+     ! git -C "$dir" cat-file -e "$BB_COMMIT^{commit}" 2>/dev/null; then
     echo 'Getting the pinned refresh scripts from GitHub'
     git -C "$dir" -c credential.helper= fetch --no-tags \
       https://github.com/ray12514/stack-content.git refs/heads/codex/cse-trial-closure-restart
   fi
-  if [[ ! -e $src ]]; then
-    git -C "$dir" worktree add --detach "$src" "$BB_COMMIT"
-  fi
-  [[ -f $src/.git && $(git -C "$src" rev-parse HEAD) = "$BB_COMMIT" &&
-     -z $(git -C "$src" status --porcelain --untracked-files=all) ]] ||
-    { echo 'STOP — check the pinned refresh checkout.'; exit 1; }
-  ( set -eo pipefail; source "$src/systems/blueback/refresh.sh" ) 2>&1 | tee -a "$log"
+  for revision in "$BB_COMMIT" "$BB_DRIVER_COMMIT"; do
+    tree="$BB_RUN/refresh-$revision"
+    [[ ! -L $tree ]] || { echo 'STOP — unexpected refresh symlink.'; exit 1; }
+    if [[ ! -e $tree ]]; then
+      git -C "$dir" worktree add --detach "$tree" "$revision"
+    fi
+    dirty=$(git -C "$tree" status --porcelain --untracked-files=all)
+    [[ -f $tree/.git && $(git -C "$tree" rev-parse HEAD) = "$revision" && -z $dirty ]] ||
+      { echo 'STOP — check the pinned refresh checkout.'; exit 1; }
+  done
+  ( set -eo pipefail; source "$BB_RUN/refresh-$BB_DRIVER_COMMIT/systems/blueback/refresh.sh" ) 2>&1 | tee -a "$log"
 )
 ```
 
@@ -677,7 +687,16 @@ The first lines labeled **PREVIOUS LOCKS** show the exact versions selected by t
 - The pinned source is a separate Git worktree. The earlier checkout stays at its accepted commit. The new session retains the approved Spack tools and looks for a clean, pinned local recipe checkout. The script checks existing module entrances in child shells and compares compiler, native MPI, architecture and hardening inputs before rendering.
 - For system glibc, the check compares both profiles’ `os.glibc` to the version in the locks at a system prefix. Cray MPICH compiler references can share a native installation if they satisfy [Composer’s family and minimum version rule](https://github.com/ray12514/stack-composer/blob/aa8e4ee20ed23f8dcc0a0bd62734c39d15e6c195/src/stack_composer/render/mpi.py#L145-L173) and agree on the installation. A directory ending in `cray/20.0` alone does not identify the selected CCE version.
 - Only a single probed system OpenSSL at the same `/usr` prefix with matching variants and no module substitution can replace a missing locked version automatically. The new common or selected scope must provide that version. The receipt records the change and the final check verifies the new selections by lane. The old locks remain the hardening reference.
-- The active recipe overlays are compared before the solve. The approved Miniforge recipe is checked against the pinned source. Other overlay differences stop for review. CSE Build concretizes and verifies the eight environments. The final external comparison checks for unexpected additions or changes in each lane.
+- The active recipe overlays are compared before the solve. The [HDF5 and Netlib LAPACK carryover](#blueback-overlay-decisions) preserves recorded site corrections and checks Miniforge against the pinned source. Other differences stop for review. CSE Build concretizes and verifies the eight environments. The final external comparison checks for unexpected additions or changes in each lane.
+
+#### Blueback overlay decisions
+
+- **Netlib LAPACK** — If only the old workspace has `netlib_lapack`, use its complete verified directory. A conflicting candidate edit stops the run.
+- **HDF5** — If only Trial 002 has this overlay, keep the exact tracked recipe and parallel Fortran patch. If the two recipes differ and the candidate still matches its template, retain the complete reviewed Blueback correction. Check whether the parallel Fortran fix applies during the MPI build. The launcher does not merge Python recipes.
+- **Miniforge** — Require the approved Trial 002 recipe and support files. Never replace them with the earlier installer.
+- **Admission** — Before a change, require zero candidate locks, verify the old inventory or obtain explicit local review for an absent inventory, and preview every selected directory through CSE Build. Apply only to Trial 002. Recheck the active files and inventory before solving. Preserve the old workspace and all eight reference locks.
+- **Evidence** — The solve directory contains `overlays-before.json` and `overlays.json`. CSE Build keeps its transaction records in the new workspace. The final provenance records the launcher revision separately from the build-values and session revisions. A later retry skips identical corrections.
+- **If blocked** — A changed or incomplete recorded inventory requires the matching reviewed files or a separately reviewed correction. Preserve both workspaces. If candidate locks already exist, follow [focused repair](#focused-repair) for affected environments. Do not remove locks or clear the inventory.
 
 #### Find the private log
 

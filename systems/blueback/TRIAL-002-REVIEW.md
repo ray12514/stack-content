@@ -1,6 +1,6 @@
 # Blueback Trial 002 review log
 
-**2026-12-14 · In progress**
+**2026-12-15 · In progress**
 
 Workspace `blueback-trial-002` · Catalog `blueback-catalog-002` · [Resume in MONDAY.md](MONDAY.md#refresh-the-catalog-and-concretize)
 
@@ -8,7 +8,7 @@ Keep the previous workspace usable while qualifying compiler hardening and the a
 
 ## Overlay carryover
 
-Start with the [tracked trial recipes](../../pilots/cse-pilot/templates/package-repos/spack_repo/cse_trials/packages) ahead of builtin in the [repository configuration](../../pilots/cse-pilot/templates/configs/common/repos.yaml.j2). The new workspace renders these inputs from the pinned candidate. It does not automatically import edits from an older workspace.
+Start with the [tracked trial recipes](../../pilots/cse-pilot/templates/package-repos/spack_repo/cse_trials/packages) ahead of builtin in the [repository configuration](../../pilots/cse-pilot/templates/configs/common/repos.yaml.j2). The new workspace renders these inputs from the pinned candidate. The [pre-solve check](MONDAY.md#blueback-overlay-decisions) can carry verified Blueback HDF5 and Netlib LAPACK corrections into the rendered workspace.
 
 | Recipe | What to retain or verify |
 | --- | --- |
@@ -16,6 +16,7 @@ Start with the [tracked trial recipes](../../pilots/cse-pilot/templates/package-
 | CMake | Additional release definitions and preferred version. Check the resolved version. |
 | Dakota | Boost.System compatibility patch for releases 6.23.0 through 6.24.0. |
 | HDF5 | Parallel Fortran module directory fix for 2.1.0 with MPI, Fortran and high-level support. Defer cross-node execution to post-build testing. |
+| Netlib LAPACK | Carry over a verified site-only package directory, including its patches. Verify the CCE and GCC consumers separately. |
 | ncurses | Linker workaround for ncurses 6.6 under CCE. Check the final link command alongside hardening flags. |
 | zlib | CCE version map patch for shared zlib 1.2.13 through 1.3.2. |
 | Miniforge3 | Approved pinned installer recipe. Verify the installer digest and runtime separately from compiler hardening. |
@@ -25,8 +26,8 @@ Start with the [tracked trial recipes](../../pilots/cse-pilot/templates/package-
 | Result | Decision |
 | --- | --- |
 | `unchanged` | Retain and check applicability against the new locks. |
-| `retained_only` | Stop. Identify the old fix and its consumers. Preserve the complete package correction for review or document why it can retire. |
-| `candidate_only` or `changed` | Stop for review except for the approved Miniforge update. The launcher checks the Miniforge recipe against the pinned template. |
+| `retained_only` | Preview and apply an admitted Netlib LAPACK correction before any candidate locks exist. Stop on other missing inputs. |
+| `candidate_only` or `changed` | Keep pinned Miniforge. Keep the pinned HDF5 addition if no earlier overlay existed. Prefer a verified earlier HDF5 correction over the unmodified candidate template when they differ. Stop on other differences. |
 | Unexpected Miniforge recipe | Stop and reconcile with the approved source. |
 
 For each discrepancy record the package, reason, affected environments, reviewed change and validation result. Follow [overlay recovery](../../pilots/cse-pilot/OVERLAY-RECOVERY.md) for inspection. Reconcile the inputs and repeat the comparison before solving. A written exception alone does not clear a blocking difference. Never overwrite the reference workspace or bypass the check.
@@ -41,6 +42,7 @@ For each discrepancy record the package, reason, affected environments, reviewed
 | Catalog | Use a clean login observation and preserve the previous node definitions. Keep the new catalog separate. | Distinguish unrelated inventory changes from missing providers that the trial uses. Record retained node facts as carried forward. |
 | Build values, December 15 | The closure generator referenced an undefined compiler variable before writing values. It now uses the Spack package names in the shared and platform compiler records. | Verify the saved pre-render session, preserve its receipt and record the corrected revision. Check both compiler inventories and all eight reference digests before rendering. |
 | Compilers | Distinguish the selected seed, the compiler built by the trial and historical external offers. | Confirm compiler, MPI and external identities per environment after solving. |
+| Overlay review, December 15 | The live pre-solve check flagged HDF5 and Netlib LAPACK. Earlier messages combined missing, added and changed recipes. | Capture both comparisons and file digests. Test the actual variants and include local patches in source intake review. An absent historical inventory requires local review. |
 | Local recipes | A recipe checkout is separate from Spack and trial overlays. Several caches can hold the same revision. | Confirm one verified selection is recorded and reused on resume. Test missing and stale checkouts without changing the pin. |
 | Diagnostics | Generic shell failures can hide the actionable stop. | Show the failed check, local evidence location and recovery step together. |
 
