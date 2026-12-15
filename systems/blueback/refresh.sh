@@ -14,9 +14,16 @@ check_pair() {
 check_pair
 [[ -z ${SPACK_ENV:-} ]] || stop "Check active Spack environment"
 export PYTHONDONTWRITEBYTECODE=1
-src=$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd -P)
+# Preserve the candidate content pin in the saved session and values recovery record.
+driver=$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd -P)
+[[ $(git -C "$driver" rev-parse HEAD) == "${BB_DRIVER_COMMIT:?}" &&
+   -z $(git -C "$driver" status --porcelain --untracked-files=all) ]] || stop 'Unexpected refresh driver'
+src=$(cd "$BB_RUN/refresh-$BB_COMMIT" && pwd -P)
+git -C "$driver" diff --quiet "$BB_COMMIT" "$BB_DRIVER_COMMIT" -- \
+  pilots/cse-pilot/templates pilots/cse-pilot/scripts templates systems/blueback/check-restart.py \
+  systems/blueback/review-scope.py || stop 'Driver and content inputs differ'
 check="$src/systems/blueback/check-restart.py"
-helper="$src/systems/blueback/refresh-catalog.py"
+helper="$driver/systems/blueback/refresh-catalog.py"
 pilot="$src/pilots/cse-pilot"
 run=$BB_RUN
 echo "Candidate $BB_NEW | catalog $BB_RELEASE"
@@ -180,9 +187,10 @@ for tree in modulefiles configs/environments; do
 done
 ./cse-build login overlay status
 ./cse-build login status
-"$CSE_PYTHON" "$pilot/scripts/compare-trial-workspaces.py" "$BASELINE_WORKSPACE" "$BUILD_WORKSPACE" \
-  --overlays-only | tee "$logs/overlays.json"
-"$CSE_PYTHON" "$helper" overlays "$logs/overlays.json"
+stage 'Verify and carry forward approved Blueback overlays'
+sha256sum -c "$run/old.sha256"
+"$CSE_PYTHON" -u "$helper" overlays "$logs"
+./cse-build login overlay status
 if [[ ${BB_STOP_AFTER:-} == 5 ]]; then
   echo "Step 5 complete. Verified $TRIAL_RELEASE with $CATALOG_RELEASE."
   exit 0

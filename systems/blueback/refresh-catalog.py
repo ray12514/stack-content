@@ -349,6 +349,133 @@ def refresh(run, root, reference, values, locks):
     print("Catalog verified. Saved node definitions reused without probing.")
 
 
+def review_legacy(stage, names, logs, templates, selection):
+    """No recorded source inventory. Show a local comparison and require explicit admission."""
+    import difflib
+
+    lines = []
+    for name in names:
+        source = stage / "package-repos/spack_repo" / name
+        reference = (templates / "package-repos/spack_repo" / name if name.endswith("/hdf5")
+                     else Path(os.environ["CSE_BUILTIN_REPO_PATH"]) / "packages/netlib_lapack")
+        require((reference / "package.py").is_file(), "Missing pinned comparison for " + name)
+        def files(root):
+            return {p.relative_to(root) for p in root.rglob("*") if p.is_file() and "__pycache__" not in p.parts}
+        for path in sorted(files(source) | files(reference)):
+            def text(root):
+                file = root / path
+                return file.read_bytes().decode().splitlines(True) if file.exists() else []
+            lines.extend(difflib.unified_diff(text(reference), text(source),
+                         "pinned/" + name + "/" + str(path), "retained/" + name + "/" + str(path)))
+    report = logs / "local-recipe-review.diff"
+    report.write_text("".join(lines), encoding="utf-8")
+    token = hashlib.sha256(json.dumps(selection, sort_keys=True).encode()).hexdigest()
+    print("No historical overlay inventory. Local comparison:", report, flush=True)
+    require(sys.stdin.isatty(), "Review the local comparison and retry in an interactive pane")
+    for line in lines:
+        print("".join(c if c.isprintable() or c in "\n\t" else repr(c) for c in line), end="")
+    print("\nReview ALL retained files and patches above. Enter cancels without applying.")
+    answer = input("Only if approved for this trial, type ADMIT " + token[:12] + " > ")
+    require(answer == "ADMIT " + token[:12], "Legacy overlay admission cancelled. No changes applied.")
+    save(logs / "local-recipe-review.json", {"selection_sha256": token, "files": selection,
+         "historical_inventory": False, "operator_review": True, "diff_sha256": scope["sha"](report)})
+    return token
+
+
+def carry_overlays(old, workspace, logs):
+    """Admit only the two retained site corrections, before any candidate lock."""
+    import shutil
+    import tempfile
+
+    templates = SCRIPTS.parent / "templates"
+    gate = runpy.run_path(str(templates / "scripts/verify-overlay-inputs.py"))
+    comparison = runpy.run_path(str(SCRIPTS / "compare-trial-workspaces.py"))
+    packages = comparison["overlay_packages"]
+    delta = comparison["overlay_delta"]
+    prefix = "cse_trials/packages/"
+    hdf5, lapack, forge = [prefix + name for name in ("hdf5", "netlib_lapack", "miniforge3")]
+
+    def verify(root, label):
+        errors = gate["check"](root / "package-repos")
+        require(not errors, label + " overlay inventory needs review: " + "; ".join(errors[:5]))
+
+    def unlocked():
+        require(not any((workspace / "environments").rglob("spack.lock")),
+                "Existing candidate locks. Use focused overlay recovery before changing recipes.")
+
+    old, workspace = old.resolve(), workspace.resolve()
+    require(old != workspace and old not in workspace.parents and workspace not in old.parents,
+            "Expected separate trial workspaces")
+    verify(workspace, "Candidate")
+    baseline, current, pinned = packages(old), packages(workspace), packages(templates)
+    before = delta(old, workspace)
+    save(logs / "overlays-before.json", {"overlays": before})
+    for kind in ("retained_only", "candidate_only", "changed"):
+        for name in before[kind]:
+            print("Overlay", kind, name, flush=True)
+    require(current.get(forge) == pinned[forge], "Unexpected Miniforge overlay or support files")
+    # Only a pristine tracked HDF5 recipe may be replaced. Never overwrite a candidate edit.
+    require(current.get(hdf5) in (pinned[hdf5], baseline.get(hdf5)) and hdf5 in current,
+            "HDF5 differs from both the pinned and retained recipes")
+    changes = set(before["retained_only"]) | set(before["changed"])
+    pending = (changes - {forge, hdf5, lapack}) | (set(before["candidate_only"]) - {forge, hdf5})
+    if lapack in before["changed"]:
+        pending.add(lapack)
+    require(not pending, "Overlay review required before solving: " + ", ".join(sorted(pending)))
+    carry = sorted(changes & {hdf5, lapack})
+    legacy_review = None
+    if carry:
+        unlocked()
+        inventory = old / "package-repos/overlay-inventory.json"
+        legacy = not inventory.exists() and not inventory.is_symlink()
+        if legacy:
+            gate["snapshot"](old / "package-repos")
+        else:
+            verify(old, "Retained")
+        require(gate["repository_identity"](old / "package-repos/spack_repo/cse_trials/repo.yaml") ==
+                ("cse_trials", "v2.0"),
+                "Retained overlay namespace or API differs from Trial 002")
+        # Freeze complete reviewed directories before any dry run. Never execute old helpers.
+        with tempfile.TemporaryDirectory(dir=logs, prefix="carry-") as temp:
+            stage = Path(temp)
+            commands = []
+            for name in carry:
+                module = name.split("/")[-1]
+                source = stage / "package-repos/spack_repo" / name
+                shutil.copytree(old / "package-repos/spack_repo" / name, source, symlinks=True)
+                require(gate["scan_files"](source) == baseline[name], "Changed retained input: " + name)
+                commands.append(["./cse-build", "login", "overlay", "apply", "--package",
+                                 module.replace("_", "-"), "--from", str(source)])
+            if legacy:
+                legacy_review = review_legacy(stage, carry, logs, templates, {k: baseline[k] for k in carry})
+            for command in commands:
+                subprocess.run(command + ["--dry-run"], cwd=workspace, check=True)
+            if not legacy:
+                verify(old, "Retained")
+            require(packages(old) == baseline, "Retained overlays changed during preview")
+            for name, command in zip(carry, commands):
+                unlocked()
+                require(packages(workspace) == current and gate["scan_files"](Path(command[-1])) == baseline[name],
+                        "Overlay inputs changed after preview")
+                print("Carrying forward", name, flush=True)
+                subprocess.run(command, cwd=workspace, check=True)
+                current[name] = baseline[name]
+                verify(workspace, "Candidate")
+                require(packages(workspace) == current, "Unexpected overlay result for " + name)
+    if hdf5 in before["candidate_only"]:
+        print("Keeping pinned Trial 002 HDF5 recipe and parallel Fortran patch")
+    require(packages(old) == baseline and packages(workspace) == current, "Overlay inputs changed during review")
+    after = delta(old, workspace)
+    require(not after["retained_only"] and set(after["changed"]) <= {forge}
+            and set(after["candidate_only"]) <= {forge, hdf5}, "Unexpected differences after overlay carryover")
+    receipt = dict(overlays=after, carried=carry, retained=baseline, candidate=current,
+                   legacy_admission_sha256=legacy_review,
+                   inventory_sha256=scope["sha"](workspace / "package-repos/overlay-inventory.json"),
+                   driver_commit=os.environ.get("BB_DRIVER_COMMIT"))
+    save(logs / "overlays.json", receipt)
+    print("Overlay check passed. Carried", len(carry), "package directories. Evidence", logs / "overlays.json")
+
+
 def locked_after(run, root, values, provenance):
     receipt = json.loads((run / "refresh.json").read_text())
     locks = base["locks"](root, values)
@@ -376,7 +503,17 @@ def locked_after(run, root, values, provenance):
     require(values["release"] == receipt["trial_release"] == os.environ["TRIAL_RELEASE"] and
             manifest["catalog"]["release"] == receipt["catalog_release"] == os.environ["CATALOG_RELEASE"],
             "Workspace release identity differs from the session or receipt")
-    save(provenance, dict(
+    overlay_evidence = {}
+    if os.environ.get("BB_DRIVER_COMMIT"):
+        report = provenance.parent / "overlays.json"
+        reviewed = json.loads(report.read_bytes())
+        require(reviewed["driver_commit"] == os.environ["BB_DRIVER_COMMIT"]
+                and reviewed["inventory_sha256"] == scope["sha"](root / "package-repos/overlay-inventory.json")
+                and not runpy.run_path(str(SCRIPTS.parent / "templates/scripts/verify-overlay-inputs.py"))["check"](
+                    root / "package-repos"), "Overlay inputs changed during solve")
+        overlay_evidence = dict(driver_commit=reviewed["driver_commit"], overlays_sha256=scope["sha"](report),
+                                overlay_inventory_sha256=reviewed["inventory_sha256"])
+    save(provenance, dict(**overlay_evidence,
         trial_release=receipt["trial_release"], catalog_release=receipt["catalog_release"],
         reference_trial_release=receipt["reference_trial_release"],
         reference_catalog_release=receipt["reference_catalog_release"],
@@ -407,14 +544,7 @@ def main():
         require(len(list(root.glob("environments/*/*/spack.yaml"))) == 8, "Expected eight rendered environments")
         return
     if sys.argv[1] == "overlays":
-        changes = json.loads(Path(sys.argv[2]).read_text())["overlays"]
-        allowed = "cse_trials/packages/miniforge3"
-        pending = (set(changes["changed"]) | set(changes["candidate_only"])) - {allowed}
-        pending.update(changes["retained_only"])
-        recipe = Path("package-repos/spack_repo") / allowed / "package.py"
-        require(recipe.read_bytes() == (SCRIPTS.parent / "templates" / recipe).read_bytes(),
-                "Unexpected Miniforge overlay")
-        require(not pending, "Overlay review required before solving: " + ", ".join(sorted(pending)))
+        carry_overlays(Path(os.environ["BASELINE_WORKSPACE"]), Path(os.environ["BUILD_WORKSPACE"]), Path(sys.argv[2]))
         return
     if sys.argv[1] == "finish":
         locked_after(run, Path(os.environ["BUILD_WORKSPACE"]), read(Path(os.environ["BUILD_VALUES"])), Path(sys.argv[2]))
@@ -433,6 +563,6 @@ def main():
 if __name__ == "__main__":
     try:
         main()
-    except (OSError, ValueError, KeyError, TypeError, AttributeError, yaml.YAMLError, subprocess.CalledProcessError) as error:
-        stage = "local Spack recipes" if sys.argv[1] == "recipes" else "catalog refresh"
+    except (EOFError, OSError, ValueError, KeyError, TypeError, AttributeError, yaml.YAMLError, subprocess.CalledProcessError) as error:
+        stage = {"recipes": "local Spack recipes", "overlays": "overlay review"}.get(sys.argv[1], "catalog refresh")
         sys.exit(f"STOP — {stage}: {error}")
