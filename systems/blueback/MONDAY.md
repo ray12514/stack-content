@@ -12,7 +12,7 @@
 | Built GCC | `gcc/core` | `gcc/common` | `gcc/serial` | `gcc/mpi-cray-mpich` |
 | External CCE | `cce/core` | `cce/common` | `cce/serial` | `cce/mpi-cray-mpich` |
 
-**Disconnected during concretization?** [Find the existing session first](#find-the-existing-trial-002-session). The refresh stops at lock verification. It does not start package builds.
+**Disconnected during concretization?** [Find the existing session](#find-the-existing-trial-002-session) or [check the saved results](#check-how-far-the-solve-got). The refresh stops at lock verification. It does not start package builds.
 
 **On a different login node or unsure which host you used?** [Start a new tmux session here](#resume-from-a-different-login-node).
 
@@ -572,18 +572,146 @@ The private directory printed at the end contains `catalog-addendum.md` and `sco
 (
   printf 'Current host %s\n' "$HOSTNAME"
   [[ -z ${TMUX:-} ]] || { echo 'Already in tmux. Use a separate login for attachment.'; exit 1; }
-  command -v tmux >/dev/null || { echo 'tmux unavailable here. Use Find the private log.'; exit 1; }
+  command -v tmux >/dev/null || { echo 'tmux unavailable here. Run Check how far the solve got below.'; exit 1; }
   for socket in blueback-trial-002-restart blueback-trial-002; do
     if tmux -L "$socket" has-session -t '=blueback-trial-002' 2>/dev/null; then
       printf 'Found %s on %s\n' "$socket" "$HOSTNAME"
       exec tmux -L "$socket" attach-session -t '=blueback-trial-002'
     fi
   done
-  echo 'Neither named session is reachable here. Use Find the private log.'
+  echo 'Neither named session is reachable here. Run Check how far the solve got below.'
 )
 ```
 
-If attached, leave any active command alone. With default bindings, press **Ctrl+B**, release, then **D** to detach. You can [check the latest run log](#find-the-private-log) from another login. The absence of a reachable socket on one host does not establish where the run stopped.
+If attached, leave any active command alone. With default bindings, press **Ctrl+B**, release, then **D** to detach. You can [check how far the solve got](#check-how-far-the-solve-got) from another login. The absence of a reachable socket on one host does not establish where the run stopped.
+
+### Check how far the solve got
+
+**Run from any Blueback Bash login that can see the same files.** This read-only check needs only Python 3 and the standard library. It does not activate an environment, start tmux, run Spack, change a lock or fetch anything. The refresh stops after solving and verifying. The install phase is separate.
+
+```bash
+(
+  py=$(type -P python3 || type -P python3.11 || type -P python3.12) ||
+    { echo 'No Python 3 available in this shell.'; exit 1; }
+  "$py" -I -B -S - <<'PY'
+import hashlib, json, os, socket, sys
+from pathlib import Path
+
+trial, catalog = "blueback-trial-002", "blueback-catalog-002"
+def sha(path):
+    return hashlib.sha256(path.read_bytes()).hexdigest()
+
+def status():
+    home = Path.home() / "STACK_TESTING"
+    runs = [Path(os.environ["BB_RUN"])] if os.environ.get("BB_RUN") else [
+        home / trial, home / "blueback-closure-20261214"]
+    runs = [r for r in runs if (r / "previous-session").is_file() and not r.is_symlink()]
+    if len(runs) != 1:
+        sys.exit("HOLD — expected one saved run. Check shared HOME or the original BB_RUN.")
+    run = runs[0]
+    print("Current host", socket.gethostname(), "| Run", run)
+    guard = run / "refresh.running"
+    busy = guard.exists() or guard.is_symlink()
+    print("Refresh guard", "PRESENT — do not restart" if busy else "absent")
+    logs = [p for p in run.glob("catalog-run.*") if p.is_file() and not p.is_symlink()]
+    if not logs:
+        sys.exit("No refresh log visible here. Check the original run path.")
+    log = max(logs, key=lambda p: p.stat().st_mtime_ns)
+    lines = log.read_text(errors="replace").splitlines()
+    print("Latest log", log)
+    for prefix in ("Refresh host ", "=== ", "Concretized ", "STOP"):
+        matches = [s for s in lines if s.startswith(prefix)]
+        if matches:
+            print(matches[0] if prefix == "STOP" else matches[-1])
+    saved = run / "refresh-created"
+    if not saved.is_file():
+        sys.exit("No candidate workspace path recorded. Inspect the latest log.")
+    ws = Path(saved.read_text().strip())
+    if not ws.is_absolute() or ws.name != trial or not ws.is_dir() or ws.is_symlink():
+        sys.exit("Candidate workspace unavailable. Check shared storage and the last stage.")
+    print("Candidate", ws)
+    records = {}
+    uncertain = False
+    for path in (ws / ".cse-build-recovery").glob("*/recovery.json"):
+        record = json.loads(path.read_bytes())
+        if record.get("action") != "concretize":
+            continue
+        key = record["environment"]
+        if key not in records or record["created"] > records[key]["created"]:
+            records[key] = record
+    hashes = {}
+    for compiler in ("gcc", "cce"):
+        for lane in ("core", "common", "serial", "mpi-cray-mpich"):
+            name = compiler + "/" + lane
+            rel = "environments/" + name + "/spack.lock"
+            lock = ws / rel
+            state = "missing"
+            if lock.is_file() and not lock.is_symlink():
+                state = "empty"
+                if lock.stat().st_size:
+                    hashes[rel] = sha(lock)
+                    state = "present"
+            record = records.get(name, {})
+            result = record.get("status", "no solve record")
+            if result == "concretized" and record.get("lock_after_sha256") != hashes.get(rel):
+                result = "record and lock differ"
+            if record and result != "concretized":
+                uncertain = True
+            print("{:<22} {:<8} {}".format(name, state, result))
+    print("Candidate locks present {}/8".format(len(hashes)))
+    folders = [line[9:] for line in lines if line.startswith("Evidence ")]
+    if not folders:
+        sys.exit("No solve directory recorded for this attempt. Check the last stage above.")
+    evidence = Path(folders[-1])
+    if not evidence.is_absolute() or evidence.parent.name != trial or not evidence.name.startswith("solve.") or not evidence.is_dir():
+        sys.exit("Check the recorded solve directory on shared storage.")
+    print("Solve evidence", evidence)
+    for filename in ("overlays.json", "concretize.log", "verify.log", "summary.txt", "external-delta.json", "provenance.json"):
+        path = evidence / filename
+        if path.is_file():
+            print("Reached", filename)
+    banner = trial + " | " + catalog + " | 8/8 verified. Review " + folders[-1] + " before source intake. No packages installed."
+    receipt = evidence / "provenance.json"
+    if receipt.is_file():
+        p = json.loads(receipt.read_bytes())
+        if not (p.get("trial_release") == trial and p.get("catalog_release") == catalog
+                and p.get("stage") == "verified-locks" and len(hashes) == 8 and p.get("locks") == hashes
+                and p.get("refresh_sha256") == sha(run / "refresh.json")
+                and p.get("workspace_manifest_sha256") == sha(ws / "workspace-manifest.yaml")):
+            sys.exit("HOLD — saved provenance and current inputs or locks differ.")
+        if p.get("overlays_sha256") and (p["overlays_sha256"] != sha(evidence / "overlays.json")
+                or p.get("overlay_inventory_sha256") != sha(ws / "package-repos/overlay-inventory.json")):
+            sys.exit("HOLD — overlay evidence differs from the recorded solve.")
+        if banner in lines and not uncertain:
+            print("VERIFIED — 8/8 current locks match the completed run. No package builds in this launcher.")
+            if busy:
+                print("Guard still present. Do not start another run.")
+            return
+        print("Matching provenance found. Check the missing final banner or conflicting solve record.")
+    print("UNCONFIRMED — final verification is not established for this attempt.")
+    if busy or uncertain:
+        print("HOLD — inspect the guard and solve records before retrying.")
+    print("Last log lines")
+    for line in lines[-8:]:
+        print(line[:320])
+
+try:
+    status()
+except (OSError, ValueError, KeyError, TypeError, AttributeError) as error:
+    sys.exit("HOLD — cannot read a complete run record: " + str(error))
+PY
+)
+```
+
+| Result | What to do |
+| --- | --- |
+| `VERIFIED — 8/8` | The last refresh recorded success and all eight lock hashes still match its provenance. Review the printed solve directory before source intake. Leave the locks in place. |
+| `UNCONFIRMED` and fewer than eight present | Check the named environment, last stage and first stop message. `concretizing` records the last known state. It cannot prove a live process. |
+| Eight present but `UNCONFIRMED` | Check `verify.log` and the last lines of the run log. Verification or provenance collection may have stopped. Preserve the files. |
+| Guard present, interrupted record, conflicting evidence or any `HOLD` | Do not start a second solve or remove the guard. Check the recorded host and [named tmux sessions](#find-the-existing-trial-002-session). If uncertain, have site operations confirm whether any trial workers remain. |
+| Incomplete, guard absent and no unresolved operation | After confirming the previous job ended and resolving any reported error, [resume in tmux](#resume-from-a-different-login-node) and repeat [the refresh block](#refresh-the-catalog-and-concretize). With unchanged inputs it retains completed locks and runs verification again. |
+
+Keep raw logs, hostnames, paths and hashes on Blueback. The lock count, guard state, last stage and redacted error category are enough for a progress update.
 
 ### Resume from a different login node
 
@@ -674,7 +802,8 @@ The first lines labeled **PREVIOUS LOCKS** show the exact versions selected by t
   trap 'rmdir "$lock"' EXIT
   log=$(mktemp "$BB_RUN/catalog-run.XXXXXX")
   trap 'rmdir "$lock"; echo "Private log $log"' EXIT
-  printf 'Refresh host %s | shell PID %s\n' "$HOSTNAME" "$BASHPID" | tee -a "$log"
+  printf 'Refresh host %s | shell PID %s\n' "$HOSTNAME" "$BASHPID" > "$log"
+  cat "$log"
   echo "Private log $log"
   dir="$BB_RUN/stack-content"
   src="$BB_RUN/refresh-$BB_COMMIT"
