@@ -74,6 +74,14 @@ For each primary package, record the environment, package version and hash, actu
 
 References for review include the [HPE compiler overview](https://cpe.ext.hpe.com/docs/latest/getting_started/CPE-CCE-Overview.html) and [Clang option reference](https://clang.llvm.org/docs/ClangCommandLineReference.html). The installed Blueback toolchain and build logs determine the outcome.
 
+## Trial 002 verification stop
+
+The operator reported missing C, C++ and linker flags after the solve loop. The report includes the managed GCC and recurring dependencies across lanes. Repeated short hashes suggest shared nodes. Confirm this against full hashes with the [read-only diagnostic](MONDAY.md#diagnose-missing-hardening-flags). The live cause and final lock acceptance remain open. No compiler rejection or build outcome can be inferred from lock verification.
+
+- Preserve the failed candidate and its receipts. Compare the reference inventory, rendered rules and actual compiler edges for each affected node, including the external seed used to build the managed compiler. Keep eligible source-built dependencies in scope.
+- If coordinates match, check effective Spack requirements and flag serialization before changing policy. If they differ, review the actual compiler and target against the catalog before changing selectors. Record the correction, regenerate affected inputs separately and verify all eight locks before source intake.
+- Before the next site, distinguish a completed solve loop from an accepted verification in status reporting. Record affected full-hash counts separately from repeated failures across environments. Keep detailed evidence restricted.
+
 ## Before moving to Raider
 
 - [ ] Confirm the selected local builtin checkout, catalog and workspace receipts. Exercise a clean restart without replacing prior evidence.
