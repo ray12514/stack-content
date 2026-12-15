@@ -12,6 +12,8 @@
 | Built GCC | `gcc/core` | `gcc/common` | `gcc/serial` | `gcc/mpi-cray-mpich` |
 | External CCE | `cce/core` | `cce/common` | `cce/serial` | `cce/mpi-cray-mpich` |
 
+**Missing hardening flags after solving?** [Run this read-only check](#diagnose-missing-hardening-flags) before resuming.
+
 **Disconnected during concretization?** [Find the existing session](#find-the-existing-trial-002-session) or [check the saved results](#check-how-far-the-solve-got). The refresh stops at lock verification. It does not start package builds.
 
 **On a different login node or unsure which host you used?** [Start a new tmux session here](#resume-from-a-different-login-node).
@@ -707,11 +709,172 @@ PY
 | --- | --- |
 | `VERIFIED — 8/8` | The last refresh recorded success and all eight lock hashes still match its provenance. Review the printed solve directory before source intake. Leave the locks in place. |
 | `UNCONFIRMED` and fewer than eight present | Check the named environment, last stage and first stop message. `concretizing` records the last known state. It cannot prove a live process. |
-| Eight present but `UNCONFIRMED` | Check `verify.log` and the last lines of the run log. Verification or provenance collection may have stopped. Preserve the files. |
+| Eight present but `UNCONFIRMED` | Check `concretize.log`, then `verify.log` if present, and the last lines of the run log. Verification or provenance collection may have stopped. Preserve the files. |
 | Guard present, interrupted record, conflicting evidence or any `HOLD` | Do not start a second solve or remove the guard. Check the recorded host and [named tmux sessions](#find-the-existing-trial-002-session). If uncertain, have site operations confirm whether any trial workers remain. |
 | Incomplete, guard absent and no unresolved operation | After confirming the previous job ended and resolving any reported error, [resume in tmux](#resume-from-a-different-login-node) and repeat [the refresh block](#refresh-the-catalog-and-concretize). With unchanged inputs it retains completed locks and runs verification again. |
 
 Keep raw logs, hostnames, paths and hashes on Blueback. The lock count, guard state, last stage and redacted error category are enough for a progress update.
+
+### Diagnose missing hardening flags
+
+**Use this block once after a missing-flags stop at line 200.** Use Bash on a Blueback login node with the same shared home. No pull, activation, module changes or rerun needed. This reads the saved trial, checks the two receipts and uses the saved preparation Python. It leaves the locks and run logs untouched. Use the original `BB_RUN` if you chose a custom directory.
+
+The [driver](refresh.sh) calls [CSE Build](../../pilots/cse-pilot/templates/cse-build.j2) to solve missing environments. Its automatic verification runs after the loop, so the stop can leave eight locks and no separate `verify.log`. Check the existing `concretize.log` locally if needed. The trial has not run a package build. Hold source intake and keep the failed candidate intact.
+
+```bash
+(
+  set -eo pipefail
+  hold() { echo "HOLD — $*" >&2; exit 1; }
+  if [[ -n ${BB_RUN:-} ]]; then
+    runs=("$BB_RUN")
+  else
+    runs=()
+    for dir in "$HOME"/STACK_TESTING/{blueback-trial-002,blueback-closure-20261214}; do
+      if [[ -s $dir/refresh-created ]]; then runs+=("$dir"); fi
+    done
+  fi
+  [[ ${#runs[@]} == 1 ]] || hold 'Expected one completed render. Check the original BB_RUN.'
+  run=${runs[0]}
+  [[ -d $run && -O $run && ! -L $run && ! -e $run/refresh.running && ! -L $run/refresh.running ]] ||
+    hold 'Check run ownership and the refresh guard. Leave any active run alone.'
+  sha256sum -c "$run/refresh-session.sha256" "$run/refresh-workspace.sha256" >/dev/null ||
+    hold 'Saved inputs changed. Preserve the receipts.'
+  session=$(cat "$run/new-session")
+  py=$(sed -n 's/^export CSE_PYTHON=//p' "${session%/*}/provider-selections.sh")
+  [[ $py == /* && -x $py && -f $py ]] || hold 'Saved preparation Python unavailable.'
+  "$py" -B - "$run" <<'PY'
+import json, shlex, sys
+from collections import Counter, defaultdict
+from pathlib import Path
+try:
+    import yaml
+except ImportError:
+    sys.exit("HOLD — restore the previously approved Miniforge environment for PyYAML. No install needed.")
+
+def require(ok, reason):
+    if not ok:
+        sys.exit("HOLD — " + reason)
+
+run = Path(sys.argv[1])
+ws = Path((run / "refresh-created").read_text().strip())
+require(ws.is_absolute() and ws.name == "blueback-trial-002" and ws.is_dir() and not ws.is_symlink(),
+        "Check saved candidate path.")
+paths = [Path(line[66:]) for line in (run / "refresh-workspace.sha256").read_text().splitlines()]
+require(len(paths) == 2 and paths[1] == ws / "workspace-manifest.yaml", "Check render receipt.")
+values = yaml.safe_load(paths[0].read_bytes())
+policy = values["build"]["hardening"]
+require(values["release"] == ws.name and values["system"]["name"] == "blueback"
+        and policy["scope"] == "closure", "Unexpected trial or scope.")
+
+def label(node):
+    return node["name"] + "@" + str(node["version"])
+
+def coordinate(entry):
+    return (str(entry["version"]), entry["target"], label(entry["compiler"]))
+
+def classify(entries, rules, actual, kind, raw, wanted):
+    items = [raw] if isinstance(raw, str) else raw
+    if wanted <= set(items) and not isinstance(raw, str):
+        return
+    if wanted <= {token for item in items for token in item.split()}:
+        return "TOKEN_FORMAT"
+    if actual not in entries:
+        if any(e[:2] == actual[:2] for e in entries):
+            return "PROVIDER_DRIFT"
+        return "VERSION_OR_TARGET" if entries else "NEW_PACKAGE"
+    v, target, provider = actual
+    lang = {"cflags":"c=", "cxxflags":"cxx=", "fflags":"fortran=", "ldflags":""}[kind]
+    when = "@=" + v + " target=" + target + " %" + lang + provider.replace("@","@=",1)
+    for rule in rules:
+        if rule.get("when") == when and rule["spec"].startswith(kind + "="):
+            if wanted <= set(shlex.split(rule["spec"].split("=",1)[1])[0].split()):
+                return "RULE_PRESENT"
+    return "RULE_GAP"
+
+stack = {"-fstack-protector-strong"}
+compile_flags = stack | {"-D_FORTIFY_SOURCE=2"}
+link = {"-Wl,-z,relro", "-Wl,-z,now"}
+managed = values["shared"]["compiler"]
+print("Planned seed", label(managed["build_with"]), "| managed", label(managed))
+bootstrap, affected, gcc_providers = set(), set(), set()
+issues = defaultdict(set)
+counts = Counter()
+for family, scope in [("gcc","shared"), ("cce","platform")]:
+    inventory = policy["closure_packages"][family]
+    file = ws / "configs/surfaces" / scope / "hardening.yaml"
+    rendered = yaml.safe_load(file.read_bytes())["packages"]
+    for lane in ("core","common","serial","mpi-cray-mpich"):
+        env = family + "/" + lane
+        path = ws / "environments" / env / "spack.lock"
+        require(path.is_file() and not path.is_symlink(), "Missing or linked lock in " + env)
+        lock = json.loads(path.read_bytes())
+        nodes = lock["concrete_specs"]
+        require(nodes and lock["roots"] and lock["_meta"]["lockfile-version"] in (6,7),
+                "Unexpected lock in " + env)
+        if env == "gcc/core":
+            todo = [r["hash"] for r in lock["roots"] if r.get("group") == "compiler"]
+            require(todo, "Missing GCC compiler group.")
+            while todo:
+                h = todo.pop()
+                if h not in bootstrap:
+                    bootstrap.add(h)
+                    todo.extend(e["hash"] for e in nodes[h].get("dependencies", []))
+        for h, node in nodes.items():
+            name = node["name"]
+            if node.get("external") or name == "miniforge3":
+                continue
+            compilers = {lang: label(nodes[e["hash"]]) for e in node.get("dependencies", [])
+                         for lang in e["parameters"].get("virtuals", []) if lang in ("c","cxx","fortran")}
+            if not compilers:
+                continue
+            expected = {}
+            for lang, provider in compilers.items():
+                if lang == "fortran":
+                    if provider.split("@")[0] in ("gcc","oneapi","intel-oneapi-compilers"):
+                        expected["fflags"] = (provider, stack)
+                else:
+                    expected[lang + "flags"] = (provider, compile_flags)
+            expected["ldflags"] = (next(iter(compilers.values())), link)
+            entries = {coordinate(e) for e in inventory.get(name, [])}
+            rules = rendered.get(name, {}).get("require", [])
+            for kind, (provider, wanted) in expected.items():
+                actual = (str(node["version"]), node["arch"]["target"], provider)
+                result = classify(entries, rules, actual, kind, node["parameters"].get(kind, []), wanted)
+                if result:
+                    if kind == "ldflags" and len(set(compilers.values())) > 1:
+                        result = "MIXED_LINK"
+                    if name == 'gcc' and h in bootstrap:
+                        gcc_providers.add(provider)
+                    affected.add(h)
+                    issues[h, family, result, label(node), actual, tuple(sorted(entries))].add((lane,kind))
+                    counts[result] += 1
+
+for (h, family, result, pkg, actual, entries), hits in sorted(issues.items(), key=lambda kv: kv[0][1:4]):
+    print(family, pkg, "compiler-tree" if h in bootstrap else "other", result,
+          actual[2], actual[1], ",".join(sorted({kind for lane,kind in hits})),
+          "lanes=" + str(len({lane for lane,kind in hits})))
+    if actual not in entries:
+        print("  Reference", ", ".join(" ".join(e) for e in entries) or "none")
+print("SUMMARY locks=8 affected=%d gcc_tree=%d other=%d" %
+      (len(affected), len(affected & bootstrap), len(affected - bootstrap)),
+      "seed_plan=" + label(managed["build_with"]), "affected_gcc_built_with=" + (",".join(sorted(gcc_providers)) or "n/a"),
+      " ".join("%s=%d" % pair for pair in sorted(counts.items())) or "no_flag_gaps")
+PY
+)
+```
+
+Only the final `SUMMARY` line is needed for triage. Keep everything else on Blueback. Counts for `affected`, `gcc_tree` and `other` use distinct full DAG hashes across eight locks. The reason counts are flag fields per lane, so one missing flag field can appear four times. The GCC tree includes the managed compiler and its dependencies, even if other groups share them. Compare the printed compiler and target with the reference for each affected package.
+
+| Result | Next review |
+| --- | --- |
+| `PROVIDER_DRIFT` | The package version and target exist in the reference but the compiler identity differs. Compare the actual provider with the planned seed before revising the selector. |
+| `VERSION_OR_TARGET` or `NEW_PACKAGE` | Check the new coordinates against the approved catalog and intended dependency changes. Update the input inventory only for approved changes. |
+| `RULE_GAP` | The input coordinates exist. Check the [rendered requirement](../../pilots/cse-pilot/templates/_partials/root-hardening.j2) for the missing field. |
+| `RULE_PRESENT` | The expected rule text exists but the lock lacks one or more tokens. Check the effective merged configuration, compiler group and conditional match in Spack. A rendered rule alone cannot establish that it applied. |
+| `TOKEN_FORMAT` or `MIXED_LINK` | Review the stored token boundaries or multiple language providers before attributing the error to a selector. |
+| `no_flag_gaps` | Confirm the run and first error in the restricted log. This targeted check cannot clear the full verifier or issue provenance. |
+
+Do not edit locks, exclude bootstrap packages, or repeat the unchanged refresh to fix a flag gap. Preserve the evidence. After a reviewed input correction, render separately and solve the affected graphs again. Require full verification and the final receipt before intake.
 
 ### Resume from a different login node
 
@@ -890,6 +1053,7 @@ The launcher prints its full path at the beginning and end. For the earlier atte
 | glibc or MPI still on hold | Check the printed version and prefix or the recorded compiler family and exact module chain. The presence of a directory alone cannot resolve a conflict. Preserve the candidate for review. |
 | Local Spack package recipes | Read the count and any rejection messages immediately above the stop. Use [Recipe location](#recipe-location) only if no copy verifies. |
 | Overlay review | Use [overlay recovery](../../pilots/cse-pilot/OVERLAY-RECOVERY.md) to inspect the affected paths. The solve will not run while unreviewed changes remain. Do not copy the old repository wholesale. |
+| Missing hardening flags | Preserve all locks and [diagnose the flag gaps](#diagnose-missing-hardening-flags). |
 | Interrupted solve with unchanged inputs | Repeat the automated block. It checks the saved receipt and session and resumes through CSE Build. Do not remove a running job’s guard directory. An existing unrelated release or changed receipt needs a separate reviewed run. |
 | Unexpected external after solve | Preserve the locks and inspect `external-delta.json` and `changes.json` in the solve directory before any intake or build. |
 
