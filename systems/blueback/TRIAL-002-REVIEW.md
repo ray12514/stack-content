@@ -76,11 +76,17 @@ References for review include the [HPE compiler overview](https://cpe.ext.hpe.co
 
 ## Trial 002 verification stop
 
-The operator reported missing C, C++ and linker flags after the solve loop. The report includes the managed GCC and recurring dependencies across lanes. Repeated short hashes suggest shared nodes. Confirm this against full hashes with the [read-only diagnostic](MONDAY.md#diagnose-missing-hardening-flags). The live cause and final lock acceptance remain open. No compiler rejection or build outcome can be inferred from lock verification.
+The operator reported missing C, C++ and linker flags after the solve loop. The report includes the managed GCC and recurring dependencies across lanes. Repeated short hashes suggest shared nodes. Confirm this against full hashes with the [read-only diagnostic](MONDAY.md#diagnose-missing-hardening-flags). The follow-up diagnostic counted eight locks, seven distinct affected nodes and zero outside the GCC compiler tree. Six dependencies referenced historical GCC 12.2.0 for the affected coordinates. The selected and observed seed was GCC 12.3. The GCC 12.5.0 producer had a matching rendered rule but lacked recorded flags. The reason that rule did not take effect remains open. No compiler rejection or build outcome can be inferred from lock verification.
 
 - Preserve the failed candidate and its receipts. Compare the reference inventory, rendered rules and actual compiler edges for each affected node, including the external seed used to build the managed compiler. Keep eligible source-built dependencies in scope.
 - If coordinates match, check effective Spack requirements and flag serialization before changing policy. If they differ, review the actual compiler and target against the catalog before changing selectors. Record the correction, regenerate affected inputs separately and verify all eight locks before source intake.
 - Before the next site, distinguish a completed solve loop from an accepted verification in status reporting. Record affected full-hash counts separately from repeated failures across environments. Keep detailed evidence restricted.
+
+### GCC recovery decision
+
+Use the [separate recovery render](MONDAY.md#recover-gcc-bootstrap-flags) with the same trial and catalog identities. Reuse the verified external seed. Apply C and link requirements to Automake, GMP, MPFR and MPC, with additional C++ flags for zlib and Zstandard where declared. Derive fields from the original compiler edges. These six GCC-surface rules match the reviewed package version and CPU target across providers. Check actual bootstrap providers separately against the approved seed. Give the managed GCC producer explicit C, C++ and link flags in the four compiler groups. The external compiler installation is unchanged.
+
+Retain original lock digests and regenerated selectors in the restricted bootstrap record. Require a GCC Core check before running the full closure verification. Bind the new workspace, build inputs, record digest, overlays, catalog and eight lock hashes to the successful handoff. The live retry, compiler commands, artifacts and two-node validation remain pending.
 
 ## Before moving to Raider
 
@@ -93,4 +99,4 @@ The operator reported missing C, C++ and linker flags after the solve loop. The 
 - [ ] Verify the earlier workspace and catalog remain usable. Rehearse switching back and forward without stale modules, paths or locks. Review exceptions, SBOM validation and release membership before signing.
 - [ ] Decide which fixes belong in shared tooling and which remain site-specific before repeating on Raider, Wheat and Fran.
 
-**Verification so far** — Workflow tests covered the tracked inventory and comparison logic. Synthetic checks accepted identical recipes and the approved Miniforge replacement, and blocked missing, added, modified-patch and unapproved Miniforge cases. Live overlay parity, solves and build results remain open.
+**Verification so far** — Workflow tests covered the tracked inventory and comparison logic. Synthetic checks accepted identical recipes and the approved Miniforge replacement, and blocked missing, added, modified-patch and unapproved Miniforge cases. The first solve reached verification. Acceptance of the corrected locks, overlay parity on retry and actual build results remain open.
