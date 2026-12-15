@@ -115,7 +115,7 @@ The three pins are filled in. Content may have one additional commit updating th
   export GIT_TERMINAL_PROMPT=0 GIT_ASKPASS=false
   names=(stack-content stack-composer cluster-inspector)
   branches=(codex/cse-trial-closure-restart codex/recovery-hardening codex/simplified-render-plan)
-  pins=(044039888d3579d1b7e9a6eed5e89f9979db2a1b aa8e4ee20ed23f8dcc0a0bd62734c39d15e6c195 244810616d3725321a672bd0376422b54d8c4242)
+  pins=(7212e81baba876ab48bf92bb178755d9cf13ece6 aa8e4ee20ed23f8dcc0a0bd62734c39d15e6c195 244810616d3725321a672bd0376422b54d8c4242)
   mkdir -p "$(dirname "$BB_RUN")"
   if [[ ! -e $BB_RUN ]]; then mkdir "$BB_RUN"; fi
   [[ -d $BB_RUN && -O $BB_RUN && ! -L $BB_RUN && ! -e $BB_RUN/new-session ]] ||
@@ -133,7 +133,7 @@ The three pins are filled in. Content may have one additional commit updating th
     pin=${pins[i]}
     if [[ $i = 0 && -s $BB_RUN/sources.txt ]]; then
       case "$head" in
-        cf188fbc837b0b791d348246d8b919f8811c54c6|ab862d95995f2cac97e3b97d7871ba4031aadcc9|c73717b2c18ee9325e2d504223fdf8d7d6f44114|6e91212c96ac21d4aecd3b25420e45fdf99d1b9d|10c3edc215c30e80886f8b9f07851f4f1e6d8028|a7460b919399654086e84b1158907d90a2224264|215fc922894cbc03a03d6a9b98d123276f7b72b2|1992976617ea8af23518fb36458a7734da007e57|de5c573f28090e5dc74fbc09207d9ad2f75cd74a) pin="$head" ;;
+        044039888d3579d1b7e9a6eed5e89f9979db2a1b|cf188fbc837b0b791d348246d8b919f8811c54c6|ab862d95995f2cac97e3b97d7871ba4031aadcc9|c73717b2c18ee9325e2d504223fdf8d7d6f44114|6e91212c96ac21d4aecd3b25420e45fdf99d1b9d|10c3edc215c30e80886f8b9f07851f4f1e6d8028|a7460b919399654086e84b1158907d90a2224264|215fc922894cbc03a03d6a9b98d123276f7b72b2|1992976617ea8af23518fb36458a7734da007e57|de5c573f28090e5dc74fbc09207d9ad2f75cd74a) pin="$head" ;;
       esac
     fi
     if [[ $i = 0 && -f $BB_RUN/sources.txt ]]; then
@@ -192,7 +192,7 @@ This block updates only the clean candidate Content checkout if necessary. It pr
   dir="$BB_RUN/stack-content"
   record="$BB_RUN/sources.txt"
   branch=codex/cse-trial-closure-restart
-  pin=044039888d3579d1b7e9a6eed5e89f9979db2a1b
+  pin=7212e81baba876ab48bf92bb178755d9cf13ece6
   url=https://github.com/ray12514/stack-content.git
   [[ -s $record && ! -L $record && ! -L $dir && -d $dir/.git &&
      $(git -C "$dir" remote get-url origin) = "$url" &&
@@ -203,7 +203,7 @@ This block updates only the clean candidate Content checkout if necessary. It pr
   head=$(git -C "$dir" rev-parse HEAD)
   saved=$(awk '$1=="stack-content" {print $2}' "$record")
   case "$saved" in
-    cf188fbc837b0b791d348246d8b919f8811c54c6|ab862d95995f2cac97e3b97d7871ba4031aadcc9|c73717b2c18ee9325e2d504223fdf8d7d6f44114|6e91212c96ac21d4aecd3b25420e45fdf99d1b9d|10c3edc215c30e80886f8b9f07851f4f1e6d8028|1992976617ea8af23518fb36458a7734da007e57|de5c573f28090e5dc74fbc09207d9ad2f75cd74a|a7460b919399654086e84b1158907d90a2224264|215fc922894cbc03a03d6a9b98d123276f7b72b2|20733b49efed1dad002995951e8da1daf01bd2f3|8c87e9e97ec03de3fe19d913cd76f83fdf76edd9|fdd7b12d47c8df97e5035b82d6f7812674838c5c|5f2caf788289f8330f9580f1bb52bfa7e0e55c52|41c64ecdbc6007799bf0b7d129ac6da5ca22724c)
+    044039888d3579d1b7e9a6eed5e89f9979db2a1b|cf188fbc837b0b791d348246d8b919f8811c54c6|ab862d95995f2cac97e3b97d7871ba4031aadcc9|c73717b2c18ee9325e2d504223fdf8d7d6f44114|6e91212c96ac21d4aecd3b25420e45fdf99d1b9d|10c3edc215c30e80886f8b9f07851f4f1e6d8028|1992976617ea8af23518fb36458a7734da007e57|de5c573f28090e5dc74fbc09207d9ad2f75cd74a|a7460b919399654086e84b1158907d90a2224264|215fc922894cbc03a03d6a9b98d123276f7b72b2|20733b49efed1dad002995951e8da1daf01bd2f3|8c87e9e97ec03de3fe19d913cd76f83fdf76edd9|fdd7b12d47c8df97e5035b82d6f7812674838c5c|5f2caf788289f8330f9580f1bb52bfa7e0e55c52|41c64ecdbc6007799bf0b7d129ac6da5ca22724c)
       [[ $head = "$saved" || $head = "$pin" ]] || stop_bb 'Content differs from the recorded commit.'
       if [[ $head != "$pin" ]]; then
         export GIT_TERMINAL_PROMPT=0 GIT_ASKPASS=false
@@ -528,7 +528,7 @@ The block retrieves a pinned helper through approved Git intake if needed. It le
   [[ -n ${probe:-} ]] || { echo 'No probe selected.'; exit 1; }
   echo "Reviewing $probe"
   "$INSPECTOR/cluster-inspector" verify "$probe/profile.yaml"
-  id=044039888d3579d1b7e9a6eed5e89f9979db2a1b
+  id=7212e81baba876ab48bf92bb178755d9cf13ece6
   blob=76a91d6bdfe698fdc3e44579f7fe486ff89737b9
   helper="$BB_RUN/review-scope-$blob.py"
   if [[ ! -f $helper ]]; then
@@ -601,6 +601,8 @@ The private directory printed at the end contains `catalog-addendum.md` and `sco
 
 ### Refresh the catalog and concretize
 
+**Stopped at `platform_compiler_name is not defined` or line 124 of the old launcher?** Stay in your current tmux pane. Paste the entire Bash block below once. It fetches the corrected code, verifies the existing session and resumes at the build values for `blueback-trial-002`. Leave the trial directories, saved session and `blueback-catalog-002` intact. No manual pull, session activation, probe or cleanup. Look for `Resuming verified session` and then `Provider, architecture, scope, Spack and recipe selections match.` The original session source and corrected generator are recorded separately in `values-recovery.txt`.
+
 **Stopped at “Need exactly one verified recipe directory”?** Paste the block below once in your clean Bash or reconnected trial tmux session. Skip the private log, compiler setup and earlier steps. A previously verified catalog is rechecked in place. This retry looks for the local Spack package recipes and continues automatically when the pin verifies. It never fetches recipes. The Git fetch in this block gets the revised workflow only.
 
 **Stopped at “gcc/common needs gcc…” or the same message in multiple lanes?** Retry only the block below. It rechecks the completed catalog and old locks without running Inspector discovery or rendering the catalog again. Leave the original receipt and all files in place. The prior hold is archived before the new review is saved. [Find the private log](#find-the-private-log) if needed.
@@ -620,7 +622,7 @@ The first lines labeled **PREVIOUS LOCKS** show the exact versions selected by t
     BB_RUN="$HOME/STACK_TESTING/blueback-closure-20261214"
   fi
   export BB_RUN="${BB_RUN:-$HOME/STACK_TESTING/$BB_NEW}"
-  export BB_COMMIT=044039888d3579d1b7e9a6eed5e89f9979db2a1b
+  export BB_COMMIT=7212e81baba876ab48bf92bb178755d9cf13ece6
   export GIT_TERMINAL_PROMPT=0 GIT_ASKPASS=false PYTHONDONTWRITEBYTECODE=1
   [[ $BB_RUN = /* && -O $BB_RUN && ! -L $BB_RUN && -s $BB_RUN/previous-session &&
      -s $BB_RUN/clean-probe.path && -z ${SPACK_ENV:-} ]] ||
