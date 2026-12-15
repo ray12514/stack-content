@@ -12,6 +12,8 @@
 | Built GCC | `gcc/core` | `gcc/common` | `gcc/serial` | `gcc/mpi-cray-mpich` |
 | External CCE | `cce/core` | `cce/common` | `cce/serial` | `cce/mpi-cray-mpich` |
 
+**Already diagnosed seven affected GCC bootstrap nodes?** [Run the GCC recovery block](#recover-gcc-bootstrap-flags).
+
 **Missing hardening flags after solving?** [Run this read-only check](#diagnose-missing-hardening-flags) before resuming.
 
 **Disconnected during concretization?** [Find the existing session](#find-the-existing-trial-002-session) or [check the saved results](#check-how-far-the-solve-got). The refresh stops at lock verification. It does not start package builds.
@@ -629,6 +631,13 @@ def status():
     if not saved.is_file():
         sys.exit("No candidate workspace path recorded. Inspect the latest log.")
     ws = Path(saved.read_text().strip())
+    retry = "GCC bootstrap recovery" in lines
+    if retry:
+        paths = [line[len("Recovery workspace "):] for line in lines if line.startswith("Recovery workspace ")]
+        if not paths or Path(paths[-1]) != ws.parent / "seed-recovery" / trial:
+            sys.exit("HOLD — recovery workspace not yet confirmed. Check the last stage and private log.")
+        ws = Path(paths[-1])
+        print("GCC recovery attempt. Resume only through the GCC recovery block.")
     if not ws.is_absolute() or ws.name != trial or not ws.is_dir() or ws.is_symlink():
         sys.exit("Candidate workspace unavailable. Check shared storage and the last stage.")
     print("Candidate", ws)
@@ -668,7 +677,7 @@ def status():
     if not evidence.is_absolute() or evidence.parent.name != trial or not evidence.name.startswith("solve.") or not evidence.is_dir():
         sys.exit("Check the recorded solve directory on shared storage.")
     print("Solve evidence", evidence)
-    for filename in ("overlays.json", "concretize.log", "verify.log", "summary.txt", "external-delta.json", "provenance.json"):
+    for filename in ("overlays.json", "core.log", "concretize.log", "verify.log", "summary.txt", "external-delta.json", "provenance.json"):
         path = evidence / filename
         if path.is_file():
             print("Reached", filename)
@@ -681,6 +690,9 @@ def status():
                 and p.get("refresh_sha256") == sha(run / "refresh.json")
                 and p.get("workspace_manifest_sha256") == sha(ws / "workspace-manifest.yaml")):
             sys.exit("HOLD — saved provenance and current inputs or locks differ.")
+        if retry and (p.get("workspace") != str(ws) or
+                      p.get("bootstrap_record_sha256") != sha(evidence.parent / "seed-recovery/bootstrap.json")):
+            sys.exit("HOLD — bootstrap retry evidence differs from the completed solve.")
         if p.get("overlays_sha256") and (p["overlays_sha256"] != sha(evidence / "overlays.json")
                 or p.get("overlay_inventory_sha256") != sha(ws / "package-repos/overlay-inventory.json")):
             sys.exit("HOLD — overlay evidence differs from the recorded solve.")
@@ -711,7 +723,7 @@ PY
 | `UNCONFIRMED` and fewer than eight present | Check the named environment, last stage and first stop message. `concretizing` records the last known state. It cannot prove a live process. |
 | Eight present but `UNCONFIRMED` | Check `concretize.log`, then `verify.log` if present, and the last lines of the run log. Verification or provenance collection may have stopped. Preserve the files. |
 | Guard present, interrupted record, conflicting evidence or any `HOLD` | Do not start a second solve or remove the guard. Check the recorded host and [named tmux sessions](#find-the-existing-trial-002-session). If uncertain, have site operations confirm whether any trial workers remain. |
-| Incomplete, guard absent and no unresolved operation | After confirming the previous job ended and resolving any reported error, [resume in tmux](#resume-from-a-different-login-node) and repeat [the refresh block](#refresh-the-catalog-and-concretize). With unchanged inputs it retains completed locks and runs verification again. |
+| Incomplete, guard absent and no unresolved operation | For a GCC recovery attempt, use [the recovery block](#recover-gcc-bootstrap-flags) only. For the original attempt, after confirming the previous job ended and resolving any reported error, [resume in tmux](#resume-from-a-different-login-node) and repeat [the refresh block](#refresh-the-catalog-and-concretize). With unchanged inputs it retains completed locks and runs verification again. |
 
 Keep raw logs, hostnames, paths and hashes on Blueback. The lock count, guard state, last stage and redacted error category are enough for a progress update.
 
@@ -875,6 +887,61 @@ Only the final `SUMMARY` line is needed for triage. Keep everything else on Blue
 | `no_flag_gaps` | Confirm the run and first error in the restricted log. This targeted check cannot clear the full verifier or issue provenance. |
 
 Do not edit locks, exclude bootstrap packages, or repeat the unchanged refresh to fix a flag gap. Preserve the evidence. After a reviewed input correction, render separately and solve the affected graphs again. Require full verification and the final receipt before intake.
+
+### Recover GCC bootstrap flags
+
+**Start here if the diagnostic reported eight locks, seven affected nodes, all seven in the GCC tree, six provider mismatches and a matching rule on managed GCC.** The planned and observed compiler for GCC must both be GCC 12.3. Run this one block in the idle Blueback Bash tmux pane. No other pull, setup, catalog refresh or lock removal is needed. If using a custom `BB_RUN`, use the original value.
+
+This fetches the pinned recovery workflow only. The [driver](seed-recovery.sh) verifies the saved inputs, local recipes, seed identity, catalog and overlays. It preserves the failed workspace and all eight locks. It renders a separate restricted workspace under `seed-recovery/blueback-trial-002`, keeping `blueback-catalog-002` and the trial release paths. If the original overlays lacked an inventory, the existing review may prompt again. Confirm only if the displayed changes match the approved corrections.
+
+For the six dependencies the recovery uses their reviewed versions and targets on the GCC surface, with flags chosen by language. It places the managed compiler’s own flags directly on its root spec before the compiler selector. The [recovery check](seed-recovery.py) compares actual bootstrap compiler edges, prefix, modules when present, targets and required flag tokens. The full lock verifier stays enabled. See the [Spack 1.2.2 spec syntax](https://github.com/spack/spack/blob/v1.2.2/lib/spack/docs/spec_syntax.rst) and [package requirements](https://github.com/spack/spack/blob/v1.2.2/lib/spack/docs/packages_yaml.rst).
+
+```bash
+(
+  set -eo pipefail
+  umask 077
+  export BB_DRIVER_COMMIT=7c1c049e8dec72f996f65adbb11b2e612eff0698
+  export GIT_TERMINAL_PROMPT=0 GIT_ASKPASS=false PYTHONDONTWRITEBYTECODE=1
+  if [[ -z ${BB_RUN:-} ]]; then
+    runs=()
+    for dir in "$HOME"/STACK_TESTING/{blueback-trial-002,blueback-closure-20261214}; do
+      if [[ -s $dir/refresh-created ]]; then runs+=("$dir"); fi
+    done
+    [[ ${#runs[@]} == 1 ]] || { echo 'HOLD — expected one saved Trial 002 render. Check BB_RUN.'; exit 1; }
+    BB_RUN=${runs[0]}
+  fi
+  export BB_RUN
+  [[ $BB_RUN = /* && -O $BB_RUN && ! -L $BB_RUN && -s $BB_RUN/new-session &&
+     -s $BB_RUN/refresh-workspace.sha256 && -z ${SPACK_ENV:-} ]] ||
+    { echo 'HOLD — check saved session, render receipt and active Spack environment.'; exit 1; }
+  lock="$BB_RUN/refresh.running"
+  mkdir "$lock" 2>/dev/null || { echo 'HOLD — check the existing guard. No second run started.'; exit 1; }
+  trap 'rmdir "$lock"' EXIT
+  log=$(mktemp "$BB_RUN/catalog-run.XXXXXX")
+  printf 'Refresh host %s | shell PID %s\nGCC bootstrap recovery\n' "$HOSTNAME" "$BASHPID" | tee "$log"
+  echo "Private log $log"
+  dir="$BB_RUN/stack-content"
+  tree="$BB_RUN/refresh-$BB_DRIVER_COMMIT"
+  saved=$(awk '$1=="stack-content" {print $2}' "$BB_RUN/sources.txt")
+  [[ -n $saved && $(git -C "$dir" rev-parse HEAD) == "$saved" &&
+     -z $(git -C "$dir" status --porcelain) && ! -L $tree ]] ||
+    { echo 'STOP — check the accepted checkout and recovery path.'; exit 1; }
+  if ! git -C "$dir" cat-file -e "$BB_DRIVER_COMMIT^{commit}" 2>/dev/null; then
+    echo 'Getting the pinned GCC recovery from GitHub'
+    git -C "$dir" -c credential.helper= fetch --no-tags \
+      https://github.com/ray12514/stack-content.git refs/heads/codex/cse-trial-closure-restart
+  fi
+  if [[ ! -e $tree ]]; then git -C "$dir" worktree add --detach "$tree" "$BB_DRIVER_COMMIT"; fi
+  [[ -f $tree/.git && $(git -C "$tree" rev-parse HEAD) == "$BB_DRIVER_COMMIT" &&
+     -z $(git -C "$tree" status --porcelain --untracked-files=all) ]] ||
+    { echo 'STOP — check pinned recovery checkout.'; exit 1; }
+  ( source "$tree/systems/blueback/seed-recovery.sh" ) 2>&1 | tee -a "$log"
+)
+```
+
+- **First checkpoint** — Look for `GCC bootstrap hardening verified for seven nodes in 1 lane(s).` The driver continues automatically. A failure here stops the remaining solves. Keep `core.log` private.
+- **Completion** — Wait for `8/8 verified`. This confirms lock verification and provenance for the corrected render. No package fetch, installation or module publication occurs. Use the printed recovery workspace for the next stage. The original activation file still points to the failed render.
+- **Interrupted** — [Check saved progress](#check-how-far-the-solve-got). Once no worker or guard is active and no operation is unresolved, use this same block to resume. The original refresh block still targets the first attempt. On a verification error, preserve the stop and review the first failing check before retrying.
 
 ### Resume from a different login node
 
