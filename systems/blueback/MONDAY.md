@@ -12,6 +12,8 @@
 | Built GCC | `gcc/core` | `gcc/common` | `gcc/serial` | `gcc/mpi-cray-mpich` |
 | External CCE | `cce/core` | `cce/common` | `cce/serial` | `cce/mpi-cray-mpich` |
 
+**Disconnected during concretization?** [Find the existing session first](#find-the-existing-trial-002-session). The refresh stops at lock verification. It does not start package builds.
+
 **On a different login node or unsure which host you used?** [Start a new tmux session here](#resume-from-a-different-login-node).
 
 **Logged back in after the clean probe?** [Reconnect in tmux](#reconnect-in-tmux) and continue directly from the saved run.
@@ -561,6 +563,27 @@ The block retrieves a pinned helper through approved Git intake if needed. It le
 - The node records were reused. No compute or APU probe is needed just to identify provider changes. Recheck a node class if hardware or node-specific paths are in doubt. This comparison cannot certify execution, MPI transport or a future dependency graph. Check new externals after concretization in step 6.
 
 The private directory printed at the end contains `catalog-addendum.md` and `scope.json`. It records the scope, evidence hashes, retained matches, exceptions and unresolved items. Add your module-check outcome and any review decisions to the trial record. Step 4 copies the matching report into restricted evidence. It documents reuse of the older catalog for these specific environments. It makes no claim that every current system offering is represented.
+
+### Find the existing Trial 002 session
+
+**On Blueback 6, use this from a fresh Bash prompt outside tmux.** This checks the two [named tmux sockets](https://man.openbsd.org/tmux.1) used in this runbook, starting with the most recent restart. It only attaches to an existing session. It cannot create a new session, start a solve or install anything.
+
+```bash
+(
+  printf 'Current host %s\n' "$HOSTNAME"
+  [[ -z ${TMUX:-} ]] || { echo 'Already in tmux. Use a separate login for attachment.'; exit 1; }
+  command -v tmux >/dev/null || { echo 'tmux unavailable here. Use Find the private log.'; exit 1; }
+  for socket in blueback-trial-002-restart blueback-trial-002; do
+    if tmux -L "$socket" has-session -t '=blueback-trial-002' 2>/dev/null; then
+      printf 'Found %s on %s\n' "$socket" "$HOSTNAME"
+      exec tmux -L "$socket" attach-session -t '=blueback-trial-002'
+    fi
+  done
+  echo 'Neither named session is reachable here. Use Find the private log.'
+)
+```
+
+If attached, leave any active command alone. With default bindings, press **Ctrl+B**, release, then **D** to detach. You can [check the latest run log](#find-the-private-log) from another login. The absence of a reachable socket on one host does not establish where the run stopped.
 
 ### Resume from a different login node
 
