@@ -54,17 +54,17 @@ Fetch all locked sources separately in the approved intake context:
 
 Use the same launcher with the approved intake context when that is not the login node. For a disconnected system, use the established admitted-source transfer, then verify the completed source intake with an explicit fetch in the target workspace. The launcher retains `.cse-source-fetch/<environment>/receipt.json` and `fetch.log`; the receipt binds successful fetch execution to the lock, common workspace inputs and source-cache path. Changed inputs, incomplete fetch or changed log invalidate the checkpoint. The previous receipt/log is retained locally in the history directory. The checkpoint is not a signed admission record, immutable archive inventory or proof that every source is still cached. Perform the required source and scan review independently.
 
-## 4. Build on compute nodes
+## 4. Build on login or compute
 
-Request an appropriate compute allocation using the existing site procedure. Use the generated launcher:
+Use [the Trial 002 handoff](TRIAL-002-HANDOFF.md) to update existing launchers. With source review complete and site permission, a login build can start with `./cse-build login install`. For a compute build, enter a site allocation and use the same workspace:
 
 ```sh
 ./cse-build compute install
 ```
 
-The closure candidate refuses the login-context install/resume, requires an explicit successful current fetch receipt for each selected environment, and does not issue a separate fetch before installation. It requests source builds, not binary-cache installation. `compute` is an operator-selected context, not proof of residence in a scheduler allocation or egress enforcement. Spack's installer, bootstrap paths, or upstream build scripts could still attempt network access if an input is missing. Return missing content to the intake process; do not intentionally acquire new external inputs during the build. Record the actual node context, observed network restriction, and any exceptions with the build evidence.
+Both contexts require an explicit successful current fetch receipt for each selected environment. Installation does not issue a separate fetch. It requests source builds, not binary-cache installation. `compute` is an operator-selected context, not proof of residence in a scheduler allocation or egress enforcement. Spack's installer, bootstrap paths, or upstream build scripts could still attempt network access if an input is missing. Return missing content to the intake process; do not intentionally acquire new external inputs during the build. Record the actual node context, observed network restriction, and any exceptions with the build evidence.
 
-To recover an affected environment, use the existing overlay and focused reconcretization workflow, repeat the source intake for changed inputs, and resume from the compute context. Unrelated environments' locks are not overwritten. Keep the old release intact.
+To recover an affected environment, use the existing overlay and focused reconcretization workflow, repeat the source intake for changed inputs, and resume from either permitted context. Unrelated environments' locks are not overwritten. Keep the old release intact.
 
 ## 5. Private module and scientific acceptance
 

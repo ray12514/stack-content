@@ -134,9 +134,16 @@ Spack mode automatically.
 **Closure trial handoff** — With writers stopped, the original builder runs
 `./cse-build login permissions` and `./cse-build login verify` after fetching.
 The receiving builder runs login status and verify in the same shared workspace.
-Use the current fetch receipts. If source review is complete, start
-`./cse-build compute install` inside a compute allocation. The launcher does
-not request the allocation. Skip completed steps in the sequence below.
+Use current fetch receipts and finish source review first. Both login and
+compute support install and resume. Follow site limits for login builds.
+For a planned transfer, finish a lane with
+`./cse-build login install --environment gcc/core`. To interrupt a foreground
+install, press Ctrl+C once, wait for all writers to exit and check the shared
+workspace with `./cse-build login verify`. Resolve permission or recovery holds
+before continuing. In a fresh compute allocation use the same workspace and
+`./cse-build compute install` to continue all lanes. Completed hashes are
+reused. An unfinished package may start over. No process or stage is moved.
+Skip completed steps in the sequence below.
 {% endif %}
 The workspace may be handed over before concretization, after all lockfiles are
 created, or partway through installation. These actions resume from the state
@@ -426,7 +433,7 @@ from its current lock and reuses installed matching hashes. It keeps module/view
 generation separate. Other completed locks and installed prefixes remain intact.
 Affected unselected locks are flagged before any later build against them.
 {% if (values.build | default({})).get('hardening', {}).get('scope') == 'closure' %}
-Install and resume require compute context and current source receipts.
+Install and resume accept either context and require current source receipts.
 Return changed inputs to login fetch and review before resuming. Direct
 {% else %}
 Both `login resume` and `compute resume` are supported. Choose the context where

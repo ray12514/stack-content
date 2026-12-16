@@ -45,9 +45,9 @@ Usage: ./cse-build [login|compute] [ACTION]
 
 Node context:
 {% if (values.build | default({})).get('hardening', {}).get('scope') == 'closure' %}
-  login      Use for preparation, verification, source fetch and handoff.
-  compute    Install and resume require compute context and current fetch
-             receipts. Enter a site compute allocation before starting.
+  login      Install and resume with verified fetch receipts where permitted.
+  compute    Install or resume the same locks inside a compute allocation.
+             Context selects the stage. It does not allocate a node.
 {% else %}
   login      Use the reviewed login-node stages, with an executable WORKDIR
              fallback. Supports concretize, fetch, install, and resume.
@@ -68,7 +68,7 @@ Actions:
               replace only that environment's lock, retaining a recovery record.
   resume      Continue --environment from its current lock; reuse installed
 {% if (values.build | default({})).get('hardening', {}).get('scope') == 'closure' %}
-              hashes on compute. Module and view refresh remain separate.
+              hashes in either context. Module and view refresh remain separate.
 {% else %}
               hashes in either context; keep module/view generation separate.
 {% endif %}
@@ -235,11 +235,8 @@ if [ "$ACTION" = resume ] || [ "$ACTION" = test ]; then
 fi
 
 {% if (values.build | default({})).get('hardening', {}).get('scope') == 'closure' %}
-case "$ACTION" in
-  install|resume)
-    [ "$CSE_NODE_CONTEXT" = compute ] || fail "closure trial installation requires the compute context; fetch separately first"
-    ;;
-esac
+# Closure source checks apply in both contexts.
+readonly CSE_CLOSURE_BUILD_CONTEXTS="login compute"
 {% endif %}
 
 if [ "$CSE_RECORDED_ROLE" != build ]; then
@@ -588,7 +585,7 @@ checkpoint_summary() {
     printf 'Next action: ./cse-build %s concretize\n' "$CSE_NODE_CONTEXT"
   elif [ "$lock_count" -eq "$CSE_ENVIRONMENT_COUNT" ]; then
 {% if (values.build | default({})).get('hardening', {}).get('scope') == 'closure' %}
-    printf 'Verify and fetch on login. After source review, run ./cse-build compute install in an allocation.\n'
+    printf 'Verify and fetch first. After source review use login or compute install where permitted.\n'
 {% else %}
     printf 'Next actions: ./cse-build %s verify, fetch, or install\n' \
       "$CSE_NODE_CONTEXT"
@@ -742,7 +739,7 @@ install_selected() {
   for environment in "${CSE_ACTION_ENVIRONMENTS[@]}"; do
     source_fetch_receipt "$environment" check
   done
-  note "compute-context source build; no outbound-network guarantee is asserted"
+  note "$CSE_NODE_CONTEXT-context source build; no outbound-network guarantee is asserted"
 {% endif %}
   for environment in "${CSE_ACTION_ENVIRONMENTS[@]}"; do
     note "building $environment"
@@ -946,7 +943,7 @@ case "$ACTION" in
     fi
 {% if (values.build | default({})).get('hardening', {}).get('scope') == 'closure' %}
     source_fetch_receipt "$REQUESTED_ENVIRONMENT" check
-    note "compute-context source resume; no outbound-network guarantee is asserted"
+    note "$CSE_NODE_CONTEXT-context source resume; no outbound-network guarantee is asserted"
 {% endif %}
     cse_run_spack python "$CSE_WORKSPACE_ROOT/scripts/workspace-build.py" resume \
       --workspace "$CSE_WORKSPACE_ROOT" --environment "$REQUESTED_ENVIRONMENT"{% if (values.build | default({})).get('hardening', {}).get('scope') == 'closure' %} --source-only{% endif %}
