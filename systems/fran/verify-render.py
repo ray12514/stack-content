@@ -90,10 +90,12 @@ def verify(run, ws, receipt, env, phase):
           and "cse-build" in files and sum(k.endswith("/spack.yaml") for k in files if
           k.startswith("environments/")) == 8, "Independent render evidence changed")
     overlay = run / "overlay-review/overlays.json"
+    if not overlay.exists():
+        overlay = run / "overlay-review/fran-plan.json"
     if overlay.is_file():
         # The overlay gate independently compares every recipe and the regenerated inventory.
         carried = json.loads(overlay.read_bytes())["carried"]
-        allowed = {"cse_trials/packages/hdf5", "cse_trials/packages/netlib_lapack"}
+        allowed = runpy.run_path(str(Path(__file__).with_name("review-overlays.py")))["ALLOWED"]
         check(set(carried) <= allowed, "Unexpected carried overlay")
         prefixes = tuple("package-repos/spack_repo/" + name + "/" for name in carried)
         files = {k: v for k, v in files.items() if k != "package-repos/overlay-inventory.json"

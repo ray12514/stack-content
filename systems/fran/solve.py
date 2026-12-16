@@ -8,7 +8,6 @@ import shlex
 import shutil
 import subprocess
 import sys
-import tempfile
 
 import yaml
 
@@ -411,20 +410,19 @@ def bind_values(path, dest, base, stamp=None):
 
 def verify_overlays(run, ws, base, phase):
     previous = Path(base["workspace"])
-    shared = runpy.run_path(str(HERE.parent / "blueback/refresh-catalog.py"))
+    review = runpy.run_path(str(HERE / "review-overlays.py"))
     compare = runpy.run_path(str(SCRIPTS / "compare-trial-workspaces.py"))
     log = run / "overlay-review"
     receipt = log / "overlays.json"
     if not receipt.exists():
         check(phase == "workspace" and not any((ws / "environments").rglob("spack.lock")),
               "Missing initial overlay evidence. Preserve existing locks.")
-        check(prep["overlays"](previous, ws) == base["overlays"],
-              "Overlay comparison changed since catalog review")
-        log.mkdir(mode=0o700, exist_ok=True)
-        attempt = Path(tempfile.mkdtemp(dir=log, prefix="attempt."))
-        shared["carry_overlays"](previous, ws, attempt)
-        save(receipt, json.loads((attempt / "overlays.json").read_bytes()))
+        save(receipt, review["carry"](previous, ws, log, base["overlays"]))
     expected = json.loads(receipt.read_bytes())
+    if "plan_sha256" in expected:
+        check(sha(log / "fran-plan.json") == expected["plan_sha256"] and
+              expected["review_commit"] == (os.environ.get("FRAN_REVIEW_PIN") or os.environ["FRAN_PIN"]),
+              "Fran overlay review identity changed")
     check(expected["inventory_sha256"] == sha(ws / "package-repos/overlay-inventory.json")
           and expected["candidate"] == compare["overlay_packages"](ws)
           and expected["retained"] == compare["overlay_packages"](previous),

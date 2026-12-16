@@ -73,6 +73,16 @@ sha256sum -c "$stamp"
 cd "$BUILD_WORKSPACE"
 [[ -x ./cse-build && $(stat -c %G .) == "$CSE_GROUP" && $(stat -c %a .) == 2770 &&
    $(stat -c %a cse-build) == 770 ]] || fail 'Check rendered workspace permissions.'
+if [[ -n ${FRAN_REVIEW_PIN:-} ]]; then
+  review="$run/solve-$FRAN_REVIEW_PIN"
+  [[ -s $run/trial-session.json && -s $run/render-verification.json && -f $stamp &&
+     $(git -C "$review" rev-parse HEAD) == "$FRAN_REVIEW_PIN" ]] || fail 'Check the original Fran render and review revision.'
+  git -C "$driver" diff --quiet "$FRAN_PIN" "$FRAN_REVIEW_PIN" -- pilots/cse-pilot/blueprint.yaml \
+    pilots/cse-pilot/templates pilots/cse-pilot/scripts systems/fran/prepare-catalog.py ||
+    fail 'Review code must preserve original render inputs.'
+  helper="$review/systems/fran/solve.py"
+fi
+stage 'Verify original render and reconcile Fran site overlays'
 "$py" -B "$helper" workspace
 "$py" -B scripts/verify-lockfiles.py --workspace-only
 grep -Fx 'CLOSURE_HARDENING = True' scripts/verify-lockfiles.py
