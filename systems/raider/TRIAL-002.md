@@ -1,5 +1,7 @@
 # Raider Trial 002
 
+**AOCC scope hold?** [Check the active compiler and the saved locks](#check-aocc-on-raider).
+
 **Already have the Step 1 catalog summary?** Go directly to [Step 2](#step-2-verify-providers-and-concretize).
 
 ## Start on the Raider login node
@@ -142,6 +144,155 @@ The [provider checks](solve.py) compare GCC 12.2.1 and AOCC 4.1.0 against the ac
   ( source "$tree/systems/raider/solve.sh" ) 2>&1 | tee -a "$log"
 )
 ```
+
+### Check AOCC on Raider
+
+**If Step 2 stopped at `aocc@4.1.0 needs one exact compiler scope`, stay in your current Raider Bash login.** Leave the site's default compiler modules loaded. No Git pull, new probe, workspace change or solve is needed.
+
+**Quick check of the current shell.** The Raider compiler commands are `clang` for C, `clang++` for C++ and `flang` for Fortran. Look for the AOCC product release in the Clang banner. The LLVM or Clang frontend number is a separate version. Check the resolved paths too, since another Clang can appear first on PATH.
+
+```bash
+(
+  module list 2>&1
+  for name in clang clang++ flang; do
+    path=$(type -P "$name") || { echo "$name missing from PATH"; continue; }
+    printf '\n%s resolves to %s\n' "$name" "$path"
+    "$path" --version 2>&1 | head -n 3
+  done
+)
+```
+
+**Compare with the saved trial.** Use the block below once to check whether all four previous AOCC lanes agree, which new profile records share that installation and whether the same drivers are active. It checks the saved digests, tries the historical module chain inside a subshell and queries the three retained driver paths. The parent shell stays unchanged. Keep module names, logs, paths and host details on Raider. Only the last `AOCC_STATUS` line is needed for triage.
+
+```bash
+(
+  set -eo pipefail
+  run="${RAIDER_RUN:-$HOME/STACK_TESTING/raider-trial-002}"
+  [[ -d $run && -O $run && ! -L $run && -s $run/catalog.json && ! -L $run/catalog.json &&
+     -z ${SPACK_ENV:-} && -z ${CONDA_PREFIX:-} && -z ${VIRTUAL_ENV:-} ]] ||
+    { echo 'HOLD — check the saved Raider run and use a clean Bash login.'; exit 1; }
+  reader=$(type -P python3 || type -P python3.11 || type -P python3.12)
+  py=$("$reader" -I -B -S -c 'import json,sys; print(json.load(open(sys.argv[1]))["tools"]["python"])' "$run/catalog.json")
+  [[ $py = /* && -x $py && -f $py ]] || { echo 'HOLD — check saved Python.'; exit 1; }
+  report=$("$py" -B - "$run" <<'PY'
+import hashlib, json, re, sys
+from pathlib import Path
+import yaml
+
+run = Path(sys.argv[1])
+record = json.loads((run / "catalog.json").read_bytes())
+base = record["baseline"]
+cat = Path(record["catalog"])
+def check(ok, message):
+    if not ok:
+        sys.exit("HOLD — " + message)
+
+def digest(root):
+    h = hashlib.sha256()
+    for p in sorted(p for p in root.rglob("*") if p.is_file()):
+        h.update(p.relative_to(root).as_posix().encode() + b"\0")
+        h.update(p.read_bytes() + b"\0")
+    return "sha256:" + h.hexdigest()
+
+def read(p):
+    return yaml.safe_load(p.read_bytes())
+
+def show(*args):
+    print(*args, file=sys.stderr)
+
+check(record["trial"] == "raider-trial-002" and record["release"] == "raider-catalog-002"
+      and digest(cat) == record["catalog_digest"], "Check the catalog receipt.")
+seen = set()
+for lane in ("core", "common", "serial", "mpi-openmpi"):
+    key = "aocc/" + lane
+    raw = (Path(base["workspace"]) / "environments" / key / "spack.lock").read_bytes()
+    check(hashlib.sha256(raw).hexdigest() == base["locks"][key], "Reference changed in " + key)
+    nodes = json.loads(raw)["concrete_specs"]
+    providers = {e["hash"] for n in nodes.values() if not n.get("external")
+                 for e in n.get("dependencies", [])
+                 if {"c","cxx","fortran"}.intersection(e.get("parameters", {}).get("virtuals", []))
+                 and nodes[e["hash"]]["name"] == "aocc" and nodes[e["hash"]].get("external")}
+    check(len(providers) == 1, "Check the historical provider in " + key)
+    n = nodes[providers.pop()]
+    ext = n["external"]
+    path = ext.get("path") or ext.get("prefix") or ""
+    check(Path(path).is_absolute(), "Missing historical AOCC prefix")
+    seen.add((str(n["version"]), str(Path(path).resolve()), tuple(ext.get("modules") or [])))
+for entry in sorted(seen):
+    show("Retained AOCC version, path and module chain", entry)
+check(len(seen) == 1, "The four retained lanes disagree. Review before selecting any compiler.")
+version, prefix, modules = seen.pop()
+check(re.fullmatch(r"[0-9]+(?:\.[0-9]+)*",version) and "\n" not in prefix, "Unexpected retained identity")
+manifest = read(cat / "manifest.yaml")
+offers = [row for row in manifest["scopes"] if row.get("kind") == "compiler" and row["name"] == "aocc"]
+matches = []
+profile = read(cat / "profile.yaml")
+for row in profile.get("compiler_providers", []):
+    if row["name"] != "aocc":
+        continue
+    name = str(row["version"])
+    where = row.get("prefix") or ""
+    same = bool(where) and str(Path(where).resolve()) == prefix
+    if same and re.fullmatch(r"[0-9]+(?:\.[0-9]+)*", name):
+        matches.append(name)
+    show("Current AOCC", name, where, row.get("modules") or [], "same prefix" if same else "different prefix")
+show("Manifest AOCC versions", [str(s["version"]) for s in offers])
+exact = sum(str(s["version"]) == "4.1.0" for s in offers)
+if not modules and version == "4.1.0":
+    modules = ("amd/aocc/4.1.0",)
+    show("No chain in the locks. Testing the historical Raider module name only.")
+check(all(re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9+._/@:-]*", m) for m in modules), "Review module names locally")
+print("old=" + version, "exact=" + str(exact), "same_prefix=" + (",".join(sorted(set(matches))) or "none"))
+print(prefix)
+for module in modules:
+    print(module)
+PY
+)
+  lines=()
+  while IFS= read -r line; do lines+=("$line"); done <<< "$report"
+  prefix="${lines[1]}"
+  chain=("${lines[@]:2}")
+  baseline=0
+  for name in clang clang++ flang; do
+    path=$(type -P "$name" || true)
+    if [[ -n $path && $path -ef "$prefix/bin/$name" ]]; then baseline=$((baseline+1)); fi
+  done
+  (
+    state=none
+    if (( ${#chain[@]} )); then
+      if ! type module >/dev/null 2>&1; then
+        state=uninitialized
+      elif module load "${chain[@]}" >&2; then
+        state=loaded
+      else
+        state=failed
+      fi
+    fi
+    count=0
+    matched=0
+    product=unknown
+    for name in clang clang++ flang; do
+      exe="$prefix/bin/$name"
+      [[ -x $exe && -f $exe ]] || continue
+      path=$(type -P "$name" || true)
+      if [[ -n $path && $path -ef $exe ]]; then matched=$((matched+1)); fi
+      if out=$("$exe" --version 2>&1); then
+        count=$((count+1))
+        printf '%s %s\n' "$name" "${out%%$'\n'*}"
+        if [[ $name == clang && $out =~ [Aa][Oo][Cc][Cc][^0-9]*([0-9]+(\.[0-9]+)+) ]]; then
+          product="${BASH_REMATCH[1]}"
+        fi
+      fi
+    done
+    echo "AOCC_STATUS ${lines[0]} initial=$baseline/3 module=$state matched=$matched/3 drivers=$count/3 product=$product"
+  )
+)
+```
+
+- `old` is the provider version from the four previous locks. `exact` counts literal 4.1.0 compiler scopes in the new manifest. `same_prefix` lists new profile versions resolving to the previous installation.
+- `initial` counts matching driver paths before loading anything. `matched` counts matches after the module attempt. `drivers` counts retained executables that answered the version query. `product` comes from an explicit AOCC release in the retained Clang banner. A missing release tag gives `unknown`.
+- If `old=4.1.0`, `exact=0`, all three paths match and `product=4.1.0`, investigate the catalog discovery or naming discrepancy. A matching path alone does not prove the product version. If the product, prefix or chain differs, keep the hold and review the site selection.
+- Preserve the original catalog and receipt. Do not rename a scope, replace an existing catalog, use a different compiler or retry the unchanged solve to resolve this hold.
 
 ### Step 2 results and recovery
 
