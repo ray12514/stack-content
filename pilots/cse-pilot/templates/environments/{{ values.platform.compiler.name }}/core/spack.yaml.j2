@@ -57,8 +57,6 @@ spack:
       link: roots
       link_type: symlink
       group: foundation
-      projections:
-        all: '{name}'
     cse_modules:
       root: {{ (values.paths.views_root ~ '/' ~ values.platform.compiler.name ~ '/core-modules') | yaml_scalar }}
       link: roots

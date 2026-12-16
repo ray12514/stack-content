@@ -405,6 +405,13 @@ def _validate_transaction_paths(paths: list[Path], policy: str) -> None:
         }
         if not paths or len(set(paths)) != len(paths) or not set(paths).issubset(allowed):
             raise RefreshError("startup refresh may change only its runtime controls, inventory, and cache selector")
+    elif policy == "foundation":
+        if not paths or len(set(paths)) != len(paths) or any(
+            p != Path("cse-build") and not re.fullmatch(
+                r"environments/[a-zA-Z0-9_-]+/core/spack\.yaml", str(p)
+            ) for p in paths
+        ):
+            raise RefreshError("Foundation refresh only accepts the launcher and Core manifests")
     elif policy == "module-policy":
         environments, modules = set(), set()
         for path in paths:
@@ -569,7 +576,7 @@ def _validate_policy_payload(entries, policy, guards) -> None:
             ):
                 raise RefreshError("startup refresh lock verifier does not match the guarded format repair")
         return
-    if policy != "module-policy":
+    if policy not in ("module-policy", "foundation"):
         return
     for relative, source in entries:
         if relative.name == "spack.yaml":
@@ -579,6 +586,9 @@ def _validate_policy_payload(entries, policy, guards) -> None:
                 raise RefreshError(
                     f"module-policy cannot change non-view environment semantics: {relative}"
                 )
+        elif policy == "foundation":
+            if source is None or relative != Path("cse-build"):
+                raise RefreshError("invalid Foundation launcher")
         elif source is not None:
             modules = _load_mapping(source, "module policy")
             if set(modules) != {"modules"} or not isinstance(modules["modules"], dict):
@@ -1152,7 +1162,7 @@ def _restore_control_files(
     if guards is not None:
         _check_guards(workspace, guards, missing_environments)
     if recover and record["status"] == "preparing" and not raw_entries:
-        if policy not in ("controls", "module-policy", "overlay-admission", "startup"):
+        if policy not in ("controls", "module-policy", "overlay-admission", "startup", "foundation"):
             raise RefreshError(f"unsupported transaction path policy: {policy}")
         if not dry_run:
             record["status"] = "rolled-back"

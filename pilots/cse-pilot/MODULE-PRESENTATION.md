@@ -1,5 +1,7 @@
 # Iterate on modules for an existing build
 
+For Trial 002, see [the Foundation and module map](FOUNDATION-AND-MODULES.md) for owner migration, dependency checks, mock coverage and Linux qualification. Use the narrow Foundation correction before broader presentation refreshes.
+
 The current package naming policy is `cse/<package>/<version>`. Apply it to
 the default, compiler-independent, built-compiler and built-MPI module sets.
 Preserve the longer NetCDF and Python projections that distinguish dependency

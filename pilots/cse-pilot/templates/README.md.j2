@@ -44,6 +44,12 @@ Selected surfaces:
 - package-build CMake: `{{ data.roster.cmake.build_default }}`
 - second public CMake: `{{ data.roster.cmake.current }}`
 
+## Foundation and lane selection
+
+Foundation is one merged, root-only symlink view per compiler surface. The compiler entry prepends its include, library, executable, manual, pkg-config and CMake search paths. zlib, xz and zstd have no individual modules. Core and Common tools remain selectable. Choose exactly one of Serial and MPI before loading a payload. For a different compiler or lane, unload dependent packages first or start a clean shell.
+
+CSE Build checks locked Foundation versions, file collisions and actual header and shared library targets on Core view refresh and again before presenting the entries. Hold exposure on any failure. Spack may update a restricted view during installation. Keep consumers off that tree until checks pass. A view-only correction still changes Core source receipt inputs. Recheck affected receipts through login fetch before continuing.
+
 ## Consumer module entrance
 
 The trial release owner selects the two public compiler front-door names when

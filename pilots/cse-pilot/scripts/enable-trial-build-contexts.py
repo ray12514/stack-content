@@ -1,4 +1,4 @@
-"""Admit a launcher-only Trial 002 context change under the CSE refresh lock."""
+"""Admit Trial 002 launcher and optional Foundation updates under the CSE refresh lock."""
 from __future__ import annotations
 
 import argparse
@@ -7,6 +7,7 @@ import json
 import os
 from pathlib import Path
 import runpy
+import shlex
 import stat
 import subprocess
 import sys
@@ -62,14 +63,88 @@ def update(text):
                      "Verify and fetch first. After source review use login or compute install where permitted."))
 
 
-def migrate(workspace, evidence, apply=False):
+
+def with_foundation(text):
+    """Use the exact, render-independent checks from the pinned launcher."""
+    template = (Path(__file__).resolve().parents[1] / "templates/cse-build.j2").read_text()
+    start = "# CSE merged Foundation v1"
+    end = "# End CSE merged Foundation"
+    check = template[template.index(start):template.index(end) + len(end)]
+    refresh = '  cse_run_spack -e "$CSE_WORKSPACE_ROOT/environments/$environment" env view regenerate'
+    publishing = "publish_presentation_modules() {\n  verify_locks"
+    replacements = (
+        ("refresh_environment_modules() {", check + "\n\nrefresh_environment_modules() {"),
+        (refresh, '  check_foundation_view "$environment" before\n' + refresh +
+         '\n  check_foundation_view "$environment" after'),
+        (publishing, template[template.index(publishing):template.index("\n\n", template.index(publishing))]),
+    )
+    for anchor, new in replacements:
+        require(template.count(new) == 1 and text.count(anchor) == 1, "Unexpected launcher anchor")
+        if start in text and anchor == "refresh_environment_modules() {":
+            require(new in text, "Unknown Foundation checker")
+        if new not in text:
+            text = text.replace(anchor, new)
+    return text
+
+
+def foundation_updates(workspace, locks):
+    build = runpy.run_path(str(Path(__file__).resolve().parents[1] / "templates/scripts/workspace-build.py"))
+    try:
+        build["require_recovery_idle"](workspace)
+        build["_reject_unfinished_overlay"](workspace)
+    except build["BuildError"] as error:
+        raise ValueError(str(error)) from error
+    roster = yaml.safe_load((Path(__file__).resolve().parents[1] / "roster.yaml").read_bytes())
+    approved = sorted(roster["specs"]["foundation"])
+    core = [p for p in locks if p.parent.name == "core"]
+    require(len(core) == 2, "Expected two Core environments")
+    updates = {}
+    bases = set()
+    for lock in core:
+        lane = lock.parent.parent.name
+        tree = json.loads(lock.read_bytes())
+        nodes = [tree["concrete_specs"][root["hash"]] for root in tree["roots"]
+                 if root.get("group") == "foundation"]
+        require(sorted(n["name"] + "@" + str(n["version"]) for n in nodes) == approved
+                and all(not n.get("external") for n in nodes), "Unapproved Foundation roots for " + lane)
+        relative = lock.relative_to(workspace).with_name("spack.yaml")
+        path = CONTROL["_safe_path"](workspace, relative)
+        raw = path.read_bytes()
+        doc = yaml.safe_load(raw)
+        view = doc["spack"]["view"]["foundation"]
+        root = Path(view["root"])
+        require(root.is_absolute() and ".." not in root.parts and root.parts[-2:] == (lane, "foundation"),
+                "Unexpected Foundation root for " + lane)
+        bases.add(root.parent.parent)
+        projection = view.pop("projections", None)
+        require(view == dict(root=str(root), link="roots", link_type="symlink", group="foundation"),
+                "Unexpected Foundation settings for " + lane)
+        if projection is None:
+            require(doc == yaml.safe_load(raw), "Unexpected empty projection")
+            continue
+        require(projection == {"all": "{name}"}, "Unrecognized Foundation projection for " + lane)
+        old = b"      group: foundation\n      projections:\n        all: '{name}'\n"
+        require(raw.count(old) == 1, "Unrecognized Core formatting for " + lane)
+        revised = raw.replace(old, b"      group: foundation\n")
+        require(yaml.safe_load(revised) == doc and path.stat().st_uid == os.geteuid(),
+                "Check Core manifest ownership or non-view differences")
+        updates[relative] = (raw, revised, stat.S_IMODE(path.stat().st_mode))
+    require(len(bases) == 1, "Compiler surfaces have different view parents")
+    roots = [shlex.split(line) for line in (workspace / "cse-build").read_text().splitlines()
+             if line.startswith("export CSE_VIEWS_ROOT=")]
+    require(roots == [["export", "CSE_VIEWS_ROOT=" + str(next(iter(bases)))]],
+            "Foundation root differs from the launcher")
+    return updates
+
+
+def migrate(workspace, evidence, apply=False, foundation=False):
     require(workspace.is_absolute() and not workspace.is_symlink(), "Use the verified shared workspace")
     workspace = workspace.resolve(strict=True)
     with CONTROL["_refresh_access"](workspace, not apply):
         manifest = workspace / "workspace-manifest.yaml"
         identity = CONTROL["_workspace_identity"](yaml.safe_load(manifest.read_bytes()))
         site = identity[1]
-        require(site in ("fran", "blueback", "raider") and workspace.name == site + "-trial-002",
+        require(site in ("fran", "blueback", "raider", "wheat") and workspace.name == site + "-trial-002",
                 "Expected a verified Trial 002 workspace")
         require(identity[2] in ({site + "-catalog-002", "raider-catalog-003"} if site == "raider"
                                else {site + "-catalog-002"}), "Unexpected catalog release")
@@ -95,46 +170,64 @@ def migrate(workspace, evidence, apply=False):
                 "Run as the original launcher owner after the permissions handoff")
         original = launcher.read_bytes().decode()
         revised = update(original)
+        updates = {}
+        if foundation:
+            updates = foundation_updates(workspace, locks)
+            revised = with_foundation(revised)
         proof = evidence / "render-verification.json"
-        if site in ("fran", "raider"):
+        if site in ("fran", "raider", "wheat"):
             require(digest(proof) == history["render_verification_sha256"], "Render proof changed")
             expected = json.loads(proof.read_bytes())["rendered_files"]["cse-build"]
             if expected != digest(launcher):
-                require(original == revised and admitted(workspace, expected, original),
+                require(admitted(workspace, expected, original),
                         "Launcher differs from the recorded render and admission history")
         subprocess.run(["bash", "-n"], input=revised, text=True, check=True)
         print("Workspace", workspace)
         print("Launcher SHA-256", digest(launcher), "->", hashlib.sha256(revised.encode()).hexdigest())
-        if original == revised:
-            print("Both contexts already enabled")
+        if original != revised:
+            updates = {Path("cse-build"): (original.encode(), revised.encode(), 0o770), **updates}
+        if not updates:
+            print("Requested controls already enabled")
             return
+        for path in updates:
+            print("Change", path)
         if not apply:
             print("Preview only. No files changed.")
             return
         guards = CONTROL["_input_guards"](workspace)
         with tempfile.TemporaryDirectory() as folder:
-            staged = Path(folder) / "cse-build"
-            staged.write_bytes(revised.encode())
-            staged.chmod(0o770)
-            require(launcher.read_bytes() == original.encode(), "Launcher changed during review")
-            record = CONTROL["_apply_transaction"](workspace, [(Path("cse-build"), staged)],
-                        identity, "startup", path_policy="startup", guards=guards)
+            entries = []
+            for index, (path, (before, after, mode)) in enumerate(updates.items()):
+                staged = Path(folder) / str(index)
+                staged.write_bytes(after)
+                staged.chmod(mode)
+                require((workspace / path).read_bytes() == before, "Input changed during review")
+                entries.append((path, staged))
+            policy = "foundation" if foundation else "startup"
+            record = CONTROL["_apply_transaction"](workspace, entries, identity, policy,
+                                                   path_policy=policy, guards=guards)
         print("Launcher refresh record", record)
         print("Both contexts enabled. Eight locks preserved.")
 
 
-def admitted(workspace, expected, current):
+def admitted(workspace, expected, current, previous=True):
     for record in (workspace / ".cse-control-refresh").glob("*/record.json"):
         row = json.loads(record.read_bytes())
         if row.get("status") != "applied" or row.get("workspace") != str(workspace):
             continue
         entries = row.get("entries", [])
-        if len(entries) != 1 or entries[0]["path"] != "cse-build":
+        if not entries or entries[0]["path"] != "cse-build":
             continue
         old = record.parent / "0/old"
-        if (old.is_file() and not old.is_symlink() and digest(old) == expected
-                and entries[0]["new"]["sha256"] == digest(workspace / "cse-build")
-                and update(old.read_bytes().decode()) == current):
+        if (not old.is_file() or old.is_symlink() or
+                entries[0]["new"]["sha256"] != hashlib.sha256(current.encode()).hexdigest()):
+            continue
+        source = old.read_bytes().decode()
+        if row.get("path_policy") == "foundation":
+            if previous and with_foundation(update(source)) == current and (
+                    digest(old) == expected or admitted(workspace, expected, source, False)):
+                return True
+        elif len(entries) == 1 and digest(old) == expected and update(source) == current:
             return True
     return False
 
@@ -144,10 +237,11 @@ if __name__ == "__main__":
     parser.add_argument("--workspace", type=Path, required=True)
     parser.add_argument("--evidence", type=Path, required=True)
     parser.add_argument("--apply", action="store_true")
+    parser.add_argument("--foundation", action="store_true", help="Also merge the two Trial 002 Core views")
     args = parser.parse_args()
     os.umask(0o007)
     try:
-        migrate(args.workspace, args.evidence, args.apply)
+        migrate(args.workspace, args.evidence, args.apply, args.foundation)
     except (OSError, ValueError, KeyError, TypeError, subprocess.SubprocessError,
             CONTROL["RefreshError"], yaml.YAMLError) as error:
         sys.exit("HOLD — context update: " + str(error))

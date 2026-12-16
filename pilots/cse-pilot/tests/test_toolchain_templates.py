@@ -553,6 +553,7 @@ class ToolchainTemplateTests(unittest.TestCase):
             result = subprocess.run(
                 ["bash", "-c", "set -e\nfail() { printf '%s\\n' \"$*\" >&2; exit 1; }\n"
                  "note() { printf '%s\\n' \"$*\"; }\nverify_locks() { :; }\n"
+                 'CSE_ENVIRONMENTS=(gcc/core aocc/core)\ncheck_foundation_view() { echo "foundation $*"; }\n'
                  "cse_start_output_tracking() { :; }\n"
                  "publish_module_file() {" + publisher + "\npublish_presentation_modules\n"],
                 env=dict(os.environ, CSE_WORKSPACE_ROOT=str(workspace), CSE_MODULES_ROOT=str(modules)),
@@ -566,6 +567,8 @@ class ToolchainTemplateTests(unittest.TestCase):
                                  (workspace / "modulefiles" / relative).read_bytes())
                 self.assertTrue((modules / surface["compiler"]["name"] / "lanes/Serial").is_file())
             self.assertEqual(retained, {path: (path.read_bytes(), path.stat().st_mtime_ns) for path in retained})
+            self.assertIn("foundation gcc/core publish", result.stdout)
+            self.assertIn("foundation aocc/core publish", result.stdout)
             self.assertIn('module use "' + str(modules / "entrances") + '"', result.stdout)
 
     def test_build_sourced_mpi_selectors_are_ready_for_presentation(self) -> None:

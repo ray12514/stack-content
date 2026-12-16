@@ -757,9 +757,66 @@ install_selected() {
   done
 }
 
+# CSE merged Foundation v1
+check_foundation_view() {
+  case "$1" in */core) ;; *) return 0 ;; esac
+  local environment="$1" phase="$2"
+  CSE_FOUNDATION_PHASE="$phase" CSE_FOUNDATION_SURFACE="${environment%/core}" \
+    spack -e "$CSE_WORKSPACE_ROOT/environments/$environment" python -c 'exec("""
+import os
+from pathlib import Path
+import spack.environment as ev
+from spack.filesystem_view import MultiPrefixMerger
+import spack.store
+
+approved = {"zlib": "1.3.1", "xz": "5.4.6", "zstd": "1.5.6"}
+artifacts = {"zlib": ("zlib.h", "libz.so"), "xz": ("lzma.h", "liblzma.so"), "zstd": ("zstd.h", "libzstd.so")}
+env = ev.active_environment()
+view = env.views["foundation"]
+base = Path(os.environ["CSE_VIEWS_ROOT"]) / os.environ["CSE_FOUNDATION_SURFACE"] / "foundation"
+if (Path(view.root) != base or view.projections or view.groups != ["foundation"]
+        or view.link != "roots" or view.link_type != "symlink" or view.select or view.exclude):
+    raise SystemExit("Unexpected Foundation view configuration at " + str(base))
+roots = [spec for _, spec in env.concretized_specs_by(group="foundation")]
+if sorted((s.name, str(s.version)) for s in roots) != sorted(approved.items()):
+    raise SystemExit("Foundation roots differ from the approved versions")
+if any(s.external or not s.installed for s in roots):
+    raise SystemExit("All locked Foundation roots must be installed by CSE")
+phase = os.environ["CSE_FOUNDATION_PHASE"]
+if phase in ("before", "publish"):
+    # Spack 1.2.2 otherwise permits first-wins file conflicts in environment views.
+    sources = [(s.package.view_source(), "") for s in roots]
+    merge = MultiPrefixMerger(sources,
+        ignore=lambda p: os.path.basename(p) == spack.store.STORE.layout.metadata_dir,
+        normalize_paths=False, dir_symlink_optimization=view.link_dirs)
+    conflicts = list(merge.fatal_conflicts) + list(merge.file_conflicts)
+    if conflicts:
+        raise SystemExit("Foundation collision at " + str(base) + " | " +
+                         " | ".join(str(c) for c in conflicts))
+if phase in ("after", "publish"):
+    for spec in roots:
+        prefix = Path(spec.prefix).resolve(strict=True)
+        header, library = artifacts[spec.name]
+        if (base / spec.name).exists():
+            raise SystemExit("Unexpected package projection for " + spec.name)
+        for paths in (["include/" + header], ["lib/" + library, "lib64/" + library]):
+            hits = [rel for rel in paths if (base / rel).exists() or (base / rel).is_symlink()]
+            if not hits:
+                raise SystemExit("Missing merged Foundation file " + str(paths))
+            for rel in hits:
+                target = (base / rel).resolve(strict=True)
+                if prefix not in target.parents or target != (prefix / rel).resolve(strict=True):
+                    raise SystemExit("Wrong Foundation provider for " + str(base / rel))
+        print("Verified Foundation", spec.name, spec.version, spec.dag_hash(), base)
+""")' || fail "Foundation $phase check failed for $environment. Hold module exposure and review the named paths."
+}
+# End CSE merged Foundation
+
 refresh_environment_modules() {
   local environment="$1"
+  check_foundation_view "$environment" before
   cse_run_spack -e "$CSE_WORKSPACE_ROOT/environments/$environment" env view regenerate
+  check_foundation_view "$environment" after
   cse_run_spack -e "$CSE_WORKSPACE_ROOT/environments/$environment" \
     module tcl refresh --delete-tree -y
   case "$environment" in
@@ -838,6 +895,10 @@ require_presentation_directory() {
 
 publish_presentation_modules() {
   verify_locks
+  local foundation_lane
+  for foundation_lane in "${CSE_ENVIRONMENTS[@]}"; do
+    check_foundation_view "$foundation_lane" publish
+  done
 
 {% for surface in (values.shared, values.platform) %}
   require_presentation_directory \

@@ -1,5 +1,7 @@
 # CSE Initial Conversion Trials workspace
 
+For Trial 002, see [the Foundation and module map](FOUNDATION-AND-MODULES.md) for owner migration, dependency checks, mock coverage and Linux qualification. Use the narrow Foundation correction before broader presentation refreshes.
+
 For the current four-system update, start with
 [Update CSE systems through module and build cache checks](SYSTEM-READINESS.md).
 It preserves the existing builds, updates the launcher, adopts the `cse/`

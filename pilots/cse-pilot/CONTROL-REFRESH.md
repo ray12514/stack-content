@@ -1,5 +1,7 @@
 # Updating an existing trial without rebuilding its packages
 
+For Trial 002, see [the Foundation and module map](FOUNDATION-AND-MODULES.md) for owner migration, dependency checks, mock coverage and Linux qualification. Use the narrow Foundation correction before broader presentation refreshes.
+
 For the current Blueback, Raider, Wheat and Fran pass, follow
 [the system update sequence](SYSTEM-READINESS.md). Use this page for the detailed
 refresh operations it references.

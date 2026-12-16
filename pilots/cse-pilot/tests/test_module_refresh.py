@@ -40,6 +40,11 @@ def launcher_fixture(
         "elif args[:1] == ['-e'] and args[2:5] == ['config', 'scopes', '-vp']:\n"
         "    print('workspace include active ' + os.environ['CSE_BUILD_WORKSPACE'] + '/configs/common')\n"
         "elif args[:1] == ['-e'] and args[2:4] == ['python', '-c']:\n"
+        "    if 'MultiPrefixMerger' in args[4]:\n"
+        "        assert args[1].endswith('/core')\n"
+        "        assert os.environ['CSE_FOUNDATION_PHASE'] in ('before', 'after', 'publish')\n"
+        "        compile(args[4], '<input>', 'single')\n"
+        "        sys.exit(int(bool(os.environ.get('TEST_COLLISION'))))\n"
         "    specs = []\n"
         "    if args[1].endswith('/gcc/mpi-openmpi') and os.environ.get('TEST_MISSING_KIND'):\n"
         "        specs = [types.SimpleNamespace(external=False,\n"
@@ -300,3 +305,14 @@ def test_install_cannot_bypass_an_unfinished_selected_solve(tmp_path):
     commands = [json.loads(line) for line in log.read_text().splitlines()]
     assert not any('install' in command or 'concretize' in command for command in commands)
     assert all(p.read_bytes() == data for p, data in before.items())
+
+
+def test_collision_stops_before_view_refresh_and_module_writes(tmp_path):
+    workspace, env, log = launcher_fixture(tmp_path, "build", "external")
+    env["TEST_COLLISION"] = "1"
+    result = subprocess.run(["bash", str(workspace / "cse-build"), "login", "modules",
+                             "--environment", "gcc/core", "--spack-mode", "local"],
+                            text=True, capture_output=True, env=env)
+    assert result.returncode and "Foundation before check failed" in result.stderr
+    commands = [json.loads(line) for line in log.read_text().splitlines()]
+    assert not any(c[2:3] in (["module"], ["env"]) for c in commands)
