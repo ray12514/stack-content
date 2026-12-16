@@ -1,5 +1,7 @@
 # Fran Trial 002
 
+**Overlay hold at line 71?** Return to [Step 2](#step-2--concretize-and-fetch-on-fran) and run the updated block in full. See [Fran overlay decision](#fran-overlay-decision) for prompt choices.
+
 **Already finished Step 1?** You can [check the shared source cache](#check-the-shared-source-cache) first or go straight to [Step 2 — Concretize and fetch on Fran](#step-2--concretize-and-fetch-on-fran). Use Fran’s direct GitHub access. Blueback is a fallback for blocked package sources.
 
 ## Start Fran Trial 002
@@ -168,20 +170,23 @@ The check samples the directory and cannot establish package coverage. Step 2 us
 
 ## Step 2 — Concretize and fetch on Fran
 
+**Stopped at line 71 with `Overlay review required before solving`?** Run this updated block from your clean Fran Bash pane. It preserves the original session, render, private evidence and source cache. It fetches the review helper separately. Do not rerun Step 1. At the overlay prompt use **SHOW**, then **REVIEWED** if the proposal matches the corrections you need.
+
 **Stopped at line 21 with `Check prefix and drivers for cce@20.0.0`?** Rerun the entire Step 2 block below. It fetches the corrected driver automatically, keeps the previous checkout and logs, and reuses the Step 1 catalog. No manual module loads or cache transfer are needed.
 
 **Run the single block below on the Fran login node.** Use a clean Bash shell in your existing tmux session. Keep the Step 1 directory and any preparation tool overrides. Do not reactivate the old workspace or manually load PrgEnv, MPI or CSE modules. Stop other writers before starting and keep them stopped through the permissions check.
 
 The block retrieves the pinned driver directly from GitHub. It rechecks the saved catalog without probing. Leave the Step 1 checkout at its original revision. No separate pull, generic restart procedure or Blueback staging is needed.
 
-At the first review, confirm the displayed GCC seed, CCE drivers, Cray MPICH flavors, PMI and fabric against the approved Fran installations. Type **REVIEWED** only if they match. A legacy overlay with no historical inventory can trigger a separate local diff and admission prompt. If there is no saved job count, enter the approved count. All prompts precede solving.
+At the first review, confirm the displayed GCC seed, CCE drivers, Cray MPICH flavors, PMI and fabric against the approved Fran installations. Type **REVIEWED** only if they match. Fran compares overlay differences locally and may prompt for one review decision. If there is no saved job count, enter the approved count. All prompts precede solving.
 
 ```bash
 (
   set -eo pipefail
   umask 077
   export FRAN_RUN="${FRAN_RUN:-$HOME/STACK_TESTING/fran-trial-002}"
-  export FRAN_PIN=f84d629d8b6329625f1741b78e348c0c936caf9a
+  export FRAN_PIN=45f9a0e41ae58a2b56be277e7ec485b90d82660b
+  unset FRAN_REVIEW_PIN
   export GIT_TERMINAL_PROMPT=0 GIT_ASKPASS=false PYTHONDONTWRITEBYTECODE=1
   [[ $FRAN_RUN = /* && -O $FRAN_RUN && ! -L $FRAN_RUN && $(stat -c %a "$FRAN_RUN") == 700 &&
      -s $FRAN_RUN/catalog.json && -s $FRAN_RUN/previous-session &&
@@ -191,10 +196,15 @@ At the first review, confirm the displayed GCC seed, CCE drivers, Cray MPICH fla
   mkdir "$guard" 2>/dev/null ||
     { echo 'HOLD — existing guard or no write access. No second run started.'; exit 1; }
   trap 'rmdir "$guard"' EXIT
-  # Existing initialized sessions must keep the driver that created them.
-  if [[ -f $FRAN_RUN/trial-session.json ]] &&
-     grep -Eq '"commit"[[:space:]]*:[[:space:]]*"a8331eddcb1072b78fdf240132ef6a056f77d80c"' "$FRAN_RUN/trial-session.json"; then
-    export FRAN_PIN=a8331eddcb1072b78fdf240132ef6a056f77d80c
+  # Keep the original session and render identity when resuming a previous pin.
+  if [[ -f $FRAN_RUN/trial-session.json ]]; then
+    for prior in f84d629d8b6329625f1741b78e348c0c936caf9a a8331eddcb1072b78fdf240132ef6a056f77d80c; do
+      if grep -Eq '"commit"[[:space:]]*:[[:space:]]*"'"$prior"'"' "$FRAN_RUN/trial-session.json"; then
+        export FRAN_REVIEW_PIN=$FRAN_PIN
+        export FRAN_PIN=$prior
+        break
+      fi
+    done
   fi
   dir="$FRAN_RUN/stack-content"
   tree="$FRAN_RUN/solve-$FRAN_PIN"
@@ -211,11 +221,44 @@ At the first review, confirm the displayed GCC seed, CCE drivers, Cray MPICH fla
   [[ -f $tree/.git && $(git -C "$tree" rev-parse HEAD) == "$FRAN_PIN" &&
      -z $(git -C "$tree" status --porcelain --untracked-files=all) ]] ||
     { echo 'HOLD — check the pinned solve checkout.'; exit 1; }
+  if [[ -n ${FRAN_REVIEW_PIN:-} ]]; then
+    review="$FRAN_RUN/solve-$FRAN_REVIEW_PIN"
+    [[ ! -L $review ]] || exit 1
+    if ! git -C "$dir" cat-file -e "$FRAN_REVIEW_PIN^{commit}" 2>/dev/null; then
+      echo 'Getting the Fran overlay review helper'
+      git -C "$dir" -c credential.helper= fetch --no-tags \
+        https://github.com/ray12514/stack-content.git refs/heads/codex/cse-trial-closure-restart
+    fi
+    if [[ ! -e $review ]]; then git -C "$dir" worktree add --detach "$review" "$FRAN_REVIEW_PIN"; fi
+    [[ -f $review/.git && $(git -C "$review" rev-parse HEAD) == "$FRAN_REVIEW_PIN" &&
+       -z $(git -C "$review" status --porcelain --untracked-files=all) ]] ||
+      { echo 'HOLD — check the pinned Fran review checkout.'; exit 1; }
+    tree=$review
+  fi
   log=$(mktemp "$FRAN_RUN/solve-run.XXXXXX")
   printf 'Host %s | private log %s\n' "$HOSTNAME" "$log" | tee "$log"
   ( source "$tree/systems/fran/solve.sh" ) 2>&1 | tee -a "$log"
 )
 ```
+
+### Fran overlay decision
+
+The table printed on Fran compares retained recipe directories and support files against the approved Trial 002 recipes or the pinned local Spack package repository. `prior_lanes` counts the old locks containing the package. It is a usage hint. It cannot establish which patch was required or whether an edit is safe to discard.
+
+- **pinned** keeps the Trial 002 version, including the Dakota Boost.System patch and updated Miniforge. If the old Dakota recipe differs, check the comparison for any additional site fixes before accepting. Stop if a merge is needed.
+- **builtin** uses the approved Spack recipe. Identical GSL and NetCDF copies need no extra overlay. The proposal also omits Python-only changes with identical parsed syntax and unchanged supporting files.
+- **carry** proposes retaining a different site recipe and its patch files. Eligible names are `gsl`, `netcdf_c`, `netcdf_cxx`, `netcdf_cxx4`, `netcdf_fortran`, `hdf5` and `netlib_lapack`. Unrecognized changes stop the run.
+
+If **Fran overlay decision** appears, enter **SHOW** to read the private comparison. The minus lines are from the pinned reference and the plus lines are from Fran's older workspace. Review the differences before deciding.
+
+| Input at the prompt | Result |
+|---|---|
+| `REVIEWED` | Accept the displayed proposal. |
+| `KEEP` followed by space-separated recipe names | Carry only those eligible names. Include HDF5 and LAPACK if their proposed corrections are needed. Use the exact underscore names printed on screen. |
+| `PINNED` | Use only the approved trial and builtin recipes. This omits every proposed site correction from the new workspace. |
+| Enter alone | Stop before applying changes. Keep the comparison for review. |
+
+The driver previews the selected changes through CSE Build, applies them before any new lock, and records hashes and decisions under the private `overlay-review` directory. No recipe is deleted from the previous workspace. The next steps check GCC Core, solve the remaining lanes, verify all eight and fetch sources. A changed selection after admission needs a separate review. Do not delete the saved decision or force another solve.
 
 ### Read the CCE check
 
