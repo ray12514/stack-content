@@ -31,6 +31,12 @@ if [[ ${RAIDER_AOCC_RECOVERY:-0} == 1 ]]; then
   export RAIDER_RUN="$run/aocc-410"
   run=$RAIDER_RUN
 fi
+if [[ -n ${RAIDER_RESUME_PIN:-} ]]; then
+  [[ $RAIDER_SOLVE_CATALOG == raider-catalog-003 && -f $run/workspace.sha256 &&
+     ! -L $run/workspace.sha256 && -f $run/trial-session.json && -f $run/providers.json &&
+     -f $run/recipe-selection.json ]] || fail 'Resume requires the original stamped AOCC render.'
+  sha256sum -c "$run/workspace.sha256"
+fi
 stage 'Compare the actual GCC and AOCC edges in the retained locks'
 "$py" -B "$helper" preflight
 for family in gcc aocc; do
@@ -86,6 +92,10 @@ sha256sum -c "$stamp"
 cd "$BUILD_WORKSPACE"
 [[ -x ./cse-build && $(stat -c %G .) == "$CSE_GROUP" && $(stat -c %a .) == 2770 &&
    $(stat -c %a cse-build) == 770 ]] || fail 'Check rendered workspace permissions.'
+if [[ -n ${RAIDER_RESUME_PIN:-} ]]; then
+  stage 'Verify the saved workspace against a separate render'
+  helper="${RAIDER_RUN%/aocc-410}/solve-$RAIDER_RESUME_PIN/systems/raider/solve.py"
+fi
 "$py" -B "$helper" workspace
 "$py" -B scripts/verify-lockfiles.py --workspace-only
 grep -Fx 'CLOSURE_HARDENING = True' scripts/verify-lockfiles.py
@@ -100,5 +110,8 @@ stage 'Concretize missing lanes and verify all eight'
 "$py" -B "$pilot/scripts/compare-trial-workspaces.py" "$BASELINE_WORKSPACE" "$BUILD_WORKSPACE" > "$logs/changes.json"
 sha256sum environments/*/*/spack.lock > "$logs/locks.sha256"
 sha256sum -c "$logs/locks.sha256" "$stamp"
+if [[ -n ${RAIDER_RESUME_PIN:-} ]]; then
+  cp "$run/render-verification.json" "$logs/render-verification.json"
+fi
 "$py" -B "$helper" finish "$logs"
 echo "raider-trial-002 | $RAIDER_SOLVE_CATALOG | 8/8 verified. Review $logs before source intake. No packages installed."

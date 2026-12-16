@@ -275,10 +275,20 @@ def main():
         bind_values(Path(sys.argv[2]), Path(env["BUILD_VALUES"]), base)
     elif mode in ("workspace", "core", "finish"):
         meta = read(ws / "workspace-manifest.yaml")
-        check(meta["catalog"]["release"] == RELEASE and env["TRIAL_RELEASE"] == TRIAL and
-              meta["input_digests"]["catalog"] == digest(ws / "catalog") == receipt["catalog_digest"]
-              and meta["input_digests"]["values"] == "sha256:" + sha(Path(env["BUILD_VALUES"])),
-              "Workspace values or catalog mismatch")
+        check(meta["catalog"]["release"] == RELEASE and env["TRIAL_RELEASE"] == TRIAL,
+              "Workspace release mismatch")
+        verification = {}
+        if env.get("RAIDER_RESUME_PIN"):
+            check(RELEASE == "raider-catalog-003" and HERE.parents[1].name == "solve-" + env["RAIDER_RESUME_PIN"],
+                  "Unexpected verification checkout")
+            verify = runpy.run_path(str(HERE / "verify-render.py"))["verify"]
+            verification = dict(verification_source=env["RAIDER_RESUME_PIN"],
+                                render_verification_sha256=verify(run, ws, receipt, env, mode))
+        else:
+            check("input_digests" in meta, "Missing input_digests. See Resume Raider after line 89.")
+            check(meta["input_digests"]["catalog"] == digest(ws / "catalog") == receipt["catalog_digest"]
+                  and meta["input_digests"]["values"] == "sha256:" + sha(Path(env["BUILD_VALUES"])),
+                  "Workspace values or catalog mismatch")
         if mode == "workspace":
             delta = prep["overlays"](Path(base["workspace"]), ws)
             check(delta == base["overlays"], "Overlay comparison changed since catalog review")
@@ -296,7 +306,10 @@ def main():
         check(prep["inventory"](Path(base["workspace"]), Path(base["snapshot"]))["locks"] == base["locks"],
               "Retained locks changed")
         evidence = Path(sys.argv[2])
-        save(evidence / "provenance.json", dict(stage="verified-locks", trial=TRIAL, catalog=RELEASE,
+        if verification:
+            check(sha(evidence / "render-verification.json") == verification["render_verification_sha256"],
+                  "Verification evidence copy changed")
+        save(evidence / "provenance.json", dict(**verification, stage="verified-locks", trial=TRIAL, catalog=RELEASE,
              source=env["RAIDER_PIN"], catalog_record=sha(run / "catalog.json"), providers=choices,
              reference_locks=base["locks"], historical_catalog_digest=base["historical_digest"],
              correction_sha256=receipt.get("correction_sha256"), supersedes=receipt.get("supersedes"),
