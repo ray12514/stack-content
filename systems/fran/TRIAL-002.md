@@ -1,0 +1,178 @@
+# Fran Trial 002
+
+## Start Fran Trial 002
+
+Start here on the **Fran login node** in a fresh Bash shell, from any directory. Stop other writers first. Leave the previous CSE stack, Spack environments, compiler modules and Conda environments unloaded. You do not need an existing module tree. Skip the in-place update in `UPDATE.md`.
+
+**If Fran has no approved direct GitHub access**, do [Stage code on Blueback](#stage-code-on-blueback) first. Otherwise start below. The same catalog block works in either case.
+
+If you want tmux, run this small block once outside tmux. Record the login hostname for reconnects. If it attaches to a running session, check its output before doing anything else.
+
+```bash
+hostname
+tmux new-session -A -s fran-trial-002
+```
+
+### Step 1 — Check the previous trial and render the Fran catalog
+
+**Run this entire block on Fran.** It locates the previous Fran activation file and asks for a choice only if needed. Select the existing trial that owns the reference locks. It uses separate, pinned checkouts of three public repos and the approved tools already installed on Fran. It records the tool hashes separately from the Git revisions. No pip, Spack bootstrap, node allocation, package download or install is requested.
+
+```bash
+(
+  set -eo pipefail
+  umask 077
+  export FRAN_RUN="${FRAN_RUN:-$HOME/STACK_TESTING/fran-trial-002}"
+  export GIT_TERMINAL_PROMPT=0 GIT_ASKPASS=false PYTHONDONTWRITEBYTECODE=1
+  [[ $FRAN_RUN = /* && -z ${SPACK_ENV:-} && -z ${CONDA_PREFIX:-} && -z ${VIRTUAL_ENV:-} ]] ||
+    { echo 'STOP — use a fresh Fran Bash login.'; exit 1; }
+  mkdir -p "$FRAN_RUN"
+  [[ -O $FRAN_RUN && -d $FRAN_RUN && ! -L $FRAN_RUN && $(stat -c %a "$FRAN_RUN") == 700 ]] ||
+    { echo 'STOP — use a private run directory owned by you.'; exit 1; }
+  guard="$FRAN_RUN/catalog.running"
+  mkdir "$guard" 2>/dev/null || { echo 'HOLD — check the existing run. No second probe started.'; exit 1; }
+  trap 'rmdir "$guard"' EXIT
+  names=(stack-content stack-composer cluster-inspector)
+  branches=(codex/cse-trial-closure-restart codex/recovery-hardening codex/simplified-render-plan)
+  pins=(3397c097bcd945d22e091b089f2e101ea20249fd aa8e4ee20ed23f8dcc0a0bd62734c39d15e6c195 244810616d3725321a672bd0376422b54d8c4242)
+  bundles="$FRAN_RUN/bundles"
+  offline=0
+  if [[ -e $bundles || -L $bundles ]]; then
+    [[ -d $bundles && ! -L $bundles && -O $bundles ]] || exit 1
+    ( cd "$bundles"
+      sha256sum stack-content.bundle stack-composer.bundle cluster-inspector.bundle | cmp - SHA256SUMS
+    ) || { echo 'STOP — incomplete or changed bundles. Check the transfer.'; exit 1; }
+    offline=1
+    echo 'Using local Git bundles only.'
+  fi
+  record=$(mktemp "$FRAN_RUN/pins.XXXXXX")
+  for i in "${!names[@]}"; do
+    repo=${names[i]}
+    pin=${pins[i]}
+    dir="$FRAN_RUN/$repo"
+    url="https://github.com/ray12514/$repo.git"
+    input=$url
+    if (( offline )); then input="$bundles/$repo.bundle"; fi
+    if [[ ! -e $dir && ! -L $dir ]]; then
+      git -c credential.helper= clone --single-branch --branch "${branches[i]}" "$input" "$dir" ||
+        { echo 'STOP — see Stage code on Blueback if Fran cannot reach GitHub.'; exit 1; }
+    fi
+    [[ -d $dir/.git && ! -L $dir && ( $(git -C "$dir" remote get-url origin) == "$url" ||
+       $(git -C "$dir" remote get-url origin) == "$bundles/$repo.bundle" ) &&
+       -z $(git -C "$dir" status --porcelain --untracked-files=all) ]] ||
+      { echo "STOP — preserve and inspect the trial checkout for $repo."; exit 1; }
+    if ! git -C "$dir" cat-file -e "$pin^{commit}" 2>/dev/null; then
+      git -C "$dir" -c credential.helper= fetch --no-tags "$input" "refs/heads/${branches[i]}"
+    fi
+    if [[ ! -f $FRAN_RUN/sources.txt ]]; then git -C "$dir" checkout --detach "$pin"; fi
+    [[ $(git -C "$dir" rev-parse HEAD) == "$pin" ]] ||
+      { echo "STOP — unexpected $repo revision."; exit 1; }
+    printf '%s %s\n' "$repo" "$pin" >> "$record"
+  done
+  if [[ -e $FRAN_RUN/sources.txt ]]; then
+    cmp "$record" "$FRAN_RUN/sources.txt"
+    rm -- "$record"
+  else
+    mv "$record" "$FRAN_RUN/sources.txt"
+  fi
+  log=$(mktemp "$FRAN_RUN/catalog-run.XXXXXX")
+  printf 'Host %s | private log %s\n' "$HOSTNAME" "$log" | tee "$log"
+  ( source "$FRAN_RUN/stack-content/systems/fran/start.sh" ) 2>&1 | tee -a "$log"
+)
+```
+
+### Read the result
+
+Stop at **SUMMARY**. Share only that line and any short scope reason labels. Keep paths, environment details, profiles, locks and logs on the system. The retained trial stays in place. The new restricted catalog is `fran-catalog-002`. The private receipt is `$HOME/STACK_TESTING/fran-trial-002/catalog.json` by default.
+
+| Result | Interpretation and next action |
+|---|---|
+| `catalog=rendered nodes=reused` | Inspector refreshed login-visible system facts and verified retained node records. No individual node probes ran. |
+| `locks=8 missing=0` | The eight prior locks were readable. They are reference inputs for hardening. New locks remain pending. For missing lanes check the saved session and restore the original evidence before using it. |
+| `history=legacy` | Historical catalog digest unavailable. The receipt fingerprints what was found now. Preserve this limitation in provenance. |
+| `seed` and `cce` | The seed builds managed GCC 12.5.0. Review a changed compiler against its retained language edges and available modules before switching. CCE 20.0.0 is the previous platform choice. |
+| `mpi_gaps=0 mpich=match` | The rendered scopes cover the retained Cray MPICH 9.0.1 identities, Cray PMI and libfabric. A flavor baseline can be older than the compiler. A review flag calls for checking the named scope or missing identity, including externals absent from the old locks. |
+| `hdf5=expected` | CCE Serial contains the two intentional non-MPI HDF5 roots. NetCDF-C 4.9.2 and 4.10.0 resolve directly to HDF5 1.10.6 and 2.1.0 respectively. Inspect the printed consumers and private baseline record if different. |
+| `overlay_deltas` | Counts added, changed and retained-only recipes. Preserve prior overlays. Reconcile differences before solving either compiler family. |
+| `spack=review` | Check the retained Spack pin, verification function and bootstrap directory. Keep the existing installation intact. |
+
+This checkpoint ends before creating a build workspace. The next decision depends on the actual Fran seed, Cray scopes and overlay evidence. Keep the GCC and CCE Core, Common, Serial and MPI lanes together for the new solve. Apply closure hardening, approved Miniforge 26.9.4-1 and the restricted shared-group permissions with per-user stage and cache state. Verify all eight new locks through CSE Build before [source transfer through Blueback](runbook-notes.md#restricted-network-source-transfer-through-blueback). Use the new session and locked Fran inputs at that point. Leave the older trial-specific examples alone. Build from prefetched sources on compute nodes and defer two-node MPI testing to post-build validation.
+
+## Reconnect on Fran
+
+Return to the same login host and use the tmux block above. A new empty session does not establish whether the previous job finished. This read-only check works from a new Fran login shell too.
+
+```bash
+(
+  run=${FRAN_RUN:-$HOME/STACK_TESTING/fran-trial-002}
+  if [[ -d $run/catalog.running ]]; then echo 'HOLD — check the original host for an active worker.'; fi
+  if [[ -s $run/catalog.json ]]; then echo 'Catalog receipt exists.'; fi
+  for log in "$run"/catalog-run.*; do
+    if [[ -f $log ]]; then printf '%s\n' "$log"; tail -n 4 "$log"; fi
+  done
+)
+```
+
+If no worker or guard remains, repeat Step 1. A matching receipt is rechecked without another probe. A changed input, occupied catalog without a receipt, or an unresolved guard requires review. Keep the original evidence and avoid a concurrent writer.
+
+## Stage code on Blueback
+
+Only for the offline route. Run on a connected **Blueback login** with approved GitHub access. This creates a new private transfer directory. It leaves the completed Blueback trial untouched.
+
+```bash
+(
+  set -eo pipefail
+  umask 077
+  export GIT_TERMINAL_PROMPT=0 GIT_ASKPASS=false
+  out=$(mktemp -d "${WORKDIR:?}/fran-tools.XXXXXX")
+  mkdir "$out/bundles"
+  names=(stack-content stack-composer cluster-inspector)
+  branches=(codex/cse-trial-closure-restart codex/recovery-hardening codex/simplified-render-plan)
+  pins=(3397c097bcd945d22e091b089f2e101ea20249fd aa8e4ee20ed23f8dcc0a0bd62734c39d15e6c195 244810616d3725321a672bd0376422b54d8c4242)
+  for i in "${!names[@]}"; do
+    repo=${names[i]}
+    branch=${branches[i]}
+    git -c credential.helper= clone --no-checkout --single-branch --branch "$branch" \
+      "https://github.com/ray12514/$repo.git" "$out/$repo"
+    git -C "$out/$repo" merge-base --is-ancestor "${pins[i]}" HEAD
+    git -C "$out/$repo" bundle create "$out/bundles/$repo.bundle" "refs/heads/$branch"
+    git -C "$out/$repo" bundle verify "$out/bundles/$repo.bundle"
+  done
+  cd "$out/bundles"
+  sha256sum stack-content.bundle stack-composer.bundle cluster-inspector.bundle > SHA256SUMS
+  printf 'Transfer this bundles directory only — %s\n' "$PWD"
+)
+```
+
+Use the approved transfer route to place the printed **bundles** directory under `$HOME/STACK_TESTING/fran-trial-002/` on Fran. Prepare the private destination on **Fran** first if needed.
+
+```bash
+( umask 077; mkdir -p "${FRAN_RUN:-$HOME/STACK_TESTING/fran-trial-002}" )
+```
+
+Ensure the destination contains `bundles/SHA256SUMS` and the three `.bundle` files directly under `bundles/`. Return to **Step 1**. It verifies checksums and exact pinned commits locally. Leave the bundles in place for retries. This moves public code only. No restricted planning repository or package mirror is included.
+
+## Tool recovery
+
+If the automatic selection fails, use the applicable block below and then repeat **Step 1**. These settings affect the current shell only. Do not install with pip, load the trial modules or activate an old software stack for the probe.
+
+**Missing saved session** — The usual path is under `$WORK_ROOT/operator-sessions/fran`, defaulting to `$HOME/STACK_TESTING/operator-sessions/fran`. For a different location, supply the reviewed existing file. If no session survives, recover the release paths from retained records before creating another one.
+
+```bash
+read -r -p 'Absolute path of the previous Fran activate.sh: ' FRAN_SESSION
+export FRAN_SESSION
+```
+
+**Preparation Python unavailable** — Supply the absolute executable path from an existing approved Python 3.9+ installation with PyYAML. The preparation interpreter is separate from the Miniforge payload.
+
+```bash
+read -r -p 'Absolute path of the approved preparation Python executable: ' FRAN_PYTHON
+export FRAN_PYTHON
+```
+
+**Inspector or Composer unavailable** — Enter the path for the affected tool. Leave the other field blank to keep its saved path. The [tool recovery instructions](../../pilots/cse-pilot/CONTROL-REFRESH.md#2-select-the-maintenance-tools-and-values) provide background. Do not apply a launcher refresh to the old workspace.
+
+```bash
+read -r -p 'Approved cluster-inspector executable, or Enter: ' FRAN_INSPECTOR
+read -r -p 'Approved stack-composer.pyz, or Enter: ' FRAN_COMPOSER
+export FRAN_INSPECTOR FRAN_COMPOSER
+```

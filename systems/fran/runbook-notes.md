@@ -1,6 +1,8 @@
 # Fran system notes
 
-Start with [the copy-and-paste update for Fran](UPDATE.md) for the current launcher, build and module pass.
+**For the hardened restart, use [Start Fran Trial 002](TRIAL-002.md#start-fran-trial-002).** It keeps the previous workspace intact and renders a separate catalog.
+
+For maintenance of the earlier workspace only, use [the copy-and-paste update for Fran](UPDATE.md).
 
 For the current update, follow [the four-system readiness procedure](../../pilots/cse-pilot/SYSTEM-READINESS.md).
 Inspect `cce/serial` for the reported HDF5 discrepancy before any rebuild. HDF5 1.10.6 and 2.1.0 are both intentional Serial roots; compare concrete identities and consumers. Keep the existing source-transfer checkpoint.
