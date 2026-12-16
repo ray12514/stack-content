@@ -1,5 +1,7 @@
 # Fran Trial 002
 
+**Already finished Step 1?** Go straight to [Step 2 — Concretize and fetch on Fran](#step-2--concretize-and-fetch-on-fran). Use Fran’s direct GitHub access. Blueback is a fallback for blocked package sources.
+
 ## Start Fran Trial 002
 
 Start here on the **Fran login node** in a fresh Bash shell, from any directory. Stop other writers first. Leave the previous CSE stack, Spack environments, compiler modules and Conda environments unloaded. You do not need an existing module tree. Skip the in-place update in `UPDATE.md`.
@@ -82,7 +84,7 @@ tmux new-session -A -s fran-trial-002
 
 ### Read the result
 
-Stop at **SUMMARY**. Share only that line and any short scope reason labels. Keep paths, environment details, profiles, locks and logs on the system. The retained trial stays in place. The new restricted catalog is `fran-catalog-002`. The private receipt is `$HOME/STACK_TESTING/fran-trial-002/catalog.json` by default.
+Check the **SUMMARY** line. When the catalog is rendered and eight prior locks are present, proceed to Step 2. Share only summary or short hold labels if needed. Keep paths, environment details, profiles, locks and logs on the system. The retained trial stays in place. The new restricted catalog is `fran-catalog-002`. The private receipt is `$HOME/STACK_TESTING/fran-trial-002/catalog.json` by default.
 
 | Result | Interpretation and next action |
 |---|---|
@@ -95,7 +97,80 @@ Stop at **SUMMARY**. Share only that line and any short scope reason labels. Kee
 | `overlay_deltas` | Counts added, changed and retained-only recipes. Preserve prior overlays. Reconcile differences before solving either compiler family. |
 | `spack=review` | Check the retained Spack pin, verification function and bootstrap directory. Keep the existing installation intact. |
 
-This checkpoint ends before creating a build workspace. The next decision depends on the actual Fran seed, Cray scopes and overlay evidence. Keep the GCC and CCE Core, Common, Serial and MPI lanes together for the new solve. Apply closure hardening, approved Miniforge 26.9.4-1 and the restricted shared-group permissions with per-user stage and cache state. Verify all eight new locks through CSE Build before [source transfer through Blueback](runbook-notes.md#restricted-network-source-transfer-through-blueback). Use the new session and locked Fran inputs at that point. Leave the older trial-specific examples alone. Build from prefetched sources on compute nodes and defer two-node MPI testing to post-build validation.
+## Step 2 — Concretize and fetch on Fran
+
+**Run the single block below on the Fran login node.** Use a clean Bash shell in your existing tmux session. Keep the Step 1 directory and any preparation tool overrides. Do not reactivate the old workspace or manually load PrgEnv, MPI or CSE modules. Stop other writers before starting and keep them stopped through the permissions check.
+
+The block retrieves the pinned driver directly from GitHub. It rechecks the saved catalog without probing. Leave the Step 1 checkout at its original revision. No separate pull, generic restart procedure or Blueback staging is needed.
+
+At the first review, confirm the displayed GCC seed, CCE drivers, Cray MPICH flavors, PMI and fabric against the approved Fran installations. Type **REVIEWED** only if they match. A legacy overlay with no historical inventory can trigger a separate local diff and admission prompt. If there is no saved job count, enter the approved count. All prompts precede solving.
+
+```bash
+(
+  set -eo pipefail
+  umask 077
+  export FRAN_RUN="${FRAN_RUN:-$HOME/STACK_TESTING/fran-trial-002}"
+  export FRAN_PIN=a8331eddcb1072b78fdf240132ef6a056f77d80c
+  export GIT_TERMINAL_PROMPT=0 GIT_ASKPASS=false PYTHONDONTWRITEBYTECODE=1
+  [[ $FRAN_RUN = /* && -O $FRAN_RUN && ! -L $FRAN_RUN && $(stat -c %a "$FRAN_RUN") == 700 &&
+     -s $FRAN_RUN/catalog.json && -s $FRAN_RUN/previous-session &&
+     -z ${SPACK_ENV:-} && -z ${VIRTUAL_ENV:-} && -z ${CONDA_PREFIX:-} ]] ||
+    { echo 'HOLD — check the saved Fran run and clean Bash login.'; exit 1; }
+  guard="$FRAN_RUN/catalog.running"
+  mkdir "$guard" 2>/dev/null ||
+    { echo 'HOLD — existing guard or no write access. No second run started.'; exit 1; }
+  trap 'rmdir "$guard"' EXIT
+  dir="$FRAN_RUN/stack-content"
+  tree="$FRAN_RUN/solve-$FRAN_PIN"
+  old=$(awk '$1=="stack-content" {print $2}' "$FRAN_RUN/sources.txt")
+  [[ $old == 3397c097bcd945d22e091b089f2e101ea20249fd && $(git -C "$dir" rev-parse HEAD) == "$old" &&
+     -z $(git -C "$dir" status --porcelain --untracked-files=all) && ! -L $tree ]] ||
+    { echo 'HOLD — check the retained Step 1 checkout.'; exit 1; }
+  if ! git -C "$dir" cat-file -e "$FRAN_PIN^{commit}" 2>/dev/null; then
+    echo 'Getting the pinned Fran solve scripts'
+    git -C "$dir" -c credential.helper= fetch --no-tags \
+      https://github.com/ray12514/stack-content.git refs/heads/codex/cse-trial-closure-restart
+  fi
+  if [[ ! -e $tree ]]; then git -C "$dir" worktree add --detach "$tree" "$FRAN_PIN"; fi
+  [[ -f $tree/.git && $(git -C "$tree" rev-parse HEAD) == "$FRAN_PIN" &&
+     -z $(git -C "$tree" status --porcelain --untracked-files=all) ]] ||
+    { echo 'HOLD — check the pinned solve checkout.'; exit 1; }
+  log=$(mktemp "$FRAN_RUN/solve-run.XXXXXX")
+  printf 'Host %s | private log %s\n' "$HOSTNAME" "$log" | tee "$log"
+  ( source "$tree/systems/fran/solve.sh" ) 2>&1 | tee -a "$log"
+)
+```
+
+### Check the two milestones
+
+1. **8/8 verified** means the new GCC and CCE Core, Common, Serial and MPI locks passed. The driver uses the retained GCC seed to build GCC 12.5.0, checks CCE 20.0.0 and the compiler-specific Cray MPICH 9.0.1 scopes, verifies closure hardening and Miniforge 26.9.4-1, and checks both CCE Serial HDF5 chains. It runs the group handoff with the owning builder before final lock verification.
+2. **SUMMARY fran-trial-002 locks=8/8 fetch_receipts=8/8 installed=no** means CSE Build completed login fetch for every lane and checked each receipt against the current inputs, cache path and fetch log. It reuses Fran’s configured shared source cache and requests missing locked sources. It leaves package versions pinned. The receipts record the fetch checkpoint. They cannot guarantee that every upstream build script will work offline.
+
+Stop at the second milestone. The next phase runs on compute nodes. Module publication and two-node MPI tests come later.
+
+### Retry after a hold
+
+- **Fetch stopped after 8/8 verified.** Read the first failing package and source error in the private log. For a transient failure, repeat **Step 2**. With the verified-lock record in place, it checks the same locks and runs fetch again without concretizing. A failed or pending receipt blocks a successful summary. Do not clear the shared cache.
+- **Origin still unreachable.** Use the [restricted source mirror procedure](runbook-notes.md#restricted-network-source-transfer-through-blueback) only for the verified Fran Trial 002 workspace. Use the new session below for its Fran-side variables wherever the older examples name Trial 001. The original workspace stays on Fran. Transfer a temporary copy through the approved route and return only the verified source bundle. After cache intake repeat **Step 2** on Fran to record all eight local receipts. Do not use Blueback’s own locks or publish the bundle.
+- **Compiler or MPI mismatch.** Check the first named family and the retained version, prefix or module chain. A Cray flavor version is a compatibility floor. Keep the catalog and locks intact if the selected provider no longer matches.
+- **Permissions hold.** Check the first path and owner in the restricted permissions log. With writers stopped the owning builder can run the block below from the shared workspace. Each builder keeps their own stage, work directory and bootstrap state. Then retry Step 2 as the original operator. Avoid recursive permission changes.
+- **Changed inputs or an unstamped workspace.** Preserve the original receipt, attempt and logs. Do not reset the checkout, delete locks or force another solve.
+
+**Only for the owner after a permissions hold**, from the new Fran workspace in a clean login shell.
+
+```bash
+(
+  set -e
+  [[ $PWD == */restricted/workspaces/fran/initial-conversion-trials/fran-trial-002 && -x ./cse-build ]] || exit 1
+  ./cse-build login permissions
+)
+```
+
+**Only for the source mirror fallback**, after 8/8 verification, in a separate Fran login shell. Keep the Step 2 retry shell clean.
+
+```bash
+source "${WORK_ROOT:-$HOME/STACK_TESTING}/operator-sessions/fran/fran-trial-002/activate.sh"
+```
 
 ## Reconnect on Fran
 
@@ -106,13 +181,13 @@ Return to the same login host and use the tmux block above. A new empty session 
   run=${FRAN_RUN:-$HOME/STACK_TESTING/fran-trial-002}
   if [[ -d $run/catalog.running ]]; then echo 'HOLD — check the original host for an active worker.'; fi
   if [[ -s $run/catalog.json ]]; then echo 'Catalog receipt exists.'; fi
-  for log in "$run"/catalog-run.*; do
+  for log in "$run"/catalog-run.* "$run"/solve-run.*; do
     if [[ -f $log ]]; then printf '%s\n' "$log"; tail -n 4 "$log"; fi
   done
 )
 ```
 
-If no worker or guard remains, repeat Step 1. A matching receipt is rechecked without another probe. A changed input, occupied catalog without a receipt, or an unresolved guard requires review. Keep the original evidence and avoid a concurrent writer.
+If no worker or guard remains, repeat the interrupted step. Use Step 2 if the catalog already completed. A matching receipt is rechecked without another probe. A changed input, occupied catalog without a receipt, or an unresolved guard requires review. Keep the original evidence and avoid a concurrent writer.
 
 ## Stage code on Blueback
 
@@ -152,6 +227,13 @@ Use the approved transfer route to place the printed **bundles** directory under
 Ensure the destination contains `bundles/SHA256SUMS` and the three `.bundle` files directly under `bundles/`. Return to **Step 1**. It verifies checksums and exact pinned commits locally. Leave the bundles in place for retries. This moves public code only. No restricted planning repository or package mirror is included.
 
 ## Tool recovery
+
+**Recipe location** — If automatic discovery misses the approved local Spack package repository, identify the retained clean checkout here and repeat Step 2. The driver still verifies its origin and pinned revision.
+
+```bash
+read -r -p 'Absolute path of approved local spack-packages checkout: ' FRAN_BUILTIN
+export FRAN_BUILTIN
+```
 
 If the automatic selection fails, use the applicable block below and then repeat **Step 1**. These settings affect the current shell only. Do not install with pip, load the trial modules or activate an old software stack for the probe.
 
