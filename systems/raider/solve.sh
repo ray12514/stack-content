@@ -75,7 +75,18 @@ stage 'Derive closure hardening from all eight retained locks'
 logs=$(mktemp -d "$BUILD_EVIDENCE/solve.XXXXXX")
 chmod 2770 "$logs"
 echo "Evidence $logs"
-BUILD_VALUES="$logs/generated.yaml" "$py" -B "$pilot/scripts/create-build-values.py"
+values_pilot=$pilot
+if [[ -n ${RAIDER_PERMISSION_PIN:-} ]]; then
+  [[ -n ${RAIDER_RESUME_PIN:-} && -s $run/workspace.sha256 && -s $BUILD_VALUES && ! -L $BUILD_VALUES ]] ||
+    fail 'Recheck requires the original stamped values.'
+  recovery="${RAIDER_RUN%/aocc-410}/solve-$RAIDER_PERMISSION_PIN"
+  values_pilot="$recovery/pilots/cse-pilot"
+  for policy in hardening-policy.yaml openmpi-policy.yaml; do
+    cmp "$pilot/$policy" "$values_pilot/$policy" || fail "Pinned $policy changed."
+  done
+  helper="$recovery/systems/raider/solve.py"
+fi
+BUILD_VALUES="$logs/generated.yaml" "$py" -B "$values_pilot/scripts/create-build-values.py"
 "$py" -B "$helper" values "$logs/generated.yaml"
 stage 'Render or verify the separate Raider workspace'
 stamp="$run/workspace.sha256"

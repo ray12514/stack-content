@@ -851,7 +851,7 @@ def closure_inventory(reference: Path, surfaces: set[str]) -> tuple[dict, dict]:
     must reject any newly selected compiled nodes missing the policy flags.
     """
     policy = load_mapping(Path(__file__).resolve().parents[1] / "hardening-policy.yaml")
-    packages = {surface: {} for surface in surfaces}
+    packages = {surface: {} for surface in sorted(surfaces)}
     digests = {}
     for surface in sorted(surfaces):
         locks = sorted((reference / "environments" / surface).glob("*/spack.lock"))

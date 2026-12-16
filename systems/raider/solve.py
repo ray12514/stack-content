@@ -226,7 +226,20 @@ def session(run, receipt):
                       catalog=sha(run / "catalog.json"), choices=sha(run / "providers.json")))
 
 
-def bind_values(path, dest, base):
+def changed_fields(saved, candidate, path=""):
+    """Report field names only. Never print site paths or values."""
+    if isinstance(saved, dict) and isinstance(candidate, dict) and path.count(".") < 2:
+        for key in sorted(set(saved) | set(candidate), key=str):
+            field = f"{path}.{key}" if path else str(key)
+            if key not in saved or key not in candidate:
+                yield field
+            else:
+                yield from changed_fields(saved[key], candidate[key], field)
+    elif type(saved) is not type(candidate) or saved != candidate:
+        yield path
+
+
+def bind_values(path, dest, base, stamp=None):
     values = read(path)
     hardening = values["build"]["hardening"]
     check(hardening["scope"] == "closure" and hardening["reference_lock_sha256"] ==
@@ -240,10 +253,29 @@ def bind_values(path, dest, base):
     ld = " ".join(policy["linker"])
     hardening["seed_recovery"] = {"producer_flags": f' cflags="{cc}" cxxflags="{cc}" ldflags="{ld}"'}
     raw = yaml.safe_dump(values, sort_keys=False).encode()
+    check(not dest.is_symlink(), "Unexpected build values link")
+    if stamp is not None:
+        check(dest.is_file() and stamp.is_file() and not stamp.is_symlink() and
+              stamp.read_text().splitlines()[:1] == [sha(dest) + "  " + str(dest)],
+              "Saved build values do not match the original workspace stamp")
     if not dest.exists():
         with dest.open("xb") as out:
             out.write(raw)
-    check(dest.read_bytes() == raw, "Candidate values changed. Preserve this attempt.")
+        return "created"
+    saved = dest.read_bytes()
+    if saved == raw:
+        return "identical"
+    # Older generators inserted the two compiler keys in set iteration order.
+    # Require byte equality after reversing *only* those keys. No YAML rewrite.
+    packages = hardening.get("closure_packages")
+    if stamp is not None and isinstance(packages, dict) and set(packages) == set(FAMILIES):
+        hardening["closure_packages"] = {k: packages[k] for k in reversed(packages)}
+        if yaml.safe_dump(values, sort_keys=False).encode() == saved:
+            return "compiler-key-order-only"
+        hardening["closure_packages"] = packages
+    fields = list(changed_fields(read(dest), values))
+    detail = ", ".join(fields[:8]) or "unexpected serialization difference"
+    raise ValueError("Candidate values changed. Preserve this attempt. Review fields: " + detail)
 
 
 def main():
@@ -272,7 +304,15 @@ def main():
     elif mode == "session":
         session(run, receipt)
     elif mode == "values":
-        bind_values(Path(sys.argv[2]), Path(env["BUILD_VALUES"]), base)
+        path, dest = Path(sys.argv[2]), Path(env["BUILD_VALUES"])
+        if env.get("RAIDER_PERMISSION_PIN"):
+            check(ROOT.name == "solve-" + env["RAIDER_PERMISSION_PIN"], "Wrong values helper checkout")
+            result = bind_values(path, dest, base, stamp=run / "workspace.sha256")
+            save(path.parent / "values-check.json", dict(result=result, source=env["RAIDER_PERMISSION_PIN"],
+                 generated=sha(path), saved=sha(dest), stamp=sha(run / "workspace.sha256")))
+            print("Saved build values verified:", result)
+        else:
+            bind_values(path, dest, base)
     elif mode in ("workspace", "core", "finish"):
         meta = read(ws / "workspace-manifest.yaml")
         check(meta["catalog"]["release"] == RELEASE and env["TRIAL_RELEASE"] == TRIAL,
@@ -315,6 +355,14 @@ def main():
             check(sha(evidence / "render-verification.json") == verification["render_verification_sha256"],
                   "Verification evidence copy changed")
         if env.get("RAIDER_PERMISSION_PIN"):
+            report = evidence / "values-check.json"
+            review = json.loads(report.read_bytes())
+            check(review["source"] == env["RAIDER_PERMISSION_PIN"] and
+                  review["saved"] == sha(Path(env["BUILD_VALUES"])) and
+                  review["stamp"] == sha(run / "workspace.sha256") and
+                  review["generated"] == sha(evidence / "generated.yaml") and
+                  review["result"] in ("identical", "compiler-key-order-only"), "Values evidence changed")
+            verification["values_check_sha256"] = sha(report)
             for tag in ("repair", "verified"):
                 check(sha(evidence / ("permission-" + tag + ".json")) == verification["permission_" + tag + "_sha256"],
                       "Permission evidence copy changed")
