@@ -1,5 +1,7 @@
 # Raider Trial 002
 
+**All eight locks passed but the group check stopped at line 120?** [Resume Raider after line 120](#resume-raider-after-line-120).
+
 **Stopped at line 105, or at line 79 with `Candidate values changed` during that restart?** [Resume Raider after line 105](#resume-raider-after-line-105).
 
 **Stopped at line 89 with `input_digests`?** [Resume Raider after line 89](#resume-raider-after-line-89).
@@ -10,7 +12,153 @@
 
 **Already have the Step 1 catalog summary?** Go directly to [Step 2](#step-2-verify-providers-and-concretize).
 
+## Resume Raider after line 120
+
+**Use this after all eight locks passed and the final check reported `does not satisfy the restricted group contract`.** The driver finished concretization at line 119. Line 120 checks the locks and the group handoff. The owner message alone does not tell you whether a different user owns the entry. The check prints that message for your own entries too.
+
+**Stop writers first.** Both builders should pause jobs and manual Spack activity in this workspace and shared caches. Leave the eight locks and all evidence in place. As the builder who ran the solve, copy this one block in a clean Raider login Bash or tmux pane. Use the same `RAIDER_RUN` and any previous preparation overrides. It uses the saved local checkouts and trial session. No pull, new probe, regeneration, solve, download, installation or module publication is required.
+
+```bash
+(
+  set -Eeo pipefail
+  umask 077
+  phase='check the saved Raider handoff'
+  trap 'echo "HOLD — $phase stopped at line $LINENO. Preserve all locks and evidence."' ERR
+  hold() { printf 'HOLD — %s\n' "$*" >&2; exit 1; }
+  export RAIDER_RUN="${RAIDER_RUN:-$HOME/STACK_TESTING/raider-trial-002}"
+  export RAIDER_PERMISSION_PIN=8f6e10bf74ea5e06f650ae752b7dc858ea5760a8
+  export RAIDER_RESUME_PIN=307d813e957be5ac9e0eb70b61b28fec19839a79
+  export RAIDER_PIN=a9161ee6627ece8ea5b13641214a2847effeaedd
+  export RAIDER_SOLVE_CATALOG=raider-catalog-003 PYTHONDONTWRITEBYTECODE=1
+  [[ $RAIDER_RUN = /* && -O $RAIDER_RUN && ! -L $RAIDER_RUN &&
+     $(stat -c %a "$RAIDER_RUN") == 700 && -s $RAIDER_RUN/previous-session &&
+     -s $RAIDER_RUN/catalog.json && ! -L $RAIDER_RUN/aocc-410 &&
+     -z ${SPACK_ENV:-} && -z ${CONDA_PREFIX:-} && -z ${VIRTUAL_ENV:-} ]] ||
+    hold 'Check the original private run directory and clean login.'
+  guard="$RAIDER_RUN/catalog.running"
+  mkdir "$guard" 2>/dev/null || hold 'Check for an active operation. Do not start a second one.'
+  trap 'rmdir "$guard"' EXIT
+  driver="$RAIDER_RUN/solve-$RAIDER_PIN"
+  checker="$RAIDER_RUN/solve-$RAIDER_PERMISSION_PIN"
+  check_pin() {
+    [[ -d $1 && ! -L $1 && $(git -C "$1" rev-parse HEAD) == "$2" &&
+       -z $(git -C "$1" status --porcelain --untracked-files=all) ]] ||
+      hold 'A saved checkout changed. Keep the approved pins.'
+  }
+  check_pin "$RAIDER_RUN/stack-content" 822b2c1ca17f30e64f622a4a3c2c6bd88b2c9b52
+  check_pin "$driver" "$RAIDER_PIN"
+  check_pin "$checker" "$RAIDER_PERMISSION_PIN"
+  source "$driver/systems/raider/start.sh"
+  export RAIDER_RUN="$run/aocc-410"
+  run=$RAIDER_RUN
+  for item in workspace.sha256 trial-session.json render-verification.json permission-repair.json permission-verified.json gcc-core-outputs.jsonl; do
+    [[ -s $run/$item && ! -L $run/$item ]] || hold "Check the original $item"
+  done
+  stamp="$run/workspace.sha256"
+  sha256sum -c "$stamp"
+  session="$WORK_ROOT/operator-sessions/raider/raider-trial-002"
+  "$py" -B - "$run" "$session" <<'PY'
+import hashlib, json, sys
+from pathlib import Path
+run, session = map(Path, sys.argv[1:])
+proof = json.loads((run / "trial-session.json").read_bytes())
+for name, key in [("activate.sh", "activate"), ("provider-selections.sh", "providers")]:
+    path = session / name
+    if path.is_symlink() or hashlib.sha256(path.read_bytes()).hexdigest() != proof[key]:
+        sys.exit("HOLD — saved session changed")
+PY
+  source "$session/activate.sh"
+  [[ $TRIAL_RELEASE == raider-trial-002 && $CATALOG_RELEASE == "$RAIDER_SOLVE_CATALOG" &&
+     $CONTENT == "$driver" && $CSE_HARDENING_SCOPE == closure &&
+     $BUILD_WORKSPACE == "$CSE_TRIAL_ROOT/restricted/workspaces/raider/initial-conversion-trials/$TRIAL_RELEASE" &&
+     $BUILD_EVIDENCE == "$CSE_TRIAL_ROOT/restricted/evidence/raider/$TRIAL_RELEASE" &&
+     ! -L $BUILD_EVIDENCE && ! -L $BUILD_WORKSPACE && $BUILD_WORKSPACE != "$BASELINE_WORKSPACE" ]] ||
+    hold 'Unexpected trial session or workspace.'
+  verify_spack_tool_root || hold 'Spack tool identity changed.'
+  helper="$checker/systems/raider/solve.py"
+  cd "$BUILD_WORKSPACE"
+  printf 'Shared workspace %s\nGroup %s | current UID %s\n' "$PWD" "$CSE_GROUP" "$(id -u)"
+  phase='check the existing eight locks'
+  "$py" -B "$helper" workspace
+  locks=(environments/{gcc,aocc}/{core,common,serial,mpi-openmpi}/spack.lock)
+  for f in "${locks[@]}"; do
+    [[ -f $f && -s $f && ! -L $f ]] || hold "Missing or linked lock $f"
+  done
+  umask 0007
+  logs=$(mktemp -d "$BUILD_EVIDENCE/handoff.XXXXXX")
+  chmod 2770 "$logs"
+  echo "Handoff evidence $logs"
+  sha256sum "${locks[@]}" > "$logs/locks.sha256"
+  previous_solve=
+  for folder in "$BUILD_EVIDENCE"/solve.*; do
+    [[ -d $folder && ! -L $folder && -s $folder/values-check.json && -s $folder/generated.yaml &&
+       -s $folder/concretize.log && -s $folder/verify.log ]] || continue
+    [[ -n $previous_solve && ! $folder/verify.log -nt $previous_solve/verify.log ]] || previous_solve=$folder
+  done
+  [[ -n $previous_solve ]] || hold 'Preserve the original solve evidence. No verification log found.'
+  cp "$previous_solve"/{generated.yaml,values-check.json} "$logs/"
+  cp "$run"/{render-verification,permission-repair,permission-verified}.json "$logs/"
+  phase='repair shared generated outputs'
+  if ! ./cse-build login permissions 2>&1 | tee "$logs/permissions.log"; then
+    sha256sum -c "$logs/locks.sha256"
+    hold 'Check ownership in permissions.log. See Other owner on Raider below.'
+  fi
+  sha256sum -c "$logs/locks.sha256"
+  phase='verify shared permissions and all eight locks'
+  ./cse-build login verify 2>&1 | tee "$logs/verify.log"
+  sha256sum -c "$logs/locks.sha256" "$stamp"
+  phase='complete Raider provenance'
+  "$py" -B "$driver/pilots/cse-pilot/scripts/compare-trial-workspaces.py" "$BASELINE_WORKSPACE" "$BUILD_WORKSPACE" > "$logs/changes.json"
+  "$py" -B "$helper" finish "$logs"
+  sha256sum -c "$logs/locks.sha256"
+  echo "raider-trial-002 | raider-catalog-003 | 8/8 verified. Evidence $logs"
+)
+```
+
+**Success** is `raider-trial-002 | raider-catalog-003 | 8/8 verified`. Keep the new `handoff.*` evidence with the original solve logs. The block checks the same eight SHA-256 hashes before and after the repair and verification. It also completes the trial comparison and provenance record. This is the pre-fetch checkpoint. Compiler acceptance, runtime tests and publication are later steps.
+
+### Other owner on Raider
+
+- If the permissions pass reports a different owner UID, the owner needs to run the block below from the **shared workspace** printed above, in their own clean login session. Keep writers stopped. Use the same approved builder group. Never share the private operator session, checkout or bootstrap directories.
+- If your UID matches and repair still fails, check the first failing path in `permissions.log` for a group, filesystem, ACL or access error. For service-owned or inaccessible entries involve the site owner. Do not use a recursive permission change or change owners.
+- If permissions succeeds but the subsequent verify fails, preserve `verify.log`. Check whether the first failure concerns lock policy or an entry created during verification. Do not force another solve.
+
+**Only for an owner asked to repair their entries.** Start in the shared Trial 002 workspace. This invokes the workspace's own CSE Build launcher. Once the necessary owners have repaired their entries, the original builder repeats the line 120 block to complete verification.
+
+```bash
+(
+  set -eo pipefail
+  [[ $(pwd -P) == */restricted/workspaces/raider/initial-conversion-trials/raider-trial-002 &&
+     -x ./cse-build && ! -L ./cse-build && -f workspace-manifest.yaml &&
+     -z ${SPACK_ENV:-} && -z ${CONDA_PREFIX:-} && -z ${VIRTUAL_ENV:-} ]] ||
+    { echo 'HOLD — use a clean login in the shared Raider Trial 002 workspace.'; exit 1; }
+  ./cse-build login permissions
+)
+```
+
+**Two-builder scope.** The [handoff](../../pilots/cse-pilot/templates/env/share-generated-permissions.sh.j2) repairs owned entries and checks the shared workspace, source cache, current builder's misc-cache partition, views, modules and file-backed build cache. It checks the install-tree root while leaving installed prefixes under Spack's policy. It skips symlinks and excludes the private Spack state and active stage. Each builder uses their own `WORKDIR`, bootstrap and command cache. Stages follow the recorded user-specific login or compute candidates and can reside on scratch. The misc-cache partitions remain under the restricted shared root.
+
+**Check the second account before building.** From the same shared workspace in the second builder's clean login with its own prepared Spack tools, run the following block. Confirm the group membership, access to all eight locks and the full verification result. A pass for the original builder alone does not establish second-account access. Serialize changes to the same workspace.
+
+```bash
+(
+  set -eo pipefail
+  [[ $(pwd -P) == */restricted/workspaces/raider/initial-conversion-trials/raider-trial-002 &&
+     -x ./cse-build && ! -L ./cse-build && -w . && -z ${SPACK_ENV:-} &&
+     -z ${CONDA_PREFIX:-} && -z ${VIRTUAL_ENV:-} ]] ||
+    { echo 'HOLD — check the shared workspace and the second login.'; exit 1; }
+  for lock in environments/{gcc,aocc}/{core,common,serial,mpi-openmpi}/spack.lock; do
+    [[ -s $lock && -r $lock && -w $lock && ! -L $lock && -w ${lock%/*} ]] ||
+      { echo "HOLD — check second-builder access to $lock"; exit 1; }
+  done
+  ./cse-build login verify
+  echo 'Second builder verified the shared workspace and all eight locks.'
+)
+```
+
 ## Resume Raider after line 105
+
+If the locks passed and verification stopped at line 120, use [Resume Raider after line 120](#resume-raider-after-line-120).
 
 **If the first permission restart stopped at line 79 with `Candidate values changed`, use this updated block.** Look for `RAIDER_PERMISSION_PIN=8f6e10bf` at the start of the pin. The generator now orders the GCC and AOCC entries consistently. The check requires the original stamped build values and a byte-for-byte match, allowing only the two compiler sections under `build.hardening.closure_packages` to trade places. It never rewrites the saved values.
 
