@@ -1,5 +1,7 @@
 # Blueback Trial 002 | Monday, December 14, 2026
 
+**After 8/8 verification in the seed recovery workspace**, use [Trial 002 fetch and builder handoff](../../pilots/cse-pilot/TRIAL-002-HANDOFF.md). Select Blueback in section 1. The original activation alone points at the failed render.
+
 | Release | ID | Used for |
 |---|---|---|
 | Hardened trial | `blueback-trial-002` | Operator session, workspace, installation, build cache and evidence |

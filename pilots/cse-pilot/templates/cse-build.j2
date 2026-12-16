@@ -44,10 +44,16 @@ Usage: ./cse-build [login|compute] [ACTION]
                    [--environment COMPILER/LANE] [--reconcretize]
 
 Node context:
+{% if (values.build | default({})).get('hardening', {}).get('scope') == 'closure' %}
+  login      Use for preparation, verification, source fetch and handoff.
+  compute    Install and resume require compute context and current fetch
+             receipts. Enter a site compute allocation before starting.
+{% else %}
   login      Use the reviewed login-node stages, with an executable WORKDIR
              fallback. Supports concretize, fetch, install, and resume.
   compute    Use the reviewed compute-node stages, with a separate executable
              WORKDIR fallback. Supports the same build actions.
+{% endif %}
 
 The context may appear before or after ACTION. A prepared shell inherits its
 context, so commands inside it do not need to repeat login or compute.
@@ -61,7 +67,11 @@ Actions:
   concretize  Create missing locks. With --environment and --reconcretize,
               replace only that environment's lock, retaining a recovery record.
   resume      Continue --environment from its current lock; reuse installed
+{% if (values.build | default({})).get('hardening', {}).get('scope') == 'closure' %}
+              hashes on compute. Module and view refresh remain separate.
+{% else %}
               hashes in either context; keep module/view generation separate.
+{% endif %}
   verify      Verify configuration scopes, all locks, and shared permissions.
               Permission checks do not repair generated entries.
   fetch       Fetch all sources for the locked environments.
@@ -84,8 +94,13 @@ Actions:
 Spack selection:
   auto        Use the recorded checkout when accessible; otherwise follow the
               workspace's recorded shared/local preference (default).
+{% if (values.build | default({})).get('hardening', {}).get('scope') == 'closure' %}
+  shared      Use the existing approved shared CSE checkout.
+  local       Use the approved checkout under $HOME/STACK_TESTING/spack/<version>.
+{% else %}
   shared      Use or provision the recorded shared CSE checkout.
   local       Use or provision $HOME/STACK_TESTING/spack/<version>.
+{% endif %}
 
 Environment selection:
   all         Process both compiler surfaces in their recorded order (default).
@@ -572,8 +587,12 @@ checkpoint_summary() {
   if [ "$lock_count" -eq 0 ]; then
     printf 'Next action: ./cse-build %s concretize\n' "$CSE_NODE_CONTEXT"
   elif [ "$lock_count" -eq "$CSE_ENVIRONMENT_COUNT" ]; then
+{% if (values.build | default({})).get('hardening', {}).get('scope') == 'closure' %}
+    printf 'Verify and fetch on login. After source review, run ./cse-build compute install in an allocation.\n'
+{% else %}
     printf 'Next actions: ./cse-build %s verify, fetch, or install\n' \
       "$CSE_NODE_CONTEXT"
+{% endif %}
   else
     printf 'Next action: ./cse-build %s concretize (only missing locks are created)\n' \
       "$CSE_NODE_CONTEXT"

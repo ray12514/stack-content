@@ -1,5 +1,7 @@
 # Fran Trial 002
 
+**All eight fetch receipts passed?** Start at [Trial 002 fetch and builder handoff](../../pilots/cse-pilot/TRIAL-002-HANDOFF.md). The operator checks access and source warnings first. The receiving builder uses sections 3 and 4.
+
 **Overlay hold at line 71?** Return to [Step 2](#step-2--concretize-and-fetch-on-fran) and run the updated block in full. See [Fran overlay decision](#fran-overlay-decision) for prompt choices.
 
 **Already finished Step 1?** You can [check the shared source cache](#check-the-shared-source-cache) first or go straight to [Step 2 — Concretize and fetch on Fran](#step-2--concretize-and-fetch-on-fran). Use Fran’s direct GitHub access. Blueback is a fallback for blocked package sources.

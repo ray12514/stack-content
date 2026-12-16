@@ -1,5 +1,7 @@
 # Raider Trial 002
 
+**Already verified 8/8 including permissions?** Go to [Trial 002 fetch and builder handoff](../../pilots/cse-pilot/TRIAL-002-HANDOFF.md) and select Raider in section 1.
+
 **All eight locks passed but the group check stopped at line 120?** [Resume Raider after line 120](#resume-raider-after-line-120).
 
 **Stopped at line 105, or at line 79 with `Candidate values changed` during that restart?** [Resume Raider after line 105](#resume-raider-after-line-105).

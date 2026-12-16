@@ -131,6 +131,12 @@ def test_closure_launcher_removes_implicit_fetch_and_provisioning():
     assert "--use-buildcache=never" in install
     assert '[ -e "$SPACK_ROOT" ] || provision_spack' not in text
     assert "--source-only" in text
+    assert "Install and resume require compute context" in text
+    assert "Supports concretize, fetch, install, and resume" not in text
+    assert "verify, fetch, or install" not in text
+    guide = render_text("BUILDER-HANDOFF.md.j2", values=setup)
+    assert "Closure trial handoff" in guide and "login resume" not in guide
+    assert "--use-buildcache=never" in guide
     assert subprocess.run(["bash", "-n"], input=text, text=True, capture_output=True).returncode == 0
 
 
