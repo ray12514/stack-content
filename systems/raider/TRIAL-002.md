@@ -1,5 +1,7 @@
 # Raider Trial 002
 
+**Already confirmed AOCC 4.1.0 with both same-prefix labels?** [Recover the Raider AOCC catalog](#recover-the-raider-aocc-catalog).
+
 **AOCC scope hold?** [Check the active compiler and the saved locks](#check-aocc-on-raider).
 
 **Already have the Step 1 catalog summary?** Go directly to [Step 2](#step-2-verify-providers-and-concretize).
@@ -144,6 +146,55 @@ The [provider checks](solve.py) compare GCC 12.2.1 and AOCC 4.1.0 against the ac
   ( source "$tree/systems/raider/solve.sh" ) 2>&1 | tee -a "$log"
 )
 ```
+
+### Recover the Raider AOCC catalog
+
+**Use this block in place of Step 2** when the diagnostic below reports `old=4.1.0 exact=0 same_prefix=4.1.6,4.2.0`, the module loaded, all three paths matched, all three drivers responded and `product=4.1.0`. Clang 16.0.3 and AOCC 4.1.0 describe different parts of the same compiler banner. The two other catalog labels point to the retained directory. This check makes no assumption about installations elsewhere.
+
+**Copy the single block below** into the same clean Raider login Bash or tmux pane with site defaults. Keep the Step 1 directory, the same `RAIDER_RUN` and any tool overrides. No separate pull, environment activation, module swap, new node probes or rerun of Step 1 is needed. Leave CSE, Conda, virtual environments and Spack inactive.
+
+The [recovery helper](recover-aocc.py) rechecks all four AOCC locks, the active drivers and the product banner. It preserves catalog 002 and replaces only the two conflicting labels at that prefix in a separate profile. It records and excludes site MPI entries tied to those labels without assigning those binaries to another compiler. Both trial MPI lanes still request source builds of Open MPI 4.1.8. Inspector verifies the profile and Composer renders **raider-catalog-003** with the saved node definitions. The hold occurred before a new session or workspace existed, so the trial stays **raider-trial-002**. The helper stops if it finds a conflicting prior attempt.
+
+**At the prompt**, confirm the displayed GCC 12.2.1 and AOCC 4.1.0 paths and module chains against the approved installations. Type `REVIEWED` only if they match. The legacy baseline lacks historical digests. If prompted for a job count, use the approved Raider value. The workflow continues through workspace creation, GCC Core and all eight locks. It stops before source intake, builds and module exposure.
+
+```bash
+(
+  set -eo pipefail
+  umask 077
+  export RAIDER_RUN="${RAIDER_RUN:-$HOME/STACK_TESTING/raider-trial-002}"
+  export RAIDER_PIN=a9161ee6627ece8ea5b13641214a2847effeaedd
+  export RAIDER_AOCC_RECOVERY=1
+  export GIT_TERMINAL_PROMPT=0 GIT_ASKPASS=false PYTHONDONTWRITEBYTECODE=1
+  [[ $RAIDER_RUN = /* && -O $RAIDER_RUN && ! -L $RAIDER_RUN &&
+     -s $RAIDER_RUN/catalog.json && -s $RAIDER_RUN/previous-session &&
+     -z ${SPACK_ENV:-} && -z ${VIRTUAL_ENV:-} && -z ${CONDA_PREFIX:-} ]] ||
+    { echo 'HOLD — check the saved Raider run and clean Bash login.'; exit 1; }
+  guard="$RAIDER_RUN/catalog.running"
+  mkdir "$guard" 2>/dev/null ||
+    { echo 'HOLD — existing guard or no write access. No second run started.'; exit 1; }
+  trap 'rmdir "$guard"' EXIT
+  dir="$RAIDER_RUN/stack-content"
+  tree="$RAIDER_RUN/solve-$RAIDER_PIN"
+  old=$(awk '$1=="stack-content" {print $2}' "$RAIDER_RUN/sources.txt")
+  [[ $old == 822b2c1ca17f30e64f622a4a3c2c6bd88b2c9b52 && $(git -C "$dir" rev-parse HEAD) == "$old" &&
+     -z $(git -C "$dir" status --porcelain --untracked-files=all) && ! -L $tree ]] ||
+    { echo 'HOLD — check the retained Step 1 checkout.'; exit 1; }
+  if ! git -C "$dir" cat-file -e "$RAIDER_PIN^{commit}" 2>/dev/null; then
+    echo 'Getting the pinned Raider solve scripts'
+    git -C "$dir" -c credential.helper= fetch --no-tags \
+      https://github.com/ray12514/stack-content.git refs/heads/codex/cse-trial-closure-restart
+  fi
+  if [[ ! -e $tree ]]; then git -C "$dir" worktree add --detach "$tree" "$RAIDER_PIN"; fi
+  [[ -f $tree/.git && $(git -C "$tree" rev-parse HEAD) == "$RAIDER_PIN" &&
+     -z $(git -C "$tree" status --porcelain --untracked-files=all) ]] ||
+    { echo 'HOLD — check the pinned solve checkout.'; exit 1; }
+  log=$(mktemp "$RAIDER_RUN/solve-run.XXXXXX")
+  printf 'Host %s | private log %s\n' "$HOSTNAME" "$log" | tee "$log"
+  ( source "$tree/systems/raider/solve.sh" ) 2>&1 | tee -a "$log"
+)
+```
+
+**Success** is `raider-trial-002 | raider-catalog-003 | 8/8 verified`. Keep the private log, the printed solve evidence and `$RAIDER_RUN/aocc-410/` with the correction record, profile and receipt. The original Step 1 summary still refers to 002 when rechecked. If interrupted, follow [Step 2 results and recovery](#step-2-results-and-recovery) and repeat **this recovery block** with the original run directory. Do not point `RAIDER_RUN` at its child or retry the original 002 solve.
 
 ### Check AOCC on Raider
 
@@ -291,16 +342,16 @@ PY
 
 - `old` is the provider version from the four previous locks. `exact` counts literal 4.1.0 compiler scopes in the new manifest. `same_prefix` lists new profile versions resolving to the previous installation.
 - `initial` counts matching driver paths before loading anything. `matched` counts matches after the module attempt. `drivers` counts retained executables that answered the version query. `product` comes from an explicit AOCC release in the retained Clang banner. A missing release tag gives `unknown`.
-- If `old=4.1.0`, `exact=0`, all three paths match and `product=4.1.0`, investigate the catalog discovery or naming discrepancy. A matching path alone does not prove the product version. If the product, prefix or chain differs, keep the hold and review the site selection.
+- If `old=4.1.0`, `exact=0`, all three paths match and `product=4.1.0`, check for `same_prefix=4.1.6,4.2.0`. If the module loaded and all three drivers responded with that path match, [recover the Raider AOCC catalog](#recover-the-raider-aocc-catalog). Otherwise keep the hold. A matching path alone does not prove the product version. If the product, prefix or chain differs, keep the hold and review the site selection.
 - Preserve the original catalog and receipt. Do not rename a scope, replace an existing catalog, use a different compiler or retry the unchanged solve to resolve this hold.
 
 ### Step 2 results and recovery
 
 - **`GCC Core seed and lock hardening passed`** means the first checkpoint cleared. Let the [driver](solve.sh) continue automatically. GCC 12.2.1 bootstraps managed GCC 12.5.0. Both GCC and AOCC request their own built Open MPI 4.1.8. The managed GCC root carries explicit flags and the remaining closure rules use Raider's own eight reference locks.
-- **`raider-trial-002 | raider-catalog-002 | 8/8 verified`** is the completion marker. Keep the printed evidence directory, especially `changes.json`, `locks.sha256` and `provenance.json`. Review all changed externals and source requirements before intake. Lock verification alone cannot establish compile or link behavior.
+- **`raider-trial-002 | raider-catalog-002 | 8/8 verified`** is the original completion marker. The AOCC recovery finishes with `raider-trial-002 | raider-catalog-003 | 8/8 verified`. Keep the printed evidence directory, especially `changes.json`, `locks.sha256` and `provenance.json`. Review all changed externals and source requirements before intake. Lock verification alone cannot establish compile or link behavior.
 - **Missing or ambiguous provider, changed prefix, driver mismatch or missing common target** — Stop and compare the printed catalog offers, retained lock evidence and module chain locally. Do not switch to the highest GCC version, replace AOCC with another installation, or use a site MPI as a workaround. Keep paths and logs private. The first hold category and affected compiler are sufficient for triage.
-- **No candidate passed recipe admission** — Use the optional block below to point to the previously admitted local Spack packages checkout, then repeat Step 2. It still must pass the exact Git origin, revision and clean-checkout checks. No package download is required for this check.
-- **Interrupted run** — Check the original tmux host and the latest private `solve-run.*` log. Leave an active guard alone. Once the prior job is confirmed stopped and any failure is resolved, repeat Step 2 to verify the existing session and reuse completed locks. Preserve a partial render without a receipt for review. Do not rerun the catalog launcher or edit locks to clear an error.
+- **No candidate passed recipe admission** — Use the optional block below to point to the previously admitted local Spack packages checkout, then repeat the same solve block (original or AOCC recovery). It still must pass the exact Git origin, revision and clean-checkout checks. No package download is required for this check.
+- **Interrupted run** — Check the original tmux host and the latest private `solve-run.*` log. Leave an active guard alone. Once the prior job is confirmed stopped and any failure is resolved, repeat the same solve block (original or AOCC recovery) to verify the existing session and reuse completed locks. Preserve a partial render without a receipt for review. Do not rerun the catalog launcher or edit locks to clear an error.
 
 ```bash
 read -r -p 'Absolute path of the admitted local Spack package checkout: ' RAIDER_BUILTIN
