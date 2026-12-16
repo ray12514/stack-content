@@ -17,6 +17,8 @@ SCRIPTS = PILOT / "scripts"
 prep = runpy.run_path(str(HERE / "prepare-catalog.py"))
 read, check, sha, digest = (prep[k] for k in ("read", "check", "sha", "digest"))
 TRIAL, RELEASE = prep["TRIAL"], prep["RELEASE"]
+if os.environ.get("RAIDER_SOLVE_CATALOG") == "raider-catalog-003":
+    RELEASE = "raider-catalog-003"
 FAMILIES = {"gcc": "12.2.1", "aocc": "4.1.0"}
 LANGS = {"c", "cxx", "fortran"}
 LANES = ("core", "common", "serial", "mpi-openmpi")
@@ -249,6 +251,11 @@ def main():
     mode = sys.argv[1]
     run = Path(env["RAIDER_RUN"])
     receipt = json.loads((run / "catalog.json").read_bytes())
+    if RELEASE == "raider-catalog-003":
+        check(receipt["supersedes"] == "raider-catalog-002" and
+              receipt["original_receipt"] == sha(run.parent / "catalog.json") and
+              receipt["correction_sha256"] == sha(run / "correction.json") and
+              receipt["source_commit"] == env["RAIDER_PIN"], "AOCC catalog evidence changed")
     catalog = Path(receipt["catalog"])
     base = receipt["baseline"]
     ws = Path(env["BUILD_WORKSPACE"])
@@ -292,6 +299,7 @@ def main():
         save(evidence / "provenance.json", dict(stage="verified-locks", trial=TRIAL, catalog=RELEASE,
              source=env["RAIDER_PIN"], catalog_record=sha(run / "catalog.json"), providers=choices,
              reference_locks=base["locks"], historical_catalog_digest=base["historical_digest"],
+             correction_sha256=receipt.get("correction_sha256"), supersedes=receipt.get("supersedes"),
              recipe=sha(run / "recipe-selection.json"), manifest=sha(ws / "workspace-manifest.yaml"),
              changes=sha(evidence / "changes.json"), locks=locks))
     else:

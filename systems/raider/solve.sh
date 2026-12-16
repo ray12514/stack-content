@@ -16,6 +16,21 @@ helper="$driver/systems/raider/solve.py"
 source "$driver/systems/raider/start.sh"
 [[ $RAIDER_SPACK == pin-checked && -n $CSE_GROUP ]] || fail 'Review the saved Spack pin, solver bootstrap and group.'
 export BASELINE_WORKSPACE="$BUILD_WORKSPACE"
+export RAIDER_SOLVE_CATALOG=raider-catalog-002
+if [[ ${RAIDER_AOCC_RECOVERY:-0} == 1 ]]; then
+  stage 'Verify retained AOCC 4.1.0 and prepare the replacement catalog'
+  correction="$driver/systems/raider/recover-aocc.py"
+  (
+    list=$("$py" -B "$correction" modules)
+    while IFS= read -r item; do
+      if [[ -n $item ]]; then module load "$item"; fi
+    done <<< "$list"
+    "$py" -B "$correction" render
+  )
+  export RAIDER_SOLVE_CATALOG=raider-catalog-003
+  export RAIDER_RUN="$run/aocc-410"
+  run=$RAIDER_RUN
+fi
 stage 'Compare the actual GCC and AOCC edges in the retained locks'
 "$py" -B "$helper" preflight
 for family in gcc aocc; do
@@ -38,7 +53,7 @@ export BB_BUILTIN="${RAIDER_BUILTIN:-}"
 "$py" -B "$helper" session
 session="$WORK_ROOT/operator-sessions/raider/raider-trial-002/activate.sh"
 source "$session"
-[[ $TRIAL_RELEASE == raider-trial-002 && $CATALOG_RELEASE == raider-catalog-002 &&
+[[ $TRIAL_RELEASE == raider-trial-002 && $CATALOG_RELEASE == "$RAIDER_SOLVE_CATALOG" &&
    $BUILD_WORKSPACE == "$CSE_TRIAL_ROOT/restricted/workspaces/raider/initial-conversion-trials/$TRIAL_RELEASE" &&
    $BUILD_WORKSPACE != "$BASELINE_WORKSPACE" && $CONTENT == "$driver" && $CSE_HARDENING_SCOPE == closure ]] ||
   fail 'Unexpected new session.'
@@ -86,4 +101,4 @@ stage 'Concretize missing lanes and verify all eight'
 sha256sum environments/*/*/spack.lock > "$logs/locks.sha256"
 sha256sum -c "$logs/locks.sha256" "$stamp"
 "$py" -B "$helper" finish "$logs"
-echo "raider-trial-002 | raider-catalog-002 | 8/8 verified. Review $logs before source intake. No packages installed."
+echo "raider-trial-002 | $RAIDER_SOLVE_CATALOG | 8/8 verified. Review $logs before source intake. No packages installed."
