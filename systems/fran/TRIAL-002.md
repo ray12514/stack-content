@@ -168,6 +168,8 @@ The check samples the directory and cannot establish package coverage. Step 2 us
 
 ## Step 2 — Concretize and fetch on Fran
 
+**Stopped at line 21 with `Check prefix and drivers for cce@20.0.0`?** Rerun the entire Step 2 block below. It fetches the corrected driver automatically, keeps the previous checkout and logs, and reuses the Step 1 catalog. No manual module loads or cache transfer are needed.
+
 **Run the single block below on the Fran login node.** Use a clean Bash shell in your existing tmux session. Keep the Step 1 directory and any preparation tool overrides. Do not reactivate the old workspace or manually load PrgEnv, MPI or CSE modules. Stop other writers before starting and keep them stopped through the permissions check.
 
 The block retrieves the pinned driver directly from GitHub. It rechecks the saved catalog without probing. Leave the Step 1 checkout at its original revision. No separate pull, generic restart procedure or Blueback staging is needed.
@@ -179,7 +181,7 @@ At the first review, confirm the displayed GCC seed, CCE drivers, Cray MPICH fla
   set -eo pipefail
   umask 077
   export FRAN_RUN="${FRAN_RUN:-$HOME/STACK_TESTING/fran-trial-002}"
-  export FRAN_PIN=a8331eddcb1072b78fdf240132ef6a056f77d80c
+  export FRAN_PIN=f84d629d8b6329625f1741b78e348c0c936caf9a
   export GIT_TERMINAL_PROMPT=0 GIT_ASKPASS=false PYTHONDONTWRITEBYTECODE=1
   [[ $FRAN_RUN = /* && -O $FRAN_RUN && ! -L $FRAN_RUN && $(stat -c %a "$FRAN_RUN") == 700 &&
      -s $FRAN_RUN/catalog.json && -s $FRAN_RUN/previous-session &&
@@ -189,6 +191,11 @@ At the first review, confirm the displayed GCC seed, CCE drivers, Cray MPICH fla
   mkdir "$guard" 2>/dev/null ||
     { echo 'HOLD — existing guard or no write access. No second run started.'; exit 1; }
   trap 'rmdir "$guard"' EXIT
+  # Existing initialized sessions must keep the driver that created them.
+  if [[ -f $FRAN_RUN/trial-session.json ]] &&
+     grep -Eq '"commit"[[:space:]]*:[[:space:]]*"a8331eddcb1072b78fdf240132ef6a056f77d80c"' "$FRAN_RUN/trial-session.json"; then
+    export FRAN_PIN=a8331eddcb1072b78fdf240132ef6a056f77d80c
+  fi
   dir="$FRAN_RUN/stack-content"
   tree="$FRAN_RUN/solve-$FRAN_PIN"
   old=$(awk '$1=="stack-content" {print $2}' "$FRAN_RUN/sources.txt")
@@ -209,6 +216,19 @@ At the first review, confirm the displayed GCC seed, CCE drivers, Cray MPICH fla
   ( source "$tree/systems/fran/solve.sh" ) 2>&1 | tee -a "$log"
 )
 ```
+
+### Read the CCE check
+
+Look for **CCE_CHECK** just before the version banners. The compiler version in the catalog identifies a candidate. The check validates each executable after loading its recorded module chain in a subshell. Only verified entry points are invoked, using their original catalog names.
+
+| Output | Meaning and action |
+|---|---|
+| `local` | The executable resolves inside the selected CCE installation. |
+| `active-pe` | A catalog entry delegates to the matching active Cray PE installation. The CCE module identity, entry name, PE location and wrapper are checked. Continue through the driver banners and review prompt. |
+| `missing`, `broken-link`, `not-executable` or `access-denied` | Check the named language in the local log. Keep the catalog and permissions intact. |
+| `conflict`, `outside-prefix`, `foreign-target` or another hold | The active modules or target could not be tied to this installation. Keep the evidence. Do not substitute another compiler or edit a symlink. |
+
+If blocked, share only the **CCE_CHECK** line and short hold reason. Keep private paths and logs on Fran. An accepted driver check still requires the CCE 20.0.0 version evidence and the retained compiler edges. The [HPE compiler overview](https://cpe.ext.hpe.com/docs/latest/getting_started/CPE-CCE-Overview.html) describes the differences in driver behavior across releases.
 
 ### Check the two milestones
 
