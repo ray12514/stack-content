@@ -1,10 +1,70 @@
 # Raider Trial 002
 
+**Stopped at line 89 with `input_digests`?** [Resume Raider after line 89](#resume-raider-after-line-89).
+
 **Already confirmed AOCC 4.1.0 with both same-prefix labels?** [Recover the Raider AOCC catalog](#recover-the-raider-aocc-catalog).
 
 **AOCC scope hold?** [Check the active compiler and the saved locks](#check-aocc-on-raider).
 
 **Already have the Step 1 catalog summary?** Go directly to [Step 2](#step-2-verify-providers-and-concretize).
+
+## Resume Raider after line 89
+
+**Use this block for `HOLD — Raider workspace: 'input_digests'` after the AOCC correction.** The original driver stamped the rendered workspace before it read the missing manifest field. No solve had started at that point. A reported digest mismatch or changed overlay requires its own review.
+
+**Copy this one block** from a clean Raider login Bash shell or tmux pane. Start in any directory with your usual site defaults. Keep the original `RAIDER_RUN` and any custom tool settings. No manual pull, session activation, earlier step or AOCC diagnostic is needed. The two code pins keep the original session and its verifier separately identifiable.
+
+```bash
+(
+  set -eo pipefail
+  umask 077
+  export RAIDER_RUN="${RAIDER_RUN:-$HOME/STACK_TESTING/raider-trial-002}"
+  export RAIDER_RESUME_PIN=307d813e957be5ac9e0eb70b61b28fec19839a79
+  export RAIDER_PIN=a9161ee6627ece8ea5b13641214a2847effeaedd
+  export RAIDER_AOCC_RECOVERY=1
+  export GIT_TERMINAL_PROMPT=0 GIT_ASKPASS=false PYTHONDONTWRITEBYTECODE=1
+  [[ $RAIDER_RUN = /* && -O $RAIDER_RUN && ! -L $RAIDER_RUN &&
+     -s $RAIDER_RUN/catalog.json && -s $RAIDER_RUN/previous-session &&
+     -z ${SPACK_ENV:-} && -z ${VIRTUAL_ENV:-} && -z ${CONDA_PREFIX:-} ]] ||
+    { echo 'HOLD — check the saved Raider run and clean Bash login.'; exit 1; }
+  saved="$RAIDER_RUN/aocc-410"
+  original="$RAIDER_RUN/solve-$RAIDER_PIN"
+  [[ $(stat -c %a "$RAIDER_RUN") == 700 && ! -L $saved && ! -L $original &&
+     -s $saved/workspace.sha256 && -s $saved/trial-session.json &&
+     -s $saved/catalog.json && -s $saved/correction.json &&
+     -f $original/.git && $(git -C "$original" rev-parse HEAD) == "$RAIDER_PIN" &&
+     -z $(git -C "$original" status --porcelain --untracked-files=all) ]] ||
+    { echo 'HOLD — check the original AOCC solve checkout, session and stamp.'; exit 1; }
+  guard="$RAIDER_RUN/catalog.running"
+  mkdir "$guard" 2>/dev/null ||
+    { echo 'HOLD — existing guard or no write access. No second run started.'; exit 1; }
+  trap 'rmdir "$guard"' EXIT
+  dir="$RAIDER_RUN/stack-content"
+  tree="$RAIDER_RUN/solve-$RAIDER_RESUME_PIN"
+  old=$(awk '$1=="stack-content" {print $2}' "$RAIDER_RUN/sources.txt")
+  [[ $old == 822b2c1ca17f30e64f622a4a3c2c6bd88b2c9b52 && $(git -C "$dir" rev-parse HEAD) == "$old" &&
+     -z $(git -C "$dir" status --porcelain --untracked-files=all) && ! -L $tree ]] ||
+    { echo 'HOLD — check the retained Step 1 checkout.'; exit 1; }
+  if ! git -C "$dir" cat-file -e "$RAIDER_RESUME_PIN^{commit}" 2>/dev/null; then
+    echo 'Getting the Raider workspace verifier'
+    git -C "$dir" -c credential.helper= fetch --no-tags \
+      https://github.com/ray12514/stack-content.git refs/heads/codex/cse-trial-closure-restart
+  fi
+  if [[ ! -e $tree ]]; then git -C "$dir" worktree add --detach "$tree" "$RAIDER_RESUME_PIN"; fi
+  [[ -f $tree/.git && $(git -C "$tree" rev-parse HEAD) == "$RAIDER_RESUME_PIN" &&
+     -z $(git -C "$tree" status --porcelain --untracked-files=all) ]] ||
+    { echo 'HOLD — check the pinned solve checkout.'; exit 1; }
+  log=$(mktemp "$RAIDER_RUN/solve-run.XXXXXX")
+  printf 'Host %s | private log %s\n' "$HOSTNAME" "$log" | tee "$log"
+  ( source "$tree/systems/raider/solve.sh" ) 2>&1 | tee -a "$log"
+)
+```
+
+**What happens next.** The driver rechecks the retained session, catalog 003, compilers, local recipes, hardening inputs and original checksums. The earlier catalog 002 summary may appear during that check. The [verifier](verify-render.py) uses the same recorded Composer and original blueprint to render a temporary private comparison copy. It compares every file with the existing workspace, including all eight environment YAML files, then saves a separate record in `$RAIDER_RUN/aocc-410/render-verification.json`. These are current verification results. The original manifest remains unchanged. Existing malformed or mismatched digests stop the run.
+
+After `separate verification recorded`, let the driver continue through GCC Core and the remaining environments. The final marker is **`raider-trial-002 | raider-catalog-003 | 8/8 verified`**. Keep the evidence directory with the verification record, provenance and lock checksums. There is no package fetch, installation or module publication.
+
+**On interruption**, confirm the earlier process has stopped before repeating this same block. It checks the saved verification record and the original rendered files again. On a mismatch, preserve the workspace, receipt and private log. Do not edit the manifest, remove the checksum file or restart from Step 1.
 
 ## Start on the Raider login node
 
@@ -148,6 +208,8 @@ The [provider checks](solve.py) compare GCC 12.2.1 and AOCC 4.1.0 against the ac
 ```
 
 ### Recover the Raider AOCC catalog
+
+Already stopped at line 89 with `input_digests`? Go to [Resume Raider after line 89](#resume-raider-after-line-89).
 
 **Use this block in place of Step 2** when the diagnostic below reports `old=4.1.0 exact=0 same_prefix=4.1.6,4.2.0`, the module loaded, all three paths matched, all three drivers responded and `product=4.1.0`. Clang 16.0.3 and AOCC 4.1.0 describe different parts of the same compiler banner. The two other catalog labels point to the retained directory. This check makes no assumption about installations elsewhere.
 
