@@ -4,11 +4,11 @@
 
 **Blueback and Raider** use the same **1** block from their respective login nodes. It fetches from the verified locks on that system. Use **2** for any source warnings. The original builder can proceed to **4** after intake review.
 
-The pinned closure launchers reject login-context install and resume. Some already-rendered help and status messages still list both contexts. Use login for intake and handoff. Run installation inside an actual site compute allocation. The context argument selects configuration. It does not submit a job, move your shell or guarantee network isolation.
+**Returning after a disconnect or moving nodes?** Once the owner has completed **1** and intake is clear, go to **4**. For a running build, read **5** before leaving the old node. The same workspace supports both login and compute builds where site rules allow. The context selects staging, does not submit a job and cannot guarantee network isolation.
 
-## 1. Operator check and fetch
+## 1. Enable login and compute builds
 
-In a clean Bash login on the target system, stop other writers to the workspace and shared caches. Run this whole block and enter the **current** system name. Use your original `WORK_ROOT` if it was customized. No repository refresh or solve is needed.
+In a clean Bash login on the target system, stop other writers to the workspace and shared caches. Run this whole block and enter the **current** system name. Use your original `WORK_ROOT` if it was customized. This is a one-time launcher update per existing workspace. It checks out a pinned helper separately and preserves your original checkouts, solve, overlays, and source cache. It does not start an install. Old pinned launcher help may already mention both contexts even though the launcher rejects login installs.
 
 | System | Workspace selection | Action |
 |---|---|---|
@@ -24,7 +24,9 @@ The block compares the eight lock hashes with completed solve evidence, runs own
   umask 077
   stop() { printf 'HOLD — %s\n' "$*" >&2; exit 1; }
   [[ -z ${SPACK_ENV:-} && -z ${CONDA_PREFIX:-} && -z ${VIRTUAL_ENV:-} ]] || stop 'Use a clean login Bash shell.'
-  read -r -p 'Current system (fran, blueback or raider): ' site </dev/tty
+  read -r -p 'Current system (fran, blueback, raider, or fran-refetch for a failed receipt): ' site </dev/tty
+  retry=no
+  if [[ $site == fran-refetch ]]; then site=fran; retry=yes; fi
   case "$site" in fran|blueback|raider) ;; *) stop 'Check the system name.' ;; esac
   release="$site-trial-002"
   session="${WORK_ROOT:-$HOME/STACK_TESTING}/operator-sessions/$site/$release/activate.sh"
@@ -46,7 +48,7 @@ The block compares the eight lock hashes with completed solve evidence, runs own
   [[ -d $BUILD_WORKSPACE && ! -L $BUILD_WORKSPACE && -x $CSE_PYTHON ]] || stop 'Check the verified workspace and preparation Python.'
   cd "$BUILD_WORKSPACE"
   [[ -x ./cse-build && -s workspace-manifest.yaml && -s scripts/workspace-build.py ]] || stop 'Missing workspace files.'
-  grep -Fq 'closure trial installation requires the compute context' cse-build || stop 'Unexpected launcher policy.'
+  grep -Fq 'source_fetch_receipt "$environment" check' cse-build || stop 'Unexpected launcher policy.'
   if [[ $site == raider ]]; then
     locks=(environments/{gcc,aocc}/{core,common,serial,mpi-openmpi}/spack.lock)
   else
@@ -69,10 +71,27 @@ The block compares the eight lock hashes with completed solve evidence, runs own
   printf '%s\n' "$prior" > "$private/solve-evidence"
   echo "System $site | workspace $PWD | group $CSE_GROUP"
   ./cse-build login status > "$private/status.log" 2>&1 || { tail -n 12 "$private/status.log"; stop 'Check status.log.'; }
-  if [[ $site != fran ]]; then
+  if [[ $site != fran || $retry == yes ]]; then
     ./cse-build login verify 2>&1 | tee "$private/before-fetch.log"
     ./cse-build login fetch 2>&1 | tee "$private/fetch.log"
   fi
+  pin=278bb12a76d9bb153474e0c02c1cb7f33fc19ae8
+  dir="$WORK_ROOT/context-controls-$pin"
+  export GIT_TERMINAL_PROMPT=0 GIT_ASKPASS=false PYTHONDONTWRITEBYTECODE=1
+  if [[ ! -e $dir && ! -L $dir ]]; then
+    echo 'Getting pinned launcher controls from public stack-content'
+    git -c credential.helper= clone --no-checkout --single-branch --branch codex/cse-trial-closure-restart \
+      https://github.com/ray12514/stack-content.git "$dir"
+    git -C "$dir" checkout --detach "$pin"
+  fi
+  [[ -O $dir && ! -L $dir && -d $dir/.git && ! -L $dir/.git ]] || stop 'Check the separate controls checkout.'
+  actual=$(git -C "$dir" rev-parse HEAD)
+  changes=$(git -C "$dir" status --porcelain --untracked-files=all)
+  [[ $actual == "$pin" && -z $changes ]] || stop 'Keep changed checkout for review. Use the exact pinned controls.'
+  echo "Controls commit $pin" | tee "$private/context-update.log"
+  "$CSE_PYTHON" -B "$dir/pilots/cse-pilot/scripts/enable-trial-build-contexts.py" \
+    --workspace "$PWD" --evidence "$prior" --apply 2>&1 | tee -a "$private/context-update.log"
+  grep -Fxq 'readonly CSE_CLOSURE_BUILD_CONTEXTS="login compute"' cse-build || stop 'Launcher admission failed.'
   echo 'Checking shared permissions with all other writers stopped'
   ./cse-build login permissions 2>&1 | tee "$private/permissions.log"
   ./cse-build login verify 2>&1 | tee "$private/verify.log"
@@ -94,6 +113,7 @@ The block compares the eight lock hashes with completed solve evidence, runs own
   done
   sha256sum -c "$private/locks.sha256" >/dev/null
   if (( warnings )); then echo "REVIEW — check the private *.warnings files and the source intake records before installation."; fi
+  echo "Contexts enabled: login and compute"
   echo "CHECKED $release | 8/8 locks unchanged | 8/8 fetch receipts | VCS warning lanes=$warnings"
   echo "Shared workspace $PWD"
   echo "Builder group $CSE_GROUP"
@@ -105,7 +125,8 @@ Expect **8/8 locks unchanged** and **8/8 fetch receipts**. A failed check stops 
 
 - **Missing or changed solve evidence** — Verify the selected session and original completed run. Preserve both Blueback renders. Do not generate new locks to repair this check.
 - **Permissions error** — The affected owner runs `./cse-build login permissions` from the verified shared workspace with writers stopped. Repeat **1**. Do not change ownership, open private directories or run a recursive chmod.
-- **Failed source intake** — Inspect the first failure in the private log. For Fran, use [Step 2 on Fran](../../systems/fran/TRIAL-002.md#step-2--concretize-and-fetch-on-fran) to repeat a failed fetch after resolving the origin or mirror issue. For the other systems repeat **1**. Existing source caches remain in place.
+- **Failed source intake** — Inspect the first failure in the private log. After correcting the origin or mirror issue repeat **1**. Select `fran-refetch` for Fran or the current system name for the other sites. Existing source caches remain in place.
+- **Launcher hold** — Inspect `context-update.log` in the printed private directory. The original owner must run the update between operations. The prior launcher, digest change and transaction record stay in the restricted workspace under `.cse-control-refresh`. Retain the original independent render proof. After the change use this handoff for retries. Earlier solve steps expect the original launcher and can flag the intentional change.
 
 ## 2. Review the VCS archive warning
 
@@ -147,45 +168,105 @@ Use your own account and a clean login Bash shell. Do not source the operator's 
   [[ $ws = /*/restricted/workspaces/fran/initial-conversion-trials/fran-trial-002 && ! -L $ws ]] || exit 1
   cd "$ws"
   [[ -x ./cse-build && -r workspace-manifest.yaml && -w . ]] || { echo 'Check shared group access.'; exit 1; }
+  grep -Fxq 'readonly CSE_CLOSURE_BUILD_CONTEXTS="login compute"' cse-build || { echo 'Owner must finish section 1.'; exit 1; }
   ./cse-build login status
   ./cse-build login verify
   for lane in {gcc,cce}/{core,common,serial,mpi-cray-mpich}; do
     [[ -s environments/$lane/spack.lock && -r .cse-source-fetch/$lane/receipt.json &&
        -r .cse-source-fetch/$lane/fetch.log ]] || { echo "Check access for $lane"; exit 1; }
   done
-  echo 'Fran receiving account passed login checks. Confirm source clearance and allocation before install.'
+  echo 'Fran receiving account passed login checks. Confirm source clearance and permitted node before install.'
 )
 ```
 
 If login status reports a missing runtime, an inaccessible builtin repository or Git ownership trouble, stop before requesting the build. Check the recorded paths in the shared workspace with the operator. Use the site's approved tool admission procedure. Avoid broad Git trust overrides or sharing personal state. New access or group membership may require a fresh login.
 
-## 4. Build inside a compute allocation
+## 4. Start or continue a build
 
-Once the operator has cleared source intake and the builder has passed login verification, start an approved allocation with the site's usual scheduler procedure. Enter a compute node, confirm the hostname belongs to the allocation and use a clean Bash shell. The block checks for Slurm or PBS job context. A job ID by itself cannot confirm which host you are on.
+Use a clean Bash shell on the node where you want to run, with the same absolute workspace from **1**. Only one builder may write at a time. Confirm source clearance in **2**, group access, and site limits including the configured parallelism in `env/setup-build-env.sh`. Use **login** only where the workload is allowed. For **compute**, enter the actual allocated node first and check the hostname. A scheduler job ID alone does not establish the host.
 
-Use one builder for the shared workspace at a time. The default installation checks the selected source receipts before building, processes all eight environments in order and regenerates views and package modules. It does not publicly expose the stack.
+| What you want | Context | Action | Environment |
+|---|---|---|---|
+| Build all eight, or continue after any completed lane | login or compute | all | No prompt |
+| Stop after GCC Core for a planned move | login | one | gcc/core |
+| Finish everything after moving to compute, even if unsure where you stopped | compute | all | No prompt |
+| Retry one interrupted lane, including on login | login or compute | resume | Exact compiler/lane from the log, e.g. gcc/core |
+
+Copy the same block on either node. It checks the workspace, verifies the locks and records a private log. **all** and **one** use install, which refreshes restricted views and modules. **resume** continues one locked lane and then runs the separate modules action only after success. These actions do not publish modules.
 
 ```bash
 (
   set -eo pipefail
   umask 077
+  stop() { printf 'HOLD — %s\n' "$*" >&2; exit 1; }
+  [[ -z ${SPACK_ENV:-} && -z ${CONDA_PREFIX:-} && -z ${VIRTUAL_ENV:-} ]] || stop 'Start a clean Bash shell.'
+  [[ ${WORKDIR:-} = /* && -d $WORKDIR && -w $WORKDIR && -x $WORKDIR ]] || stop 'Check your own WORKDIR.'
   hostname
+  read -r -p 'Node you are on (login or compute): ' ctx </dev/tty
+  case "$ctx" in
+    login) ;;
+    compute) [[ -n ${SLURM_JOB_ID:-} || -n ${PBS_JOBID:-} ]] || stop 'Enter the allocated compute node first.' ;;
+    *) stop 'Choose login or compute.' ;;
+  esac
   read -r -p 'Absolute verified workspace printed by the operator: ' ws </dev/tty
   case "$ws" in
     /*/restricted/workspaces/fran/initial-conversion-trials/fran-trial-002) site=fran ;;
     /*/restricted/workspaces/blueback/initial-conversion-trials/seed-recovery/blueback-trial-002) site=blueback ;;
     /*/restricted/workspaces/raider/initial-conversion-trials/raider-trial-002) site=raider ;;
-    *) echo 'HOLD — unexpected workspace.'; exit 1 ;;
+    *) stop 'Unexpected workspace.' ;;
   esac
-  [[ ! -L $ws && -w $ws && -x $ws/cse-build ]] || exit 1
-  [[ -n ${SLURM_JOB_ID:-} || -n ${PBS_JOBID:-} ]] || { echo 'HOLD — enter your compute allocation.'; exit 1; }
+  [[ ! -L $ws && -w $ws && -x $ws/cse-build ]] || stop 'Check the shared workspace and builder group.'
   cd "$ws"
-  log=$(mktemp "${WORKDIR:?}/$site-trial-002-install.XXXXXX")
-  echo "Private install log $log"
-  ./cse-build compute verify
-  ./cse-build compute install 2>&1 | tee "$log"
-  ./cse-build compute status
+  grep -Fxq 'readonly CSE_CLOSURE_BUILD_CONTEXTS="login compute"' cse-build || stop 'Owner must finish section 1.'
+  read -r -p 'Action (all, one or resume): ' choice </dev/tty
+  lane=all
+  case "$choice" in
+    all) ;;
+    one|resume)
+      read -r -p 'Exact compiler/lane, e.g. gcc/core: ' lane </dev/tty
+      [[ $lane =~ ^(gcc|cce|aocc)/(core|common|serial|mpi-cray-mpich|mpi-openmpi)$ &&
+         -s environments/$lane/spack.lock ]] || stop 'Use a recorded compiler/lane with an existing lock.'
+      ;;
+    *) stop 'Choose all, one or resume.' ;;
+  esac
+  log=$(mktemp "$WORKDIR/$site-trial-002-$ctx-$choice.XXXXXX")
+  echo "Private build log $log"
+  run_cse() { ./cse-build "$ctx" "$@" 2>&1 | tee -a "$log"; }
+  printf 'host=%s context=%s action=%s lane=%s\n' "$(hostname)" "$ctx" "$choice" "${lane:-all}" | tee -a "$log"
+  run_cse verify
+  case "$choice" in
+    all) run_cse install ;;
+    one) run_cse install --environment "$lane" ;;
+    resume)
+      run_cse resume --environment "$lane"
+      run_cse modules --environment "$lane"
+      ;;
+  esac
+  run_cse status
+  echo "Finished $choice on $ctx. Private log $log"
 )
 ```
 
-If a missing source or bootstrap dependency appears, stop and return to login intake. Preserve the install log and working locks. For an interrupted unchanged build, repeat **4** with the same verified workspace after resolving the cause. Installed matching hashes can be reused. Any lock or recipe change requires renewed verification and source intake. Before handing back to a different builder, stop writers and repeat the owner permissions and verification pass. Keep restricted module review, two-node MPI tests, SBOM and release approval separate from installation.
+## 5. Move a running build from login to compute
+
+1. Prefer a lane boundary. Run **4** with **login → one → gcc/core** and wait for it to return. To interrupt a foreground build instead, press **Ctrl+C once** in the shell running it. Wait for the command to exit and check that Spack and its workers have stopped. Detaching tmux or pressing Ctrl+Z leaves work running or suspended. If disconnected, check the original host and job before starting a second writer. Never delete a lock to force entry.
+2. Keep the private log and note the active compiler/lane. With all writers stopped, run the following block as the builder who wrote the files. Use the same workspace as before. If a teammate takes over on Fran, have them repeat **3** under their own account.
+
+```bash
+(
+  set -eo pipefail
+  read -r -p 'Absolute verified workspace from section 1: ' ws </dev/tty
+  [[ $ws = /*/restricted/workspaces/*/initial-conversion-trials/*-trial-002 && ! -L $ws ]] || exit 1
+  cd "$ws"
+  grep -Fxq 'readonly CSE_CLOSURE_BUILD_CONTEXTS="login compute"' cse-build || exit 1
+  ./cse-build login permissions
+  ./cse-build login verify
+  ./cse-build login status
+)
+```
+
+3. Enter the compute allocation in a clean shell. Repeat **4** with **compute → all** for the whole stack. To finish a specific interrupted lane first, choose **compute → resume** and enter its exact name, then **compute → all** for the remaining work. Use **login → resume** to stay on login instead.
+
+Installed matching hashes are reused. The interrupted package may start over. Staging is per builder and context. Leave stages in place and keep the same locks, source cache and install tree. No checkpoint of a live compiler process is transferred.
+
+If any check fails, keep the logs. For missing sources return to **1** and **2**. For permission errors have the affected owner reconcile with writers stopped. A changed lock, recipe or failed recovery check requires review before continuing. Do not force a solve to move nodes. Review restricted modules, perform the two-node MPI tests, and complete SBOM and release approvals separately.

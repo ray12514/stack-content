@@ -1,6 +1,6 @@
 # Fran Trial 002
 
-**All eight fetch receipts passed?** Start at [Trial 002 fetch and builder handoff](../../pilots/cse-pilot/TRIAL-002-HANDOFF.md). The operator checks access and source warnings first. The receiving builder uses sections 3 and 4.
+**All eight fetch receipts passed?** Start at [Trial 002 fetch and builder handoff](../../pilots/cse-pilot/TRIAL-002-HANDOFF.md). The original owner runs **1. Enable login and compute builds** once and reviews source warnings in **2**. The receiving builder uses **3** and **4**. For a login-to-compute move, use **5**. After the launcher update use the handoff for retries. Step 2 checks the original render.
 
 **Overlay hold at line 71?** Return to [Step 2](#step-2--concretize-and-fetch-on-fran) and run the updated block in full. See [Fran overlay decision](#fran-overlay-decision) for prompt choices.
 
@@ -280,7 +280,7 @@ If blocked, share only the **CCE_CHECK** line and short hold reason. Keep privat
 1. **8/8 verified** means the new GCC and CCE Core, Common, Serial and MPI locks passed. The driver uses the retained GCC seed to build GCC 12.5.0, checks CCE 20.0.0 and the compiler-specific Cray MPICH 9.0.1 scopes, verifies closure hardening and Miniforge 26.9.4-1, and checks both CCE Serial HDF5 chains. It runs the group handoff with the owning builder before final lock verification.
 2. **SUMMARY fran-trial-002 locks=8/8 fetch_receipts=8/8 installed=no** means CSE Build completed login fetch for every lane and checked each receipt against the current inputs, cache path and fetch log. It reuses Fran’s configured shared source cache and requests missing locked sources. It leaves package versions pinned. The receipts record the fetch checkpoint. They cannot guarantee that every upstream build script will work offline.
 
-Stop at the second milestone. The next phase runs on compute nodes. Module publication and two-node MPI tests come later.
+Stop at the second milestone. Continue with [Trial 002 fetch and builder handoff](../../pilots/cse-pilot/TRIAL-002-HANDOFF.md) for login or compute builds where permitted. Module publication and two-node MPI tests come later.
 
 ### Retry after a hold
 
