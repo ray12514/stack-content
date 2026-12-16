@@ -1,5 +1,7 @@
 # Raider Trial 002
 
+**GCC Core finished and permissions stopped at line 105?** [Resume Raider after line 105](#resume-raider-after-line-105).
+
 **Stopped at line 89 with `input_digests`?** [Resume Raider after line 89](#resume-raider-after-line-89).
 
 **Already confirmed AOCC 4.1.0 with both same-prefix labels?** [Recover the Raider AOCC catalog](#recover-the-raider-aocc-catalog).
@@ -8,7 +10,71 @@
 
 **Already have the Step 1 catalog summary?** Go directly to [Step 2](#step-2-verify-providers-and-concretize).
 
+## Resume Raider after line 105
+
+**Use this after `Concretized gcc/core` followed by `chmod: follow_symlinks unavailable on this platform` and a line 105 hold.** The solve wrote a lock before the output permission step failed. The first solve in a new lane compares against an empty prior lock. Zero retained hashes in that message says nothing about hardening or reuse across trials.
+
+**Copy only the following block.** Use your clean Raider login Bash or tmux pane. Leave the saved run, checkout, logs, private action receipt and workspace in place. Use your original tool overrides and `RAIDER_RUN` if customized. No other writer should be using this workspace. No earlier step, manual permission change, module load or separate pull is needed.
+
+```bash
+(
+  set -eo pipefail
+  umask 077
+  export RAIDER_RUN="${RAIDER_RUN:-$HOME/STACK_TESTING/raider-trial-002}"
+  export RAIDER_PERMISSION_PIN=545ce8c02ecf3314c8a0eb55a4135a9a3558841a
+  export RAIDER_RESUME_PIN=307d813e957be5ac9e0eb70b61b28fec19839a79
+  export RAIDER_PIN=a9161ee6627ece8ea5b13641214a2847effeaedd
+  export RAIDER_AOCC_RECOVERY=1
+  export GIT_TERMINAL_PROMPT=0 GIT_ASKPASS=false PYTHONDONTWRITEBYTECODE=1
+  [[ $RAIDER_RUN = /* && -O $RAIDER_RUN && ! -L $RAIDER_RUN &&
+     -s $RAIDER_RUN/catalog.json && -s $RAIDER_RUN/previous-session &&
+     -z ${SPACK_ENV:-} && -z ${VIRTUAL_ENV:-} && -z ${CONDA_PREFIX:-} ]] ||
+    { echo 'HOLD — check the saved Raider run and clean Bash login.'; exit 1; }
+  saved="$RAIDER_RUN/aocc-410"
+  original="$RAIDER_RUN/solve-$RAIDER_PIN"
+  [[ $(stat -c %a "$RAIDER_RUN") == 700 && ! -L $saved && ! -L $original &&
+     -s $saved/render-verification.json && ! -L $saved/render-verification.json &&
+     -s $saved/workspace.sha256 && -s $saved/trial-session.json &&
+     -s $saved/catalog.json && -s $saved/correction.json &&
+     -f $original/.git && $(git -C "$original" rev-parse HEAD) == "$RAIDER_PIN" &&
+     -z $(git -C "$original" status --porcelain --untracked-files=all) ]] ||
+    { echo 'HOLD — check the original AOCC solve checkout, session and stamp.'; exit 1; }
+  guard="$RAIDER_RUN/catalog.running"
+  mkdir "$guard" 2>/dev/null ||
+    { echo 'HOLD — existing guard or no write access. No second run started.'; exit 1; }
+  trap 'rmdir "$guard"' EXIT
+  dir="$RAIDER_RUN/stack-content"
+  tree="$RAIDER_RUN/solve-$RAIDER_PERMISSION_PIN"
+  old=$(awk '$1=="stack-content" {print $2}' "$RAIDER_RUN/sources.txt")
+  [[ $old == 822b2c1ca17f30e64f622a4a3c2c6bd88b2c9b52 && $(git -C "$dir" rev-parse HEAD) == "$old" &&
+     -z $(git -C "$dir" status --porcelain --untracked-files=all) && ! -L $tree ]] ||
+    { echo 'HOLD — check the retained Step 1 checkout.'; exit 1; }
+  if ! git -C "$dir" cat-file -e "$RAIDER_PERMISSION_PIN^{commit}" 2>/dev/null; then
+    echo 'Getting the Raider permission repair'
+    git -C "$dir" -c credential.helper= fetch --no-tags \
+      https://github.com/ray12514/stack-content.git refs/heads/codex/cse-trial-closure-restart
+  fi
+  if [[ ! -e $tree ]]; then git -C "$dir" worktree add --detach "$tree" "$RAIDER_PERMISSION_PIN"; fi
+  [[ -f $tree/.git && $(git -C "$tree" rev-parse HEAD) == "$RAIDER_PERMISSION_PIN" &&
+     -z $(git -C "$tree" status --porcelain --untracked-files=all) ]] ||
+    { echo 'HOLD — check the pinned solve checkout.'; exit 1; }
+  log=$(mktemp "$RAIDER_RUN/solve-run.XXXXXX")
+  printf 'Host %s | private log %s\n' "$HOSTNAME" "$log" | tee "$log"
+  ( source "$tree/systems/raider/solve.sh" ) 2>&1 | tee -a "$log"
+)
+```
+
+**Expected progress**
+
+1. `GCC Core lock matches its completed solve` confirms the lock checksum against the CSE Build journal. The [repair](repair-permissions.py) uses the saved output receipt to repair and verify the recorded action outputs, including the Core lock. It preserves the original verification record and replaces only the permission helper in the rendered workspace. The new helper opens entries without following symlinks and checks file identity before changing group or mode.
+2. `Keeping existing lock: gcc/core` means CSE Build reused the lock. Wait for `GCC Core seed and lock hardening passed` before treating the first environment as verified. The driver then concretizes missing lanes and checks all eight.
+3. **`raider-trial-002 | raider-catalog-003 | 8/8 verified`** is the completion marker. No package fetch, installation or module publication follows. Retain the evidence directory with the original render record, permission change, provenance and lock checksums.
+
+**If interrupted**, use this same block after confirming no prior process is active. An absent or changed lock, unrecognized helper, missing output receipt, failed permission check or failed hardening check must be resolved before proceeding. Keep the first hold message and the original evidence. Do not force a solve, edit the manifest or recursively change permissions.
+
 ## Resume Raider after line 89
+
+If GCC Core already finished and output permissions failed at line 105, use [Resume Raider after line 105](#resume-raider-after-line-105) instead.
 
 **Use this block for `HOLD — Raider workspace: 'input_digests'` after the AOCC correction.** The original driver stamped the rendered workspace before it read the missing manifest field. No solve had started at that point. A reported digest mismatch or changed overlay requires its own review.
 
