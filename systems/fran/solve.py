@@ -5,6 +5,7 @@ from pathlib import Path
 import re
 import runpy
 import shlex
+import shutil
 import subprocess
 import sys
 import tempfile
@@ -30,6 +31,72 @@ def save(path, data):
         prep["write"](path, data)
 
 
+CCE_NAMES = {"c": "craycc", "cxx": "crayCC", "fortran": "crayftn"}
+PE_NAMES = {"c": "cc", "cxx": "CC", "fortran": "ftn"}
+
+
+def driver_status(prefix, lang, driver, family, active):
+    """Check the catalog entry point before following a possible Cray PE link."""
+    if not isinstance(driver, str) or not driver:
+        return "missing-entry"
+    path = Path(driver)
+    if not path.is_absolute() or ".." in path.parts:
+        return "invalid-path"
+    try:
+        resolved = path.resolve(strict=True)
+    except FileNotFoundError:
+        return "broken-link" if path.is_symlink() else "missing"
+    except PermissionError:
+        return "access-denied"
+    except (OSError, RuntimeError):
+        return "unresolved"
+    if not resolved.is_file() or not os.access(path, os.X_OK):
+        return "not-executable"
+    if prefix in resolved.parents:
+        return "local"
+    if family != "cce" or not active or path.name != CCE_NAMES[lang]:
+        return "outside-prefix"
+    # Only the catalog's own bin entry may delegate to this loaded PE.
+    # Do not substitute a PATH compiler, change the catalog or invoke the target directly.
+    if path.parent.name != "bin" or path.parent.parent.resolve() != prefix:
+        return "outside-prefix"
+    wrapper = shutil.which(PE_NAMES[lang])
+    if not wrapper or not Path(wrapper).is_absolute():
+        return "no-pe-wrapper"
+    pe = Path(wrapper).resolve(strict=True)
+    if (prefix.parent.name != "cce" or prefix.name != "20.0.0" or
+            prefix.parent.parent / "craype" not in pe.parents or pe.parent.name != "bin"):
+        return "unverified-pe"
+    if resolved.parent != pe.parent:
+        return "foreign-target"
+    if not resolved.samefile(pe) and resolved.name != CCE_NAMES[lang]:
+        return "unexpected-pe-target"
+    command = shutil.which(CCE_NAMES[lang])
+    if command and not path.samefile(command):
+        return "path-conflict"
+    return "active-pe"
+
+
+def validate_drivers(choice, family):
+    prefix = Path(choice["prefix"])
+    state = "ok" if prefix.is_absolute() and prefix.is_dir() else "missing"
+    module = "unset"
+    if family == "cce":
+        exported = os.environ.get("CRAY_PE_CCE_PREFIX")
+        if exported:
+            module = "match" if Path(exported).is_absolute() and Path(exported).resolve() == prefix else "conflict"
+        elif "cce/20.0.0" in choice["modules"] and "cce/20.0.0" in os.environ.get("LOADEDMODULES", "").split(":"):
+            module = "version"
+    statuses = {k: driver_status(prefix, k, choice["drivers"].get(k), family,
+                                 module in ("match", "version")) for k in sorted(LANGS)}
+    summary = " ".join(f"{key}={value}" for key, value in statuses.items())
+    print(f"{family.upper()}_CHECK prefix={state} module={module} {summary}", flush=True)
+    check(state == "ok" and module != "conflict" and
+          all(v in ("local", "active-pe") for v in statuses.values()),
+          f"Check {family.upper()}_CHECK above. No unverified compiler was invoked.")
+    return statuses
+
+
 def resolved_provider(catalog, family, version):
     manifest = read(catalog / "manifest.yaml")
     offers = [s for s in manifest["scopes"] if s["kind"] == "compiler" and s["name"] == family]
@@ -45,12 +112,14 @@ def resolved_provider(catalog, family, version):
     prefix = Path(item["prefix"])
     modules = item.get("modules") or []
     drivers = item["extra_attributes"]["compilers"]
-    check(prefix.is_absolute() and prefix.is_dir() and all(
-        Path(drivers[k]).is_absolute() and prefix.resolve() in Path(drivers[k]).resolve().parents
-        and os.access(drivers[k], os.X_OK) for k in LANGS), "Check prefix and drivers for " + key)
+    check(prefix.is_absolute(), "Non-absolute installation prefix for " + key)
+    check(isinstance(drivers, dict), "Missing driver mapping for " + key)
     check(all(re.fullmatch(r"[a-zA-Z0-9][a-zA-Z0-9+._/@:-]*", m) for m in modules),
           "Review module list for " + key)
-    return dict(spec=key, prefix=str(prefix.resolve()), modules=modules, drivers=drivers)
+    choice = dict(spec=key, prefix=str(prefix.resolve()), modules=modules, drivers=drivers)
+    if family == "gcc":
+        validate_drivers(choice, family)
+    return choice
 
 
 def provider_edges(lock, family, selected):
@@ -182,12 +251,16 @@ def preflight(run, receipt, ws, catalog):
 
 
 def check_drivers(choice, family):
+    validate_drivers(choice, family)
     banners = []
     for lang in sorted(LANGS):
         driver = choice["drivers"][lang]
         option = "-dumpfullversion" if family == "gcc" else "--version"
-        response = subprocess.run([driver, option], stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
-                                  text=True, timeout=20, check=True).stdout.strip()
+        try:
+            response = subprocess.run([driver, option], stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
+                                      text=True, timeout=20, check=True).stdout.strip()
+        except (OSError, subprocess.SubprocessError) as error:
+            raise ValueError(f"{family.upper()}_CHECK {lang}=version-query-failed") from error
         print(lang, driver, response.splitlines()[0] if response else "no version")
         if family == "gcc":
             version = choice["spec"].split("@")[1]

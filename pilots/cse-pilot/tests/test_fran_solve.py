@@ -176,3 +176,72 @@ def test_fetch_retry_skips_concretization_and_stops_on_failure(tmp_path):
     result = subprocess.run(["bash", "-c", command], cwd=tmp_path, check=True, capture_output=True, text=True)
     assert "fetch_receipts=8/8" in result.stdout
     assert (tmp_path / "actions").read_text().splitlines() == ["login verify", "login fetch"] * 2
+
+
+def cray_drivers(tmp_path, monkeypatch):
+    prefix = tmp_path / "pe/cce/20.0.0"
+    pe = tmp_path / "pe/craype/2.7.35/bin"
+    pe.mkdir(parents=True)
+    directory = prefix / "bin"
+    directory.mkdir(parents=True)
+    drivers = {}
+    for lang, name in R["CCE_NAMES"].items():
+        path = directory / name
+        wrapper = pe / R["PE_NAMES"][lang]
+        wrapper.write_text("#!/bin/sh\necho 'Cray clang version 20.0.0'\n")
+        wrapper.chmod(0o755)
+        if lang != "fortran":
+            # A case-folding test volume may share the two entry points.
+            if not path.is_symlink():
+                path.symlink_to(wrapper)
+        else:
+            path.write_text("#!/bin/sh\necho 'Cray Fortran : Version 20.0.0'\n")
+            path.chmod(0o755)
+        drivers[lang] = str(path)
+    monkeypatch.setenv("CRAY_PE_CCE_PREFIX", str(prefix))
+    monkeypatch.setenv("PATH", str(directory) + ":" + str(pe))
+    return dict(spec="cce@20.0.0", prefix=str(prefix), drivers=drivers, modules=["cce/20.0.0"])
+
+
+def test_accept_loaded_pe_links_and_report_language(tmp_path, monkeypatch, capsys):
+    choice = cray_drivers(tmp_path, monkeypatch)
+    R["check_drivers"](choice, "cce")
+    assert "c=active-pe cxx=active-pe fortran=local" in capsys.readouterr().out
+    monkeypatch.delenv("CRAY_PE_CCE_PREFIX")
+    monkeypatch.setenv("LOADEDMODULES", "PrgEnv-cray:cce/20.0.0")
+    R["check_drivers"](choice, "cce")
+
+
+@pytest.mark.parametrize("failure", ["missing", "broken-link", "foreign-target", "not-executable",
+                                    "conflict", "no-pe-wrapper", "outside-prefix", "unexpected-pe-target"])
+def test_bad_cce_driver_holds_before_execution(tmp_path, monkeypatch, capsys, failure):
+    choice = cray_drivers(tmp_path, monkeypatch)
+    driver = Path(choice["drivers"]["cxx"])
+    if failure == "missing":
+        driver.unlink()
+    elif failure == "not-executable":
+        driver.resolve().chmod(0o600)
+    elif failure == "conflict":
+        monkeypatch.setenv("CRAY_PE_CCE_PREFIX", str(tmp_path / "other"))
+    elif failure == "no-pe-wrapper":
+        monkeypatch.setenv("PATH", str(driver.parent))
+    elif failure == "outside-prefix":
+        monkeypatch.delenv("CRAY_PE_CCE_PREFIX")
+        monkeypatch.delenv("LOADEDMODULES", raising=False)
+    else:
+        target = (driver.resolve().parent if failure == "unexpected-pe-target" else tmp_path) / "unrelated"
+        if failure != "broken-link":
+            target.write_text("#!/bin/sh\nexit 1\n")
+            target.chmod(0o755)
+        driver.unlink()
+        driver.symlink_to(target)
+    monkeypatch.setattr(subprocess, "run", lambda *a, **k: pytest.fail("unverified invocation"))
+    with pytest.raises(ValueError, match="CCE_CHECK"):
+        R["check_drivers"](choice, "cce")
+    assert "=" + failure in capsys.readouterr().out
+
+
+def test_preserve_gcc_containment(tmp_path, monkeypatch):
+    choice = cray_drivers(tmp_path, monkeypatch)
+    with pytest.raises(ValueError, match="GCC_CHECK"):
+        R["validate_drivers"](choice, "gcc")
