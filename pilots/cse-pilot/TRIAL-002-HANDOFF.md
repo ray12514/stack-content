@@ -1,6 +1,6 @@
 # Trial 002 fetch and builder handoff
 
-**Fran** has completed login fetch. Run **1** as the original builder before handing it off. Check the reported source warning in **2**. Your teammate runs **3**, then **4** after source clearance.
+**Fran** has completed login fetch. **Foundation correction** — even if you already enabled both contexts, run **1** again as the original owner when the workspace is idle. Review [the module map](FOUNDATION-AND-MODULES.md) first if either Core is installed. Check the reported source warning in **2**. Your teammate runs **3**, then **4** after source clearance.
 
 **Blueback and Raider** use the same **1** block from their respective login nodes. It fetches from the verified locks on that system. Use **2** for any source warnings. The original builder can proceed to **4** after intake review.
 
@@ -8,13 +8,15 @@
 
 ## 1. Enable login and compute builds
 
-In a clean Bash login on the target system, stop other writers to the workspace and shared caches. Run this whole block and enter the **current** system name. Use your original `WORK_ROOT` if it was customized. This is a one-time launcher update per existing workspace. It checks out a pinned helper separately and preserves your original checkouts, solve, overlays, and source cache. It does not start an install. Old pinned launcher help may already mention both contexts even though the launcher rejects login installs.
+In a clean Bash login on the target system, stop other writers to the workspace and shared caches. Run this whole block and enter the **current** system name. Use your original `WORK_ROOT` if it was customized. Wait for a lane boundary and finish any interrupted resume or overlay recovery first. This updates the launcher and removes only the package-name projection from the two Core Foundation views. Use the new controls checkout even if you still have the earlier one. It checks out a pinned helper separately and preserves your original checkouts, solve, overlays, and source cache. It does not start an install. Old pinned launcher help may already mention both contexts even though the launcher rejects login installs.
 
 | System | Workspace selection | Action |
 |---|---|---|
-| Fran | Existing Fran Trial 002 | Check all eight receipts without another fetch. |
-| Blueback | Verified `seed-recovery/blueback-trial-002` | Disregard the failed workspace pointed to by the original session. Verify recovery evidence and fetch all eight. |
-| Raider | Verified Raider Trial 002 | Keep the recorded catalog and permissions correction. Fetch all eight. |
+| Fran | Existing Fran Trial 002 | Keep valid receipts. Expect two Core fetches after changing both manifests. |
+| Blueback | Verified `seed-recovery/blueback-trial-002` | Disregard the failed workspace pointed to by the original session. Verify recovery evidence and fill missing receipts. |
+| Raider | Verified Raider Trial 002 | Keep the recorded catalog and permissions correction. Fill missing receipts. |
+
+Wheat uses the same shared templates on a new render. Use this block there only after a verified Trial 002 session with eight locks, independent render proof and an OpenMPI lane exists. No Wheat solve is implied.
 
 The block compares the eight lock hashes with completed solve evidence, runs owner permissions and verification, then rechecks fetch receipts against the current locks, inputs, cache path and fetch logs. It leaves the install tree under Spack's permissions policy. Keep the logs and site paths private.
 
@@ -24,10 +26,10 @@ The block compares the eight lock hashes with completed solve evidence, runs own
   umask 077
   stop() { printf 'HOLD — %s\n' "$*" >&2; exit 1; }
   [[ -z ${SPACK_ENV:-} && -z ${CONDA_PREFIX:-} && -z ${VIRTUAL_ENV:-} ]] || stop 'Use a clean login Bash shell.'
-  read -r -p 'Current system (fran, blueback, raider, or fran-refetch for a failed receipt): ' site </dev/tty
+  read -r -p 'Current system (fran, blueback, raider, wheat, or fran-refetch for a failed receipt): ' site </dev/tty
   retry=no
   if [[ $site == fran-refetch ]]; then site=fran; retry=yes; fi
-  case "$site" in fran|blueback|raider) ;; *) stop 'Check the system name.' ;; esac
+  case "$site" in fran|blueback|raider|wheat) ;; *) stop 'Check the system name.' ;; esac
   release="$site-trial-002"
   session="${WORK_ROOT:-$HOME/STACK_TESTING}/operator-sessions/$site/$release/activate.sh"
   [[ -f $session && -O $session && ! -L $session ]] || stop "Check the original operator session at $session"
@@ -49,7 +51,13 @@ The block compares the eight lock hashes with completed solve evidence, runs own
   cd "$BUILD_WORKSPACE"
   [[ -x ./cse-build && -s workspace-manifest.yaml && -s scripts/workspace-build.py ]] || stop 'Missing workspace files.'
   grep -Fq 'source_fetch_receipt "$environment" check' cse-build || stop 'Unexpected launcher policy.'
-  if [[ $site == raider ]]; then
+  if [[ $site == wheat ]]; then
+    platforms=(environments/intel*/core/spack.lock)
+    [[ ${#platforms[@]} == 1 && -s ${platforms[0]} ]] || stop 'Check the recorded Intel compiler family.'
+    intel=${platforms[0]#environments/}
+    intel=${intel%%/*}
+    locks=(environments/{gcc,"$intel"}/{core,common,serial,mpi-openmpi}/spack.lock)
+  elif [[ $site == raider ]]; then
     locks=(environments/{gcc,aocc}/{core,common,serial,mpi-openmpi}/spack.lock)
   else
     locks=(environments/{gcc,cce}/{core,common,serial,mpi-cray-mpich}/spack.lock)
@@ -70,12 +78,7 @@ The block compares the eight lock hashes with completed solve evidence, runs own
   [[ -n $prior ]] || stop 'No completed solve evidence matches these eight locks. Check the workspace selection.'
   printf '%s\n' "$prior" > "$private/solve-evidence"
   echo "System $site | workspace $PWD | group $CSE_GROUP"
-  ./cse-build login status > "$private/status.log" 2>&1 || { tail -n 12 "$private/status.log"; stop 'Check status.log.'; }
-  if [[ $site != fran || $retry == yes ]]; then
-    ./cse-build login verify 2>&1 | tee "$private/before-fetch.log"
-    ./cse-build login fetch 2>&1 | tee "$private/fetch.log"
-  fi
-  pin=278bb12a76d9bb153474e0c02c1cb7f33fc19ae8
+  pin=075aa6ae1ec8f9c0aea26cf4f806771bb5186869
   dir="$WORK_ROOT/context-controls-$pin"
   export GIT_TERMINAL_PROMPT=0 GIT_ASKPASS=false PYTHONDONTWRITEBYTECODE=1
   if [[ ! -e $dir && ! -L $dir ]]; then
@@ -90,8 +93,38 @@ The block compares the eight lock hashes with completed solve evidence, runs own
   [[ $actual == "$pin" && -z $changes ]] || stop 'Keep changed checkout for review. Use the exact pinned controls.'
   echo "Controls commit $pin" | tee "$private/context-update.log"
   "$CSE_PYTHON" -B "$dir/pilots/cse-pilot/scripts/enable-trial-build-contexts.py" \
-    --workspace "$PWD" --evidence "$prior" --apply 2>&1 | tee -a "$private/context-update.log"
+    --workspace "$PWD" --evidence "$prior" --foundation --apply 2>&1 | tee -a "$private/context-update.log"
   grep -Fxq 'readonly CSE_CLOSURE_BUILD_CONTEXTS="login compute"' cse-build || stop 'Launcher admission failed.'
+  grep -Fxq '# CSE merged Foundation v1' cse-build || stop 'Foundation controls missing.'
+  sha256sum -c "$private/locks.sha256"
+  ./cse-build login status > "$private/status.log" 2>&1 || { tail -n 12 "$private/status.log"; stop 'Check status.log.'; }
+  ./cse-build login permissions 2>&1 | tee "$private/control-permissions.log"
+  ./cse-build login verify 2>&1 | tee "$private/before-fetch.log"
+  need=()
+  for lock in "${locks[@]}"; do
+    lane=${lock#environments/}
+    lane=${lane%/spack.lock}
+    receipt_log="$private/${lane//\//-}.previous"
+    if [[ $retry == yes || ! -s .cse-source-fetch/$lane/receipt.json ]]; then
+      need+=("$lane")
+    elif ! "$CSE_PYTHON" -B scripts/workspace-build.py fetch-receipt --workspace "$PWD" \
+      --environment "$lane" --mode check --source-cache "$CSE_RESTRICTED_ROOT/cache/source" > "$receipt_log" 2>&1; then
+      if [[ $lane == */core ]] && grep -Fq 'does not match current lock, cache or inputs' "$receipt_log"; then
+        need+=("$lane")
+      else
+        cat "$receipt_log"
+        stop 'Review the existing receipt and retained source log before renewed intake.'
+      fi
+    fi
+  done
+  echo "Environments requiring intake: ${#need[@]}"
+  if [[ ${#need[@]} == 8 ]]; then
+    ./cse-build login fetch 2>&1 | tee "$private/fetch.log"
+  else
+    for lane in "${need[@]}"; do
+      ./cse-build login fetch --environment "$lane" 2>&1 | tee "$private/${lane//\//-}.fetch"
+    done
+  fi
   echo 'Checking shared permissions with all other writers stopped'
   ./cse-build login permissions 2>&1 | tee "$private/permissions.log"
   ./cse-build login verify 2>&1 | tee "$private/verify.log"
@@ -113,7 +146,11 @@ The block compares the eight lock hashes with completed solve evidence, runs own
   done
   sha256sum -c "$private/locks.sha256" >/dev/null
   if (( warnings )); then echo "REVIEW — check the private *.warnings files and the source intake records before installation."; fi
-  echo "Contexts enabled: login and compute"
+  echo "Foundation manifests merged | contexts enabled: login and compute"
+  echo "Review tools $dir/pilots/cse-pilot/scripts"
+  echo "Preparation Python $CSE_PYTHON"
+  echo "Spack checkout $SPACK_ROOT"
+  echo "For a mock use the isolated tools and a preparation Python with PyYAML and Jinja2."
   echo "CHECKED $release | 8/8 locks unchanged | 8/8 fetch receipts | VCS warning lanes=$warnings"
   echo "Shared workspace $PWD"
   echo "Builder group $CSE_GROUP"
@@ -121,12 +158,14 @@ The block compares the eight lock hashes with completed solve evidence, runs own
 )
 ```
 
+**Already installed Core packages?** Follow [Regenerate installed Core views](FOUNDATION-AND-MODULES.md#regenerate-installed-core-views) after intake clearance. For unfinished Core builds continue with **4** and let install regenerate the views.
+
 Expect **8/8 locks unchanged** and **8/8 fetch receipts**. A failed check stops the block. Record the printed workspace path and group. The originating operator should give the receiving builder those two items through the approved internal channel. Keep operator sessions, personal bootstrap state, signing material and private log directories with their owner.
 
 - **Missing or changed solve evidence** — Verify the selected session and original completed run. Preserve both Blueback renders. Do not generate new locks to repair this check.
 - **Permissions error** — The affected owner runs `./cse-build login permissions` from the verified shared workspace with writers stopped. Repeat **1**. Do not change ownership, open private directories or run a recursive chmod.
 - **Failed source intake** — Inspect the first failure in the private log. After correcting the origin or mirror issue repeat **1**. Select `fran-refetch` for Fran or the current system name for the other sites. Existing source caches remain in place.
-- **Launcher hold** — Inspect `context-update.log` in the printed private directory. The original owner must run the update between operations. The prior launcher, digest change and transaction record stay in the restricted workspace under `.cse-control-refresh`. Retain the original independent render proof. After the change use this handoff for retries. Earlier solve steps expect the original launcher and can flag the intentional change.
+- **Launcher hold** — Inspect `context-update.log` in the printed private directory. The original owner must run the update between operations. The prior launcher and changed Core manifests, digest change and transaction record stay in the restricted workspace under `.cse-control-refresh`. Retain the original independent render proof. After the change use this handoff for retries. Earlier solve steps expect the original launcher and can flag the intentional change.
 
 ## 2. Review the VCS archive warning
 
@@ -169,6 +208,7 @@ Use your own account and a clean login Bash shell. Do not source the operator's 
   cd "$ws"
   [[ -x ./cse-build && -r workspace-manifest.yaml && -w . ]] || { echo 'Check shared group access.'; exit 1; }
   grep -Fxq 'readonly CSE_CLOSURE_BUILD_CONTEXTS="login compute"' cse-build || { echo 'Owner must finish section 1.'; exit 1; }
+  grep -Fxq '# CSE merged Foundation v1' cse-build || { echo 'Owner must apply the Foundation update in section 1.'; exit 1; }
   ./cse-build login status
   ./cse-build login verify
   for lane in {gcc,cce}/{core,common,serial,mpi-cray-mpich}; do
@@ -213,18 +253,20 @@ Copy the same block on either node. It checks the workspace, verifies the locks 
     /*/restricted/workspaces/fran/initial-conversion-trials/fran-trial-002) site=fran ;;
     /*/restricted/workspaces/blueback/initial-conversion-trials/seed-recovery/blueback-trial-002) site=blueback ;;
     /*/restricted/workspaces/raider/initial-conversion-trials/raider-trial-002) site=raider ;;
+    /*/restricted/workspaces/wheat/initial-conversion-trials/wheat-trial-002) site=wheat ;;
     *) stop 'Unexpected workspace.' ;;
   esac
   [[ ! -L $ws && -w $ws && -x $ws/cse-build ]] || stop 'Check the shared workspace and builder group.'
   cd "$ws"
   grep -Fxq 'readonly CSE_CLOSURE_BUILD_CONTEXTS="login compute"' cse-build || stop 'Owner must finish section 1.'
+  grep -Fxq '# CSE merged Foundation v1' cse-build || stop 'Owner must apply the Foundation update in section 1.'
   read -r -p 'Action (all, one or resume): ' choice </dev/tty
   lane=all
   case "$choice" in
     all) ;;
     one|resume)
       read -r -p 'Exact compiler/lane, e.g. gcc/core: ' lane </dev/tty
-      [[ $lane =~ ^(gcc|cce|aocc)/(core|common|serial|mpi-cray-mpich|mpi-openmpi)$ &&
+      [[ $lane =~ ^(gcc|cce|aocc|intel-oneapi-compilers|intel-oneapi-compilers-classic)/(core|common|serial|mpi-cray-mpich|mpi-openmpi)$ &&
          -s environments/$lane/spack.lock ]] || stop 'Use a recorded compiler/lane with an existing lock.'
       ;;
     *) stop 'Choose all, one or resume.' ;;
