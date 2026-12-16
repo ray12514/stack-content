@@ -1,6 +1,6 @@
 # Fran Trial 002
 
-**Already finished Step 1?** Go straight to [Step 2 — Concretize and fetch on Fran](#step-2--concretize-and-fetch-on-fran). Use Fran’s direct GitHub access. Blueback is a fallback for blocked package sources.
+**Already finished Step 1?** You can [check the shared source cache](#check-the-shared-source-cache) first or go straight to [Step 2 — Concretize and fetch on Fran](#step-2--concretize-and-fetch-on-fran). Use Fran’s direct GitHub access. Blueback is a fallback for blocked package sources.
 
 ## Start Fran Trial 002
 
@@ -96,6 +96,75 @@ Check the **SUMMARY** line. When the catalog is rendered and eight prior locks a
 | `hdf5=expected` | CCE Serial contains the two intentional non-MPI HDF5 roots. NetCDF-C 4.9.2 and 4.10.0 resolve directly to HDF5 1.10.6 and 2.1.0 respectively. Inspect the printed consumers and private baseline record if different. |
 | `overlay_deltas` | Counts added, changed and retained-only recipes. Preserve prior overlays. Reconcile differences before solving either compiler family. |
 | `spack=review` | Check the retained Spack pin, verification function and bootstrap directory. Keep the existing installation intact. |
+
+## Check the shared source cache
+
+Optional, read-only check from a Fran login shell after Step 1. It can also run while Step 2 is active. No activation, transfer or new checkout is required. Keep the printed paths private.
+
+Both trials normally use `$CSE_RESTRICTED_ROOT/cache/source`, which expands to `$CSE_TRIAL_ROOT/restricted/cache/source`. The trial release appears in the install tree and build cache paths. It does not appear in the source cache path. This block compares the retained workspace with the planned location and reads the new common configuration if already rendered.
+
+```bash
+(
+  set -eo pipefail
+  run=${FRAN_RUN:-$HOME/STACK_TESTING/fran-trial-002}
+  receipt="$run/catalog.json"
+  [[ -f $receipt && -O $receipt && ! -L $receipt ]] || { echo 'Check the Step 1 receipt.'; exit 1; }
+  py=
+  for cmd in python3 python3.12 python3.11; do
+    if type -P "$cmd" >/dev/null; then
+      py=$("$cmd" -B -c 'import json,sys; print(json.load(open(sys.argv[1]))["tools"]["python"])' "$receipt")
+      break
+    fi
+  done
+  [[ $py = /* && -x $py ]] || { echo 'Check the Step 1 preparation interpreter.'; exit 1; }
+  "$py" -B - "$receipt" <<'PY'
+import json, os, sys
+from pathlib import Path
+import yaml
+
+record = json.loads(Path(sys.argv[1]).read_bytes())
+catalog = Path(record["catalog"])
+if (record["trial"] != "fran-trial-002" or not catalog.is_absolute() or
+        catalog.parts[-5:] != ("restricted", "catalogs", "fran", "static", "fran-catalog-002")):
+    sys.exit("Check the Fran Trial 002 receipt.")
+root = catalog.parents[3]
+planned = root / "cache/source"
+trial = root / "workspaces/fran/initial-conversion-trials/fran-trial-002"
+
+def recorded(workspace):
+    for name, key in (("configs/common/config.yaml", "config"), ("BUILD-CONTEXT.yaml", "recorded_roots")):
+        file = workspace / name
+        if file.is_file():
+            value = (yaml.safe_load(file.read_bytes()).get(key) or {}).get("source_cache")
+            if value and Path(value).is_absolute():
+                return Path(value)
+    return None
+
+old = recorded(Path(record["baseline"]["workspace"]))
+current = recorded(trial)
+print("Retained cache", old or "unknown")
+print("Trial 002 cache", current or planned, "(rendered)" if current else "(planned)")
+if current and current.resolve() != planned.resolve():
+    sys.exit("REVIEW — rendered cache differs from the planned root.")
+if not old or old.resolve() != planned.resolve():
+    sys.exit("REVIEW — old cache unconfirmed or different. Preserve both locations.")
+if not planned.is_dir():
+    sys.exit("MATCH — same setting, directory missing or inaccessible.")
+if not os.access(planned, os.R_OK | os.X_OK):
+    sys.exit("MATCH — check cache read and traversal permissions.")
+with os.scandir(planned) as entries:
+    populated = next(entries, None) is not None
+print("CACHE shared=yes entries=%s writable=%s" %
+      ("present" if populated else "none", "yes" if os.access(planned, os.W_OK) else "no"))
+PY
+)
+```
+
+- **CACHE shared=yes entries=present writable=yes** means the recorded locations match and the directory has entries. Proceed with Step 2 or let it continue. No cache copy is needed.
+- **entries=none** means the directory is empty. Check the prior source mirror location if you expected an earlier transfer. Step 2 can still fetch from reachable origins.
+- **REVIEW**, a missing directory or **writable=no** calls for checking the displayed locations and group access before moving anything. Avoid cleaning the cache or replacing the current directory.
+
+The check samples the directory and cannot establish package coverage. Step 2 uses the new locks and CSE Build to fetch and verify all eight receipts. Use Blueback only if Fran cannot retrieve required sources.
 
 ## Step 2 — Concretize and fetch on Fran
 
