@@ -1,6 +1,6 @@
 # Raider Trial 002
 
-**GCC Core finished and permissions stopped at line 105?** [Resume Raider after line 105](#resume-raider-after-line-105).
+**Stopped at line 105, or at line 79 with `Candidate values changed` during that restart?** [Resume Raider after line 105](#resume-raider-after-line-105).
 
 **Stopped at line 89 with `input_digests`?** [Resume Raider after line 89](#resume-raider-after-line-89).
 
@@ -12,6 +12,8 @@
 
 ## Resume Raider after line 105
 
+**If the first permission restart stopped at line 79 with `Candidate values changed`, use this updated block.** Look for `RAIDER_PERMISSION_PIN=8f6e10bf` at the start of the pin. The generator now orders the GCC and AOCC entries consistently. The check requires the original stamped build values and a byte-for-byte match, allowing only the two compiler sections under `build.hardening.closure_packages` to trade places. It never rewrites the saved values.
+
 **Use this after `Concretized gcc/core` followed by `chmod: follow_symlinks unavailable on this platform` and a line 105 hold.** The solve wrote a lock before the output permission step failed. The first solve in a new lane compares against an empty prior lock. Zero retained hashes in that message says nothing about hardening or reuse across trials.
 
 **Copy only the following block.** Use your clean Raider login Bash or tmux pane. Leave the saved run, checkout, logs, private action receipt and workspace in place. Use your original tool overrides and `RAIDER_RUN` if customized. No other writer should be using this workspace. No earlier step, manual permission change, module load or separate pull is needed.
@@ -21,7 +23,7 @@
   set -eo pipefail
   umask 077
   export RAIDER_RUN="${RAIDER_RUN:-$HOME/STACK_TESTING/raider-trial-002}"
-  export RAIDER_PERMISSION_PIN=545ce8c02ecf3314c8a0eb55a4135a9a3558841a
+  export RAIDER_PERMISSION_PIN=8f6e10bf74ea5e06f650ae752b7dc858ea5760a8
   export RAIDER_RESUME_PIN=307d813e957be5ac9e0eb70b61b28fec19839a79
   export RAIDER_PIN=a9161ee6627ece8ea5b13641214a2847effeaedd
   export RAIDER_AOCC_RECOVERY=1
@@ -50,7 +52,7 @@
      -z $(git -C "$dir" status --porcelain --untracked-files=all) && ! -L $tree ]] ||
     { echo 'HOLD — check the retained Step 1 checkout.'; exit 1; }
   if ! git -C "$dir" cat-file -e "$RAIDER_PERMISSION_PIN^{commit}" 2>/dev/null; then
-    echo 'Getting the Raider permission repair'
+    echo 'Getting the Raider values check and permission repair'
     git -C "$dir" -c credential.helper= fetch --no-tags \
       https://github.com/ray12514/stack-content.git refs/heads/codex/cse-trial-closure-restart
   fi
@@ -65,6 +67,8 @@
 ```
 
 **Expected progress**
+
+First look for `Saved build values verified: identical` or `Saved build values verified: compiler-key-order-only`. Both continue automatically. The current evidence directory includes `values-check.json`. If you see `Review fields`, stop and preserve both files. The listed field names identify what needs review without printing site values. Do not copy the newly generated file over the saved values.
 
 1. `GCC Core lock matches its completed solve` confirms the lock checksum against the CSE Build journal. The [repair](repair-permissions.py) uses the saved output receipt to repair and verify the recorded action outputs, including the Core lock. It preserves the original verification record and replaces only the permission helper in the rendered workspace. The new helper opens entries without following symlinks and checks file identity before changing group or mode.
 2. `Keeping existing lock: gcc/core` means CSE Build reused the lock. Wait for `GCC Core seed and lock hardening passed` before treating the first environment as verified. The driver then concretizes missing lanes and checks all eight.
