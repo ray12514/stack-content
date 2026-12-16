@@ -59,6 +59,36 @@ def safe_root(path):
     return path
 
 
+def repair_entry(path, info, gid, expected):
+    """Pin the inspected inode before any group or mode change."""
+    if not hasattr(os, "O_NOFOLLOW"):
+        raise PermissionErrorReport("safe no-follow open unavailable")
+    directory = stat.S_ISDIR(info.st_mode)
+    flags = os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK
+    if directory:
+        flags |= os.O_DIRECTORY
+    fd = os.open(path, flags)
+    try:
+        current = os.fstat(fd)
+        if (not os.path.samestat(info, current) or current.st_uid != os.geteuid()
+                or current.st_mode != info.st_mode or current.st_gid != info.st_gid):
+            raise PermissionErrorReport("entry changed before repair")
+        if current.st_gid != gid:
+            os.fchown(fd, -1, gid)
+        try:
+            os.fchmod(fd, expected)
+        except OSError:
+            if not directory:
+                raise
+            os.fchmod(fd, 0o770)
+        updated = os.fstat(fd)
+        if not os.path.samestat(updated, os.lstat(path)):
+            raise PermissionErrorReport("entry changed during repair")
+        return updated
+    finally:
+        os.close(fd)
+
+
 def inspect_entry(path, info, options, result):
     """Repair owned entries and verify in the same visit; never follow links."""
     if not (stat.S_ISDIR(info.st_mode) or stat.S_ISREG(info.st_mode)):
@@ -73,21 +103,8 @@ def inspect_entry(path, info, options, result):
     bad = info.st_gid != options["gid"] or mode not in accepted
     if bad and owned and options["mode"] != "verify":
         try:
-            # lchown/chmod(no-follow) cannot change a substituted symlink target.
-            # Operators must still quiesce writers, including ancestor renames.
-            if info.st_gid != options["gid"]:
-                os.chown(path, -1, options["gid"], follow_symlinks=False)
-            if mode not in accepted or info.st_gid != options["gid"]:
-                try:
-                    os.chmod(path, expected, follow_symlinks=False)
-                except OSError:
-                    if not directory:
-                        raise
-                    os.chmod(path, 0o770, follow_symlinks=False)
-            info = os.lstat(path)
+            info = repair_entry(path, info, options["gid"], expected)
             result["changed"] += 1
-            if stat.S_ISLNK(info.st_mode):
-                raise PermissionErrorReport("entry changed to a symlink during repair")
             bad = info.st_gid != options["gid"] or stat.S_IMODE(info.st_mode) not in accepted
         except (OSError, NotImplementedError, PermissionErrorReport) as error:
             problem(result, path, str(error))

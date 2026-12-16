@@ -279,11 +279,16 @@ def main():
               "Workspace release mismatch")
         verification = {}
         if env.get("RAIDER_RESUME_PIN"):
-            check(RELEASE == "raider-catalog-003" and HERE.parents[1].name == "solve-" + env["RAIDER_RESUME_PIN"],
+            check(RELEASE == "raider-catalog-003" and HERE.parents[1].name == "solve-" +
+                  (env.get("RAIDER_PERMISSION_PIN") or env["RAIDER_RESUME_PIN"]),
                   "Unexpected verification checkout")
             verify = runpy.run_path(str(HERE / "verify-render.py"))["verify"]
             verification = dict(verification_source=env["RAIDER_RESUME_PIN"],
                                 render_verification_sha256=verify(run, ws, receipt, env, mode))
+            if env.get("RAIDER_PERMISSION_PIN"):
+                verification.update(permission_source=env["RAIDER_PERMISSION_PIN"],
+                                    permission_repair_sha256=sha(run / "permission-repair.json"),
+                                    permission_verified_sha256=sha(run / "permission-verified.json"))
         else:
             check("input_digests" in meta, "Missing input_digests. See Resume Raider after line 89.")
             check(meta["input_digests"]["catalog"] == digest(ws / "catalog") == receipt["catalog_digest"]
@@ -309,6 +314,10 @@ def main():
         if verification:
             check(sha(evidence / "render-verification.json") == verification["render_verification_sha256"],
                   "Verification evidence copy changed")
+        if env.get("RAIDER_PERMISSION_PIN"):
+            for tag in ("repair", "verified"):
+                check(sha(evidence / ("permission-" + tag + ".json")) == verification["permission_" + tag + "_sha256"],
+                      "Permission evidence copy changed")
         save(evidence / "provenance.json", dict(**verification, stage="verified-locks", trial=TRIAL, catalog=RELEASE,
              source=env["RAIDER_PIN"], catalog_record=sha(run / "catalog.json"), providers=choices,
              reference_locks=base["locks"], historical_catalog_digest=base["historical_digest"],

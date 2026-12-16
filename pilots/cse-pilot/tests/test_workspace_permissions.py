@@ -255,3 +255,41 @@ def test_permissions_action_rejects_nonrestricted_workspaces(tmp_path, role, wri
     assert result.returncode == 2
     assert "permissions" in result.stderr
     assert "workspace" in result.stderr
+
+
+def test_descriptor_repair_when_path_chmod_is_unavailable(tmp_path, monkeypatch):
+    helper = load_helper()
+    path = tmp_path / "spack.lock"
+    path.write_text("keep this lock")
+    path.chmod(0o600)
+    directory = tmp_path / "generated"
+    directory.mkdir(mode=0o700)
+    def unsupported(*args, **kwargs):
+        raise NotImplementedError("chmod: follow_symlinks unavailable on this platform")
+    monkeypatch.setattr(helper.os, "chmod", unsupported)
+    result = helper.maintain([], [], [], grp.getgrgid(os.getgid()).gr_name,
+                             "repair", 1, entries=[str(path), str(directory)])
+    assert result["failures"] == 0 and result["changed"] == 2
+    assert path.read_text() == "keep this lock"
+    assert stat.S_IMODE(path.stat().st_mode) == 0o660
+    assert stat.S_IMODE(directory.stat().st_mode) in (0o770, 0o2770)
+
+
+@pytest.mark.parametrize("replacement", ["link", "regular"])
+def test_no_mutation_after_entry_substitution(tmp_path, replacement):
+    helper = load_helper()
+    original = tmp_path / "entry"
+    original.write_text("old")
+    outside = tmp_path / "other"
+    outside.write_text("private")
+    outside.chmod(0o600)
+    before = original.lstat()
+    original.rename(tmp_path / "saved")
+    if replacement == "link":
+        original.symlink_to(outside)
+    else:
+        outside.rename(original)
+        outside = original
+    with pytest.raises((OSError, helper.PermissionErrorReport)):
+        helper.repair_entry(str(original), before, os.getgid(), 0o660)
+    assert stat.S_IMODE(outside.stat().st_mode) == 0o600

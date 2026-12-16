@@ -1,4 +1,4 @@
-"""Reproduce a stamped, pre-solve Raider render without modifying the workspace."""
+"""Check a stamped Raider render and any explicitly recorded control change."""
 import json
 from pathlib import Path
 import runpy
@@ -89,7 +89,11 @@ def verify(run, ws, receipt, env, phase):
     check(proof == identity and files.get("workspace-manifest.yaml") == sha(manifest)
           and "cse-build" in files and sum(k.endswith("/spack.yaml") for k in files if
           k.startswith("environments/")) == 8, "Independent render evidence changed")
-    verify_files(ws, files)
+    if env.get("RAIDER_PERMISSION_PIN"):
+        change = runpy.run_path(str(Path(__file__).with_name("repair-permissions.py")))
+        change["reconcile"](run, ws, env, files, verify_files, phase)
+    else:
+        verify_files(ws, files)
     print("Verified", len(files), "rendered files. Original manifest input digests:",
           "present" if identity["manifest_has_input_digests"] else "absent, separate verification recorded")
     return sha(marker)

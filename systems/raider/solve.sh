@@ -93,8 +93,8 @@ cd "$BUILD_WORKSPACE"
 [[ -x ./cse-build && $(stat -c %G .) == "$CSE_GROUP" && $(stat -c %a .) == 2770 &&
    $(stat -c %a cse-build) == 770 ]] || fail 'Check rendered workspace permissions.'
 if [[ -n ${RAIDER_RESUME_PIN:-} ]]; then
-  stage 'Verify the saved workspace against a separate render'
-  helper="${RAIDER_RUN%/aocc-410}/solve-$RAIDER_RESUME_PIN/systems/raider/solve.py"
+  stage 'Verify the saved workspace and any recorded permission transition'
+  helper="${RAIDER_RUN%/aocc-410}/solve-${RAIDER_PERMISSION_PIN:-$RAIDER_RESUME_PIN}/systems/raider/solve.py"
 fi
 "$py" -B "$helper" workspace
 "$py" -B scripts/verify-lockfiles.py --workspace-only
@@ -112,6 +112,9 @@ sha256sum environments/*/*/spack.lock > "$logs/locks.sha256"
 sha256sum -c "$logs/locks.sha256" "$stamp"
 if [[ -n ${RAIDER_RESUME_PIN:-} ]]; then
   cp "$run/render-verification.json" "$logs/render-verification.json"
+  if [[ -n ${RAIDER_PERMISSION_PIN:-} ]]; then
+    cp "$run"/permission-{repair,verified}.json "$logs/"
+  fi
 fi
 "$py" -B "$helper" finish "$logs"
 echo "raider-trial-002 | $RAIDER_SOLVE_CATALOG | 8/8 verified. Review $logs before source intake. No packages installed."
