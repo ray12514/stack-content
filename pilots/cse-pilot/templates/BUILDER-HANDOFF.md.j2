@@ -122,7 +122,9 @@ runtime and the recorded builtin recipe checkout.
 **Team recipe access** applies on every system. Before transferring work, the
 owner completes Trial 002 handoff Section 1, including shared recipe admission.
 The active launcher and `configs/common/repos.yaml` must select the same
-read-only checkout of the approved revision under the shared tools root.
+read-only checkout under `restricted/recipes/spack-packages/<full commit>`.
+The launcher supplies Git trust for that exact checkout during the command.
+Keep global Git settings unchanged. Only Spack belongs under the tools root.
 The initial values snapshot can retain the earlier path as solve evidence.
 Keep the restricted source archives shared and the stage, bootstrap state,
 command cache and keyring private to each builder. The permissions action

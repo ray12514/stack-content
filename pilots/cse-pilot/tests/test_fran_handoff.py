@@ -202,11 +202,12 @@ def test_owner_can_run_from_home_without_executing_launcher(tmp_path, mode):
         assert "FRAN WORKSPACE " + mode in result.stdout and "RECIPE_PATHS_OK" in result.stdout
 
 
-def test_owner_recognizes_only_recorded_recipe_relocation(tmp_path):
+@pytest.mark.parametrize("location", ["tools/spack-packages-test", "restricted/recipes/spack-packages/test"])
+def test_owner_recognizes_only_recorded_recipe_relocation(tmp_path, location):
     import hashlib
     import json
     ws = tmp_path / "restricted/workspaces/fran/initial-conversion-trials/fran-trial-002"
-    checkout = tmp_path / "tools/spack-packages-test"
+    checkout = tmp_path / location
     repo = checkout / "repos/spack_repo/builtin"
     put(repo / "repo.yaml", "repo: {}")
     (repo / "packages").mkdir()

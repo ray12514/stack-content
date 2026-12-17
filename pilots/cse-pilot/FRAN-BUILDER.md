@@ -1,6 +1,6 @@
 # Fran Trial 002 builder handoff
 
-**Owner confirmed the recipe checkout is in personal WORKDIR?** With writers stopped, run [1. Enable login and compute builds](TRIAL-002-HANDOFF.md#1-enable-login-and-compute-builds) once and enter `fran`. Skip the diagnostic below if you already know the location. The receiving builder waits for the new handoff.
+**Personal checkout or Git dubious ownership under tools?** With writers stopped, run [1. Enable login and compute builds](TRIAL-002-HANDOFF.md#1-enable-login-and-compute-builds) once and enter `fran`. Skip the diagnostic below if you already know the location. The receiving builder waits for the new handoff.
 
 For an unknown location, start with [Fran recipe access check](#fran-recipe-access-check).
 
@@ -8,7 +8,7 @@ For an unknown location, start with [Fran recipe access check](#fran-recipe-acce
 
 With other writers stopped, open [Trial 002 fetch and builder handoff](TRIAL-002-HANDOFF.md).
 Run **1. Enable login and compute builds** on Fran as the original owner. Enter
-`fran` for both initial handoff and personal checkout repair. Keep both the workspace path and builder group printed at the end.
+`fran` for initial handoff or repair. Expect a pinned checkout under `restricted/recipes/spack-packages`. Keep global Git settings unchanged. Keep both the workspace path and builder group printed at the end.
 Expect `8/8 locks unchanged` and `8/8 fetch receipts`. Review **2. Review the
 VCS archive warning** for every affected cached object, including the earlier
 warning. A successful receipt alone cannot clear that warning.
@@ -187,10 +187,11 @@ try:
         selected = json.loads(record.read_bytes())
         if selected.get("path") != str(repo) or selected.get("checkout") != str(checkout):
             pin = selected.get("commit")
-            dest = field("CSE_RECORDED_SHARED_SPACK_ROOT").parent.parent / ("spack-packages-" + str(pin))
+            previous = field("CSE_RECORDED_SHARED_SPACK_ROOT").parent.parent / ("spack-packages-" + str(pin))
+            dest = ws.parents[3] / "recipes/spack-packages" / str(pin)
             active = hashlib.sha256(launcher.read_bytes()).hexdigest()
             config = hashlib.sha256((ws / "configs/common/repos.yaml").read_bytes()).hexdigest()
-            if checkout != dest or repo != dest / "repos/spack_repo/builtin":
+            if checkout not in (dest, previous) or repo != checkout / "repos/spack_repo/builtin":
                 hold("RECORD_PATH_MISMATCH", record)
             for journal in (ws / ".cse-control-refresh").glob("*/record.json"):
                 row = json.loads(journal.read_bytes())
@@ -208,6 +209,10 @@ try:
         print("NO_OPERATOR_RECORD | checking launcher paths only")
     local = any(part in (".spack", "cse-spack", "package_repos") for part in checkout.parts)
     location = "CURRENT_HOME" if Path.home() in checkout.parents else "CACHE_PATTERN" if local else "OTHER"
+    if checkout.parent == ws.parents[3] / "recipes/spack-packages":
+        location = "VERSIONED_RECIPES"
+    elif checkout.name.startswith("spack-packages-"):
+        location = "LEGACY_CHECKOUT | owner repeat Section 1"
     print("LOCATION", location, "| recorded checkout", checkout)
     for label, path, kind in (
         ("REPO_YAML", repo / "repo.yaml", "file"),
@@ -234,7 +239,7 @@ CSE_RECIPE_CHECK
 | Owner gets `CURRENT_HOME` or `CACHE_PATTERN` | If the printed location is personal, use **1. Enable login and compute builds** with `fran`. Keep your home and WORKDIR private. |
 | Owner passes, receiver gets `PARENT_TRAVERSAL`, `ACCESS` or `*_DENIED` | For a shared checkout, have its owner or administrator check group traversal through the reported parent and read/search access to the recipe checkout and Git metadata. Confirm group membership in a fresh session. Keep the checkout read-only for builders. |
 | `*_MISSING` | Compare the same workspace, mount and login host. If both users see missing files, have the tool owner restore the admitted checkout at its recorded location and verify the pin. |
-| Both get `RECIPE_PATHS_OK` | Repeat the two commands below. They also verify the repository origin, revision, cleanliness and workspace. A Git ownership error is a separate site trust issue. Never set a wildcard trust exception. |
+| Both get `RECIPE_PATHS_OK` | Repeat the two commands below. They also verify the repository origin, revision, cleanliness and workspace. For Git ownership errors, use [Shared recipe repair](TRIAL-002-HANDOFF.md#shared-recipe-repair). Keep global Git settings unchanged. |
 
 Changing Spack mode cannot change these two recorded recipe paths. The
 permissions action manages generated workspace outputs and does not grant

@@ -2,7 +2,7 @@
 
 **Team builds on Blueback, Raider, Fran and Wheat** — With other writers stopped, the original owner runs the single Bash block in **1. Enable login and compute builds** from a clean login on each system with eight verified locks. Enter just the system name. The block admits a shared read-only checkout of the pinned builtin recipes before running the launcher. Keep the original checkout available for this first copy. See [Shared recipe repair](#shared-recipe-repair).
 
-**On Fran now** — Enter `fran`. The personal WORKDIR finding is already understood. No need to repeat the [Fran recipe access check](FRAN-BUILDER.md#fran-recipe-access-check). Keep the existing workspace.
+**Fran stopped at “detected dubious ownership” under tools?** The original owner repeats **1** with `fran` once, even if the previous handoff passed. Wait for the new `restricted/recipes/spack-packages/<commit>` location, eight unchanged locks and eight valid receipts. Then the teammate repeats the two login checks in the same workspace. No global Git configuration change or new solve is needed.
 
 **Builder handoff** — Every site produces a private, ready-to-copy email with the actual workspace path. Send only that message internally. Each builder uses their own login and the shared launcher. Wait for both receiving account checks and **2. Review the VCS archive warning** before authorizing installation. **3** gives a deeper access check.
 
@@ -93,7 +93,7 @@ In a clean Bash login on the target system, use the original owner account and t
   [[ -n $prior ]] || stop 'No completed solve evidence matches these eight locks. Check the workspace selection.'
   printf '%s\n' "$prior" > "$private/solve-evidence"
   echo "System $site | workspace $PWD | group $CSE_GROUP"
-  pin=c90990835fca69a3309d8b2a0773e4c5446468a7
+  pin=366309575733cebbbd85c3873b0427fccc704051
   dir="$WORK_ROOT/context-controls-$pin"
   export GIT_TERMINAL_PROMPT=0 GIT_ASKPASS=false PYTHONDONTWRITEBYTECODE=1
   if [[ ! -e $dir && ! -L $dir ]]; then
@@ -113,7 +113,7 @@ In a clean Bash login on the target system, use the original owner account and t
   grep -Fxq '# CSE merged Foundation v1' cse-build || stop 'Foundation controls missing.'
   grep -Fxq 'REQUESTED_SPACK_MODE="shared"' cse-build || stop 'Shared Spack must be the launcher default.'
   sha256sum -c "$private/locks.sha256"
-  echo 'Checking pinned recipes and relocating to shared tools if needed'
+  echo 'Checking the versioned recipe store under restricted/recipes/spack-packages'
   "$CSE_PYTHON" -B "$dir/pilots/cse-pilot/scripts/enable-trial-build-contexts.py" \
     --workspace "$PWD" --evidence "$prior" --share-recipes --apply 2>&1 | tee "$private/recipe-update.log"
   sha256sum -c "$private/locks.sha256"
@@ -239,12 +239,16 @@ Expect **8/8 locks unchanged** and **8/8 fetch receipts**. A failed check stops 
 
 ### Shared recipe repair
 
-The earlier selector checked origin, commit and cleanliness and could choose a builder's private Spack checkout. The launcher then recorded that directory for every builder. `permissions` manages shared outputs and cannot fix the checkout location. The shared Spack program and the pinned builtin recipes are distinct inputs.
+The workspace owns the recipe selection. Its launcher and `configs/common/repos.yaml` bind the same full Git commit to the same directory. Workspaces with the same approved pin can reuse a read-only checkout. A new revision gets a separate directory. Never update another workspace's revision in place. Keep Spack in tools, reviewed overlays in the workspace and the builtin recipe store beside the workspaces.
+
+Earlier templates left the checkout destination to Spack. Trial 002 could record a private checkout, then an earlier handoff placed the revision under tools. Section 1 recognizes both histories. It reads the currently admitted copy locally and leaves the old copy intact for rollback and other references. Retire it separately only after checking all workspace references. The permissions command manages generated outputs and does not change Git ownership.
+
+The launcher checks the store location, owner, group and read-only Git metadata before adding one exact `safe.directory` entry to the Git runtime configuration of the launcher and its children. Origin, full commit and clean-tree checks still run. No user or system Git file changes. The shared Spack runtime has its own checks. See [Git configuration scopes](https://git-scm.com/docs/git-config#SCOPES).
 
 | Item | Team handoff |
 |---|---|
 | Spack runtime | Existing shared installation under the recorded tools root |
-| Builtin recipes | Group-readable, read-only Git checkout at `$CSE_TOOLS_ROOT/spack-packages-<full commit>` |
+| Builtin recipes | Group-readable, read-only Git checkout at `$CSE_RESTRICTED_ROOT/recipes/spack-packages/<full commit>` |
 | Local CSE overlays | Existing workspace package repository, unchanged |
 | Package source archives | Existing `$CSE_RESTRICTED_ROOT/cache/source`, reused by the normal login fetch |
 | Stage, bootstrap, user cache and keyring | Each builder's own state. Keep private. |
@@ -255,7 +259,7 @@ Section 1 rechecks the verified render and locks (Blueback uses its recorded see
 The changed configuration affects all eight receipts. Expect renewed login intake from the existing source cache. Normal fetch can retrieve missing archives. Prior receipts and logs stay in each lane's history. Review **2** even if an earlier warning disappears. The owner should see **8/8 locks unchanged** and **8/8 fetch receipts**. Then have the receiving account run **both** login checks in the printed email. Only authorize an install after the access checks and warning review pass.
 
 - **Interrupted handoff** — Repeat **1** with the same system name while idle. An existing sealed copy is checked and reused. If intake actually failed, inspect the first failed fetch log and use the system name with `-refetch` after resolving it. Preserve any pending transaction record for [control recovery](CONTROL-REFRESH.md).
-- **Shared tools or Git ownership hold** — Have the tools owner verify the exact checkout and group traversal on the shared mount. Check the site's approved Git trust policy for that exact path if needed. Do not broaden home permissions, make the recipe tree writable or enable wildcard Git trust.
+- **Recipe access hold** — If the failing path still points under tools to `spack-packages-…`, repeat **1** from this revision as the original owner. For the new location, check the shared mount and recorded group. The owner creates the two recipe parent directories with mode 0750. The revision has directories and executables 0550 and ordinary files 0440. Preserve existing mismatches for owner review. If Git still rejects the new path, record the Git version and check whether site Git supports command-scope configuration. A failure against the Spack runtime itself is separate. Do not change global Git trust or open personal directories.
 - **Unexpected input drift** — Keep the original solve and private logs. Review the listed lane before renewing intake. Do not edit receipts or rerun the solver to clear an access failure.
 
 **SOP follow-up for every system.** Record the source of the selected recipe checkout at render time. Prefer an admitted shared copy on new runs. Require the receiving account to pass both launcher checks before team installation. An owner-only path check cannot prove another builder's access. The shared recipe check is mandatory for all four Trial 002 handoffs. Until a service identity is in place, use individual logins with the recorded builder group and one writer at a time. No credential sharing is required.
@@ -390,7 +394,7 @@ PY
 
 The launcher checks the recorded builder group, executable stage, approved Spack and recipe checkout, scope, locks and shared permissions. The extra checks cover the receiving account's directory access and all eight receipt identities, logs and locked manifests. These checks neither install software nor prove every cached archive is present. Install rechecks the complete receipt inputs. On a different compute node the launcher checks that node's stage and access again.
 
-If login status reports a missing runtime, an inaccessible builtin repository or Git ownership trouble, stop before requesting the build. Check the recorded paths in the shared workspace with the operator. Use the site's approved tool admission procedure. Avoid broad Git trust overrides or sharing personal state. New access or group membership may require a fresh login.
+If login status reports a missing runtime, an inaccessible builtin repository or Git ownership trouble, stop before requesting the build. Check the recorded paths in the shared workspace with the operator. For a recipe error use [Shared recipe repair](#shared-recipe-repair). Keep Git settings and personal state unchanged. New access or group membership may require a fresh login.
 
 ## 4. Start or continue a build
 
