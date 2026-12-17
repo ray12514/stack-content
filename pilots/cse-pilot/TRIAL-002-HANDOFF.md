@@ -1,5 +1,7 @@
 # Trial 002 fetch and builder handoff
 
+**Fran handoff** — See [Fran builder instructions and email](FRAN-BUILDER.md) for the receiving account, first lane, Spack reference and troubleshooting.
+
 **All systems start at Section 1 once their eight locks are verified.** Run the same owner block on each system and enter its name. It checks the shared workspace, enables login and compute builds, corrects both Foundation views and checks source intake. It also handles the native CCE selector on Blueback and Fran automatically. No separate Cray block is needed.
 
 | System | Last reported state | Next action |
@@ -207,6 +209,8 @@ Use this comparison for an existing SHA-256 record. Enter the revision and diges
 
 ## 3. Fran teammate login check
 
+**Receiving builder** — Run this block after the owner finishes Section 1 and releases the workspace. You can check access while the owner reviews the Section 2 warning. Start the build only after the owner confirms source clearance and hands you the single writer role. [First build, email and troubleshooting](FRAN-BUILDER.md) lists the exact choices for Section 4.
+
 Use your own account and a clean login Bash shell. Do not source the operator's activation or copy the workspace. You need the recorded builder group, your own writable site `WORKDIR`, the approved Spack runtime, admitted bootstrap dependencies and read access to the exact builtin recipe checkout. Spack user state and staging are per builder. The workspace, install tree and source cache are shared.
 
 ```bash
@@ -215,20 +219,80 @@ Use your own account and a clean login Bash shell. Do not source the operator's 
   [[ -z ${SPACK_ENV:-} && -z ${CONDA_PREFIX:-} && -z ${VIRTUAL_ENV:-} ]] || exit 1
   [[ ${WORKDIR:-} = /* && -d $WORKDIR && -w $WORKDIR && -x $WORKDIR ]] || { echo 'Check your own WORKDIR.'; exit 1; }
   read -r -p 'Absolute shared Fran workspace from the operator: ' ws </dev/tty
-  [[ $ws = /*/restricted/workspaces/fran/initial-conversion-trials/fran-trial-002 && ! -L $ws ]] || exit 1
-  cd "$ws"
+  [[ $ws = /*/restricted/workspaces/fran/initial-conversion-trials/fran-trial-002 && ! -L $ws ]] || { echo "HOLD — check the original shared Fran workspace path."; exit 1; }
+  cd "$ws" || { echo "HOLD — check group traversal to the shared workspace."; exit 1; }
   [[ -x ./cse-build && -r workspace-manifest.yaml && -w . ]] || { echo 'Check shared group access.'; exit 1; }
   grep -Fxq 'readonly CSE_CLOSURE_BUILD_CONTEXTS="login compute"' cse-build || { echo 'Owner must finish section 1.'; exit 1; }
   grep -Fxq '# CSE merged Foundation v1' cse-build || { echo 'Owner must apply the Foundation update in section 1.'; exit 1; }
   ./cse-build login status
   ./cse-build login verify
-  for lane in {gcc,cce}/{core,common,serial,mpi-cray-mpich}; do
-    [[ -s environments/$lane/spack.lock && -r .cse-source-fetch/$lane/receipt.json &&
-       -r .cse-source-fetch/$lane/fetch.log ]] || { echo "Check access for $lane"; exit 1; }
-  done
-  echo 'Fran receiving account passed login checks. Confirm source clearance and permitted node before install.'
+  python3 -B - <<'PY'
+import hashlib
+import json
+import os
+from pathlib import Path
+import sys
+
+ws = Path.cwd()
+restricted = ws.parents[3]
+release = restricted / "releases/fran/fran-trial-002"
+cache = restricted / "cache/source"
+
+def require(ok, message):
+    if not ok:
+        sys.exit("HOLD — " + message)
+
+def check_root(path, label, required=False):
+    # Modules and views may be created by the first install.
+    target = path
+    while not os.path.lexists(str(target)):
+        require(not required and target != restricted, label + " missing or inaccessible")
+        target = target.parent
+    require(target.is_dir() and not target.is_symlink() and
+            os.access(str(target), os.R_OK | os.W_OK | os.X_OK),
+            "check builder access to " + label + " or its existing parent")
+    print("Access OK", label, "(parent)" if target != path else "")
+
+def sha(path):
+    require(path.is_file() and not path.is_symlink(), "missing or linked " + path.name)
+    digest = hashlib.sha256()
+    with path.open("rb") as stream:
+        for chunk in iter(lambda: stream.read(1048576), b""):
+            digest.update(chunk)
+    return digest.hexdigest()
+
+try:
+    check_root(cache, "shared source cache", True)
+    check_root(release / "spack/opt", "install tree")
+    check_root(release / "views", "views")
+    check_root(release / "modules", "modules")
+    for compiler in ("gcc", "cce"):
+        for name in ("core", "common", "serial", "mpi-cray-mpich"):
+            lane = compiler + "/" + name
+            env = ws / "environments" / lane
+            check_root(env, lane, True)
+            folder = ws / ".cse-source-fetch" / lane
+            record = folder / "receipt.json"
+            require(record.is_file() and not record.is_symlink(), lane + " receipt missing or linked")
+            data = json.loads(record.read_bytes())
+            snap = data["snapshot"]
+            require(data["schema_version"] == 1 and data["status"] == "fetched" and
+                    snap["environment"] == lane and snap["source_cache"] == str(cache.resolve()) and
+                    data["fetch_log_sha256"] == sha(folder / "fetch.log"),
+                    lane + " receipt, cache or log mismatch. Return to the owner.")
+            for f in ("spack.lock", "spack.yaml"):
+                path = env / f
+                require(snap["inputs"].get(str(path.relative_to(ws))) == sha(path),
+                        lane + " " + f + " differs from intake. Return to the owner.")
+            print("Receipt OK", lane)
+except (OSError, KeyError, TypeError, ValueError, AttributeError) as exc:
+    sys.exit("HOLD — check shared paths and receipt evidence with the owner. " + str(exc))
+PY
+  echo 'FRAN ACCESS OK | 8/8 receipt checks | wait for owner source clearance before install'
 )
 ```
+
+The launcher checks the recorded builder group, executable stage, approved Spack and recipe checkout, scope, locks and shared permissions. The extra checks cover the receiving account's directory access and all eight receipt identities, logs and locked manifests. These checks neither install software nor prove every cached archive is present. Install rechecks the complete receipt inputs. On a different compute node the launcher checks that node's stage and access again.
 
 If login status reports a missing runtime, an inaccessible builtin repository or Git ownership trouble, stop before requesting the build. Check the recorded paths in the shared workspace with the operator. Use the site's approved tool admission procedure. Avoid broad Git trust overrides or sharing personal state. New access or group membership may require a fresh login.
 
