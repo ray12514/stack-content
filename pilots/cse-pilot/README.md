@@ -316,17 +316,17 @@ enters one compiler surface and one lane:
 ```sh
 module load cse/init-GCC   # or the release's recorded platform front door
 module load Serial        # or MPI
-module load <package>/<version>
+module load cse/<package>/<version>
 ```
 
 The `init-` prefix is a trial convention. The full Stack Composer renderer's
 canonical form is `cse/<Compiler>` followed by the same short lane selector.
 The compiler front door activates the reviewed compiler-module chain. Lane
 selection is separate. A CSE-built MPI lane adds its provider-module root and
-loads the exact generated MPI provider module. A platform Cray MPI lane does
-not replace the site programming environment; it requires the exact reviewed
-Cray MPI module to already be active, then exposes that lane's package-module
-root. The front door and lane record the resolved commands in `CSE_CC`,
+loads the exact generated MPI provider module. The native CCE MPI lane requests the
+exact reviewed Cray MPICH module and stops on a conflicting version. See
+[One build workflow for CSE users](CRAY-CONSUMERS.md) for common compiler commands and
+the existing-workspace update. The front door and lane record the resolved commands in `CSE_CC`,
 `CSE_CXX`, `CSE_FC`, `CSE_MPICC`, `CSE_MPICXX`, and `CSE_MPIFC`. This
 consumption entrance is separate from the clean build environment established
 by `cse-build`.

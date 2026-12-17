@@ -6,14 +6,14 @@ All eight compiler surfaces produced the same 43 package requests after normaliz
 
 ## Compiler and MPI entry paths
 
-Read each row left to right. These are simulated module completion events. Only the entrance and selector are requested directly. For Serial, choose `Serial` instead of the MPI column. Core and Common require no selector. Names starting with `mock/` are inert site fixtures. The Cray GCC interface sets wrapper variables without an additional provider module load.
+Read each row left to right. These are simulated module completion events. Only the entrance and selector are requested directly. For Serial, choose `Serial` instead of the MPI column. Core and Common require no selector. Names starting with `mock/` are inert site fixtures. Versioned Cray MPICH modules are also synthetic. Their examples exercise the selector and do not establish a site version. The Cray GCC interface sets wrapper variables without an additional provider module load.
 
 | Model | Provider and entry | Additional completions for MPI | Backing lane |
 |---|---|---|---|
 | blueback gcc | `cse/gcc/12.5.0` → `cse/init-GCC` | `MPI` | mpi-cray-mpich |
-| blueback cce | `mock/cce` → `mock/mpich` → `cse/init-CCE` | `MPI` | mpi-cray-mpich |
+| blueback cce | `mock/cce` → `cse/init-CCE` | `cray-mpich/9.1.0` → `MPI` | mpi-cray-mpich |
 | fran gcc | `cse/gcc/12.5.0` → `cse/init-GCC` | `MPI` | mpi-cray-mpich |
-| fran cce | `mock/cce` → `mock/mpich` → `cse/init-CCE` | `MPI` | mpi-cray-mpich |
+| fran cce | `mock/cce` → `cse/init-CCE` | `cray-mpich/9.0.1` → `MPI` | mpi-cray-mpich |
 | raider gcc | `cse/gcc/12.5.0` → `cse/init-GCC` | `cse/openmpi/4.1.8` → `MPI` | mpi-openmpi |
 | raider aocc | `mock/aocc` → `cse/init-AOCC` | `cse/openmpi/4.1.8` → `MPI` | mpi-openmpi |
 | wheat gcc | `cse/gcc/12.5.0` → `cse/init-GCC` | `cse/openmpi/4.1.8` → `MPI` | mpi-openmpi |

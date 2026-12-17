@@ -69,6 +69,8 @@ Use a clean login Bash shell after source clearance. This refreshes the selected
 
 ## What a consumer sees
 
+[One build workflow for CSE users](CRAY-CONSUMERS.md) covers serial, MPI, Make and CMake examples.
+
 [Open the complete mock inventory](MOCK-LOAD-INVENTORY.md) for all 43 package requests on each of the eight surfaces, including their simulated Tcl load order.
 
 | Stage | Visibility and identity | Boundary |
@@ -77,7 +79,7 @@ Use a clean login Bash shell after source clearance. This refreshes the selected
 | One compiler entry | Loads built GCC or the approved site compiler chain, sets CSE_CC, CSE_CXX, CSE_FC and STACK_COMPILER, exposes Foundation, Core, Common and selectors | Compiler entries conflict. Read actual public names from the rendered workspace README |
 | Core and Common | Individually selectable tools and libraries under cse/name/version | No Serial or MPI choice required |
 | Serial | Adds only the selected compiler's serial package path | Conflicts with MPI |
-| MPI | Adds only that compiler's mpi-provider lane. Loads a built provider or uses the reviewed external interface | Conflicts with Serial. On Cray, built GCC uses the recorded wrapper metadata. The native surface requires the site prerequisites |
+| MPI | Adds only that compiler's mpi-provider lane. Loads a built provider or uses the reviewed external interface | Conflicts with Serial. On Cray, built GCC uses the recorded wrapper metadata. CCE checks site prerequisites, requests the reviewed Cray MPICH version and rejects a different active version |
 | Package | The public Tcl file uses its selected view prefix and eligible direct runtime dependency modules | Never infer a dependency from the default or newest module version |
 | Switch or reload | Start a clean consumer shell, select the desired entry and lane again, and load the requested package | A same-name module from a previous lane can already be resident. Reloading the name alone is insufficient |
 
@@ -153,6 +155,8 @@ Expected results include **32 environments, 344 loads, 96 negative loads**. Insp
 The fixture explicitly constructs the NetCDF chains. Other package roots exercise naming, visibility and selection with simplified edges. The model does not evaluate full recipes, real compiler matching, binary compatibility, native module-manager unload/swap behavior or scheduler launches. A test conflict in the shim cannot certify a site's conflict policy.
 
 ## Audit the installed modules
+
+**Blueback and Fran owners** — [Update an existing Cray workspace before module exposure](CRAY-CONSUMERS.md#update-an-existing-cray-workspace-before-module-exposure) before copying the presentation files.
 
 After all eight installations and restricted package module refreshes, with writers stopped, run the following from a clean login shell before exposing the compiler entries. The [audit](scripts/audit-cse-modules.py) reads the existing manifests' module policies, lockfiles and generated Tcl. The JSON maps every visible package to its hash, direct module loads and, for NetCDF, the provider hashes. This is a read-only check. Hold on a missing module, mismatched hash, unexpected load, projection collision or variant mismatch. Preserve the printed diagnostic and verify the recorded lane and policy before any regeneration.
 

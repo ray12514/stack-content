@@ -6,6 +6,8 @@
 
 **Returning after a disconnect or moving nodes?** Once the owner has completed **1** and intake is clear, go to **4**. For a running build, read **5** before leaving the old node. The same workspace supports both login and compute builds where site rules allow. The context selects staging, does not submit a job and cannot guarantee network isolation.
 
+**Blueback and Fran owners** — After section 1, run [Update an existing Cray workspace before module exposure](CRAY-CONSUMERS.md#update-an-existing-cray-workspace-before-module-exposure) once while idle. If section 1 already passed with the merged Foundation correction, go directly to that update. The selector change requires no new fetch or build.
+
 ## 1. Enable login and compute builds
 
 In a clean Bash login on the target system, stop other writers to the workspace and shared caches. Run this whole block and enter the **current** system name. Use your original `WORK_ROOT` if it was customized. Wait for a lane boundary and finish any interrupted resume or overlay recovery first. This updates the launcher and removes only the package-name projection from the two Core Foundation views. Use the new controls checkout even if you still have the earlier one. It checks out a pinned helper separately and preserves your original checkouts, solve, overlays, and source cache. It does not start an install. Old pinned launcher help may already mention both contexts even though the launcher rejects login installs.
