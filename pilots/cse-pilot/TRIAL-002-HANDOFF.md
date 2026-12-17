@@ -1,26 +1,23 @@
 # Trial 002 fetch and builder handoff
 
-**Fran** has completed login fetch. **Foundation correction** — even if you already enabled both contexts, run **1** again as the original owner when the workspace is idle. Review [the module map](FOUNDATION-AND-MODULES.md) first if either Core is installed. Check the reported source warning in **2**. Your teammate runs **3**, then **4** after source clearance.
+**All systems start at Section 1 once their eight locks are verified.** Run the same owner block on each system and enter its name. It checks the shared workspace, enables login and compute builds, corrects both Foundation views and checks source intake. It also handles the native CCE selector on Blueback and Fran automatically. No separate Cray block is needed.
 
-**Blueback and Raider** use the same **1** block from their respective login nodes. It fetches from the verified locks on that system. Use **2** for any source warnings. The original builder can proceed to **4** after intake review.
+| System | Last reported state | Next action |
+|---|---|---|
+| Blueback | Eight locks verified in the seed-recovery workspace. Fetch unconfirmed. | Run **1** with `blueback`. |
+| Raider | Eight locks verified. Fetch unconfirmed. | Run **1** with `raider`. |
+| Fran | Eight fetch receipts reported before the Foundation update. A cached VCS archive raised a warning. | Run **1** with `fran` to recheck current inputs. Review **2** before installation. The receiving builder uses **3**. |
+| Wheat | Access and a completed Trial 002 solve are unconfirmed. | Once access returns, verify the session, render evidence and eight current locks before running **1** with `wheat`. |
 
-**Returning after a disconnect or moving nodes?** Once the owner has completed **1** and intake is clear, go to **4**. For a running build, read **5** before leaving the old node. The same workspace supports both login and compute builds where site rules allow. The context selects staging, does not submit a job and cannot guarantee network isolation.
+**Where the sources come from.** Each operator session points to its own configured restricted source cache. Earlier trials can supply archives when they use that same location. No manual copy from Fran is needed up front. Each environment still needs a successful receipt for its own current inputs. Spack can retrieve missing archives during authorized login intake. A receipt records successful intake and cannot establish that every archive was a cache hit or that every file is still present. Do not copy receipts between workspaces.
 
-**Blueback and Fran owners** — After section 1, run [Update an existing Cray workspace before module exposure](CRAY-CONSUMERS.md#update-an-existing-cray-workspace-before-module-exposure) once while idle. If section 1 already passed with the merged Foundation correction, go directly to that update. The selector change requires no new fetch or build.
+**Already ran an earlier Section 1?** Repeat the block below once while idle to get the integrated checks. It preserves valid receipts and skips a current CCE selector. If the Core manifests changed, expect renewed intake for those two environments, even when archives are cached. No reconcretization, install or publication occurs here.
+
+**Returning after a disconnect or moving nodes?** Once this handoff is complete and intake is clear, go to **4**. Read **5** before leaving a running build. The same workspace supports login and compute builds where site rules allow. The context selects staging. It cannot submit a job or guarantee network isolation.
 
 ## 1. Enable login and compute builds
 
-In a clean Bash login on the target system, stop other writers to the workspace and shared caches. Run this whole block and enter the **current** system name. Use your original `WORK_ROOT` if it was customized. Wait for a lane boundary and finish any interrupted resume or overlay recovery first. This updates the launcher and removes only the package-name projection from the two Core Foundation views. Use the new controls checkout even if you still have the earlier one. It checks out a pinned helper separately and preserves your original checkouts, solve, overlays, and source cache. It does not start an install. Old pinned launcher help may already mention both contexts even though the launcher rejects login installs.
-
-| System | Workspace selection | Action |
-|---|---|---|
-| Fran | Existing Fran Trial 002 | Keep valid receipts. Expect two Core fetches after changing both manifests. |
-| Blueback | Verified `seed-recovery/blueback-trial-002` | Disregard the failed workspace pointed to by the original session. Verify recovery evidence and fill missing receipts. |
-| Raider | Verified Raider Trial 002 | Keep the recorded catalog and permissions correction. Fill missing receipts. |
-
-Wheat uses the same shared templates on a new render. Use this block there only after a verified Trial 002 session with eight locks, independent render proof and an OpenMPI lane exists. No Wheat solve is implied.
-
-The block compares the eight lock hashes with completed solve evidence, runs owner permissions and verification, then rechecks fetch receipts against the current locks, inputs, cache path and fetch logs. It leaves the install tree under Spack's permissions policy. Keep the logs and site paths private.
+In a clean Bash login on the target system, use the original owner account and the original `WORK_ROOT` if customized. Stop other writers to the workspace and shared caches. Finish interrupted resume or overlay recovery first. If either Core is installed, read [the module map](FOUNDATION-AND-MODULES.md) before continuing. The block uses a separate pinned checkout and leaves original checkouts, solve evidence, overlays and installed packages in place. Keep logs and site paths private.
 
 ```bash
 (
@@ -80,7 +77,7 @@ The block compares the eight lock hashes with completed solve evidence, runs own
   [[ -n $prior ]] || stop 'No completed solve evidence matches these eight locks. Check the workspace selection.'
   printf '%s\n' "$prior" > "$private/solve-evidence"
   echo "System $site | workspace $PWD | group $CSE_GROUP"
-  pin=075aa6ae1ec8f9c0aea26cf4f806771bb5186869
+  pin=89dda4b33c8fe6666d3f56f32bdd6c3611b0478b
   dir="$WORK_ROOT/context-controls-$pin"
   export GIT_TERMINAL_PROMPT=0 GIT_ASKPASS=false PYTHONDONTWRITEBYTECODE=1
   if [[ ! -e $dir && ! -L $dir ]]; then
@@ -119,7 +116,8 @@ The block compares the eight lock hashes with completed solve evidence, runs own
       fi
     fi
   done
-  echo "Environments requiring intake: ${#need[@]}"
+  echo "Source cache $CSE_RESTRICTED_ROOT/cache/source"
+  echo "Valid receipts retained $((8 - ${#need[@]}))/8 | environments requiring intake ${#need[@]}"
   if [[ ${#need[@]} == 8 ]]; then
     ./cse-build login fetch 2>&1 | tee "$private/fetch.log"
   else
@@ -127,6 +125,16 @@ The block compares the eight lock hashes with completed solve evidence, runs own
       ./cse-build login fetch --environment "$lane" 2>&1 | tee "$private/${lane//\//-}.fetch"
     done
   fi
+  case "$site" in
+    blueback|fran)
+      echo 'Checking the native CCE MPI selector against the locked Cray MPICH provider'
+      "$CSE_PYTHON" -B "$dir/pilots/cse-pilot/scripts/refresh-cray-selector.py" \
+        --workspace "$PWD" --apply 2>&1 | tee "$private/selector-update.log"
+      ;;
+    raider|wheat)
+      echo 'OpenMPI workspace | no Cray selector required'
+      ;;
+  esac
   echo 'Checking shared permissions with all other writers stopped'
   ./cse-build login permissions 2>&1 | tee "$private/permissions.log"
   ./cse-build login verify 2>&1 | tee "$private/verify.log"
@@ -167,6 +175,7 @@ Expect **8/8 locks unchanged** and **8/8 fetch receipts**. A failed check stops 
 - **Missing or changed solve evidence** — Verify the selected session and original completed run. Preserve both Blueback renders. Do not generate new locks to repair this check.
 - **Permissions error** — The affected owner runs `./cse-build login permissions` from the verified shared workspace with writers stopped. Repeat **1**. Do not change ownership, open private directories or run a recursive chmod.
 - **Failed source intake** — Inspect the first failure in the private log. After correcting the origin or mirror issue repeat **1**. Select `fran-refetch` for Fran or the current system name for the other sites. Existing source caches remain in place.
+- **CCE selector hold** — Keep the completed source intake. Check `selector-update.log` in the printed private directory. Compare the CCE MPI lock, the versioned catalog module and the existing selector. Preserve local changes. Resolve the mismatch and repeat **1** with the normal system name. The selector transaction is independent of the launcher and Core update. Use its own record for [rollback](FOUNDATION-AND-MODULES.md#regenerate-installed-core-views).
 - **Launcher hold** — Inspect `context-update.log` in the printed private directory. The original owner must run the update between operations. The prior launcher and changed Core manifests, digest change and transaction record stay in the restricted workspace under `.cse-control-refresh`. Retain the original independent render proof. After the change use this handoff for retries. Earlier solve steps expect the original launcher and can flag the intentional change.
 
 ## 2. Review the VCS archive warning

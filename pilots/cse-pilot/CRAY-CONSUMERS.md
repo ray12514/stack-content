@@ -135,98 +135,15 @@ and [CMake compiler selection](https://cmake.org/cmake/help/latest/variable/CMAK
 
 ## Update an existing Cray workspace before module exposure
 
-**Owner only, Blueback or Fran, once per workspace.** Complete
-[handoff section 1](TRIAL-002-HANDOFF.md#1-enable-login-and-compute-builds)
-for the Foundation and launcher correction first. If already complete, start here.
-Wait until all writers are idle and any interrupted recovery is finished. Use the
-same clean login Bash and original WORK_ROOT as in the handoff. Paste this
-whole block and enter the system name. It uses the saved preparation Python,
-checks eight locks against solve evidence and stages only the native CCE MPI
-selector under the workspace maintenance lock. The permissions pass maintains
-the existing shared access policy. This does not solve, fetch sources, install
-or publish anything. Raider and Wheat need no selector migration.
+Use [Trial 002 fetch and builder handoff, Section 1](TRIAL-002-HANDOFF.md#1-enable-login-and-compute-builds)
+on every system. The owner runs one block. It selects the native CCE update
+automatically on Blueback and Fran. Raider and Wheat use their OpenMPI
+selectors and skip that update. There is no additional command here.
 
-```bash
-(
-  set -eo pipefail
-  umask 077
-  stop() { printf 'HOLD — %s\n' "$*" >&2; exit 1; }
-  [[ -z ${SPACK_ENV:-} && -z ${CONDA_PREFIX:-} && -z ${VIRTUAL_ENV:-} ]] || stop 'Use a clean login Bash shell.'
-  read -r -p 'Current Cray system (fran or blueback): ' site </dev/tty
-  case "$site" in fran|blueback) ;; *) stop 'Check the Cray system name.' ;; esac
-  release="$site-trial-002"
-  session="${WORK_ROOT:-$HOME/STACK_TESTING}/operator-sessions/$site/$release/activate.sh"
-  [[ -f $session && -O $session && ! -L $session ]] || stop "Check the original operator session at $session"
-  source "$session"
-  set -eo pipefail
-  umask 077
-  [[ $SYSTEM_NAME == "$site" && $TRIAL_RELEASE == "$release" && $CSE_HARDENING_SCOPE == closure &&
-     $CSE_TRIAL_ROOT = /* && $CSE_RESTRICTED_ROOT == "$CSE_TRIAL_ROOT/restricted" &&
-     $BUILD_EVIDENCE == "$CSE_RESTRICTED_ROOT/evidence/$site/$release" ]] || stop 'Wrong session or restricted roots.'
-  parent="$CSE_RESTRICTED_ROOT/workspaces/$site/initial-conversion-trials"
-  [[ $BUILD_WORKSPACE == "$parent/$release" ]] || stop 'Unexpected original workspace.'
-  if [[ $site == blueback ]]; then
-    export BUILD_WORKSPACE="$parent/seed-recovery/$release"
-    export BUILD_VALUES="$BUILD_EVIDENCE/seed-recovery/cse-trials-build-values.yaml"
-    [[ -s $BB_RUN/seed-workspace.sha256 ]] || stop 'Check the original Blueback seed-recovery record.'
-    sha256sum -c "$BB_RUN/seed-workspace.sha256"
-  fi
-  [[ -d $BUILD_WORKSPACE && ! -L $BUILD_WORKSPACE && -x $CSE_PYTHON ]] || stop 'Check the verified workspace and preparation Python.'
-  cd "$BUILD_WORKSPACE"
-  [[ -x ./cse-build && -s workspace-manifest.yaml && -s scripts/workspace-build.py ]] || stop 'Missing workspace files.'
-  grep -Fq 'source_fetch_receipt "$environment" check' cse-build || stop 'Unexpected launcher policy.'
-  locks=(environments/{gcc,cce}/{core,common,serial,mpi-cray-mpich}/spack.lock)
-  found=(environments/*/*/spack.lock)
-  [[ ${#found[@]} == 8 ]] || stop 'Expected eight existing locks. Do not solve here.'
-  for lock in "${locks[@]}"; do
-    [[ -s $lock && ! -L $lock ]] || stop "Missing or linked $lock"
-  done
-  private=$(mktemp -d "${WORK_ROOT:?}/$release-selector.XXXXXX")
-  echo "Private evidence $private"
-  sha256sum "${locks[@]}" | LC_ALL=C sort > "$private/locks.sha256"
-  prior=
-  for evidence in "$BUILD_EVIDENCE"/{solve,handoff}.*; do
-    [[ -d $evidence && ! -L $evidence && -s $evidence/locks.sha256 && -s $evidence/provenance.json ]] || continue
-    if LC_ALL=C sort "$evidence/locks.sha256" | cmp -s - "$private/locks.sha256"; then prior=$evidence; break; fi
-  done
-  [[ -n $prior ]] || stop 'No completed solve evidence matches these eight locks. Check the workspace selection.'
-  printf '%s\n' "$prior" > "$private/solve-evidence"
-  echo "System $site | workspace $PWD | group $CSE_GROUP"
-  pin=89dda4b33c8fe6666d3f56f32bdd6c3611b0478b
-  dir="$WORK_ROOT/selector-controls-$pin"
-  export GIT_TERMINAL_PROMPT=0 GIT_ASKPASS=false PYTHONDONTWRITEBYTECODE=1
-  if [[ ! -e $dir && ! -L $dir ]]; then
-    echo 'Getting pinned selector controls from public stack-content'
-    git -c credential.helper= clone --no-checkout --single-branch --branch codex/cse-trial-closure-restart \
-      https://github.com/ray12514/stack-content.git "$dir"
-    git -C "$dir" checkout --detach "$pin"
-  fi
-  [[ -O $dir && ! -L $dir && -d $dir/.git && ! -L $dir/.git ]] || stop 'Check the separate controls checkout.'
-  actual=$(git -C "$dir" rev-parse HEAD)
-  changes=$(git -C "$dir" status --porcelain --untracked-files=all)
-  [[ $actual == "$pin" && -z $changes ]] || stop 'Keep changed checkout for review. Use the exact pinned controls.'
-  echo "Controls commit $pin" | tee "$private/selector-update.log"
-  grep -Fxq '# CSE merged Foundation v1' cse-build || stop 'Complete handoff section 1 first.'
-  ./cse-build login verify 2>&1 | tee "$private/verify-before.log"
-  helper="$dir/pilots/cse-pilot/scripts/refresh-cray-selector.py"
-  "$CSE_PYTHON" -B "$helper" --workspace "$PWD" --apply 2>&1 | tee -a "$private/selector-update.log"
-  ./cse-build login permissions 2>&1 | tee "$private/permissions.log"
-  ./cse-build login verify 2>&1 | tee "$private/verify-after.log"
-  sha256sum -c "$private/locks.sha256"
-  echo "CHECKED $release | CCE MPI selector ready for restricted staging | 8/8 locks unchanged"
-  echo "Private evidence $private"
-)
-```
+The native CCE update compares the reviewed module against the locked Cray
+MPICH version. It journals changes to the workspace selector under the
+maintenance lock. It leaves locks, installed packages and source receipts
+intact. A separate Foundation manifest correction can invalidate Core receipts.
 
-Expect a refresh record or `CCE MPI selector already current`, then the final
-`8/8 locks unchanged`. Keep the private evidence and record. If the helper
-reports a mismatch, compare the CCE MPI lock, the catalog's versioned module
-and the selector's prerequisite. Preserve any local edits. Avoid substituting
-a default provider or editing lock files. For rollback use the recorded
-transaction with [control restore](CONTROL-REFRESH.md) from this selector
-checkout. An already staged copy needs a separate publication pass.
-
-When installations are complete, continue with
-[Audit the installed modules](FOUNDATION-AND-MODULES.md#audit-the-installed-modules).
-That step copies the workspace presentation files into the restricted module
-tree. Use the release checks above before exposing the release to users.
+After installations, [audit the installed modules](FOUNDATION-AND-MODULES.md#audit-the-installed-modules)
+in the restricted tree. Complete the live checks above before release.

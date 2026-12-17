@@ -21,6 +21,21 @@ Modules (TModules) is the primary consumer implementation for these systems;
 Lmod can also read those files. Test with the implementation actually used at
 the site. The helper does not require Lmod or generate Lua modulefiles.
 
+## One workflow across compiler surfaces
+
+For a package, version and lane offered by both compilers, change only the
+compiler entry in a clean session. Keep the same selector, package request and
+[CSE compiler variables](CRAY-CONSUMERS.md#same-source-same-commands).
+Foundation is automatic. Core and Common remain individually available.
+CSE selects the matching provider and exact approved dependencies. Treat any
+extra provider load, manual MPI flags or compiler-specific module sequence
+required from the user as a qualification failure for that combination.
+
+Check each supported compiler with the same consumer script in separate
+Linux login and compute sessions. Record actual header, linker and runtime
+selection, dependency conflicts, reload behavior and two-node MPI results.
+Keep unqualified selectors out of publication.
+
 ## Decide whether the existing controls suffice
 
 The relevant pieces have separate jobs:
