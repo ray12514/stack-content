@@ -118,6 +118,17 @@ on each command requiring an approved local checkout. Explicit
 {% if (values.build | default({})).get('hardening', {}).get('scope') == 'closure' %}
 Automatic provisioning is disabled. Each builder needs access to the approved
 runtime and the recorded builtin recipe checkout.
+
+**Team recipe access** applies on every system. Before transferring work, the
+owner completes Trial 002 handoff Section 1, including shared recipe admission.
+The active launcher and `configs/common/repos.yaml` must select the same
+read-only checkout of the approved revision under the shared tools root.
+The initial values snapshot can retain the earlier path as solve evidence.
+Keep the restricted source archives shared and the stage, bootstrap state,
+command cache and keyring private to each builder. The permissions action
+does not grant access through another account's WORKDIR. If a launcher
+reports an unavailable builtin repository, stop before installing and have
+the workspace owner check the shared checkout and group traversal.
 {% endif %}
 
 {% if (values.build | default({})).get('hardening', {}).get('scope') == 'closure' %}

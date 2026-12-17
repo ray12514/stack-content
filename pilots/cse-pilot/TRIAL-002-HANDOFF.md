@@ -1,10 +1,10 @@
 # Trial 002 fetch and builder handoff
 
-**Fran owner with a confirmed personal recipe checkout** — Stop other writers. From any directory in a clean Fran login, run the single Bash block under **1. Enable login and compute builds** and enter **`fran-share`**. The owner needs access to the original checkout or an already staged exact shared copy. Keep the current workspace. See [Shared recipe repair](#shared-recipe-repair) for details.
+**Team builds on Blueback, Raider, Fran and Wheat** — With other writers stopped, the original owner runs the single Bash block in **1. Enable login and compute builds** from a clean login on each system with eight verified locks. Enter just the system name. The block admits a shared read-only checkout of the pinned builtin recipes before running the launcher. Keep the original checkout available for this first copy. See [Shared recipe repair](#shared-recipe-repair).
 
-**Fran status failed with an unavailable builtin package repository?** Stop before installation. Use [Fran recipe access check](FRAN-BUILDER.md#fran-recipe-access-check) in the existing workspace. Repeating the owner update cannot grant access to a personal recipe checkout.
+**On Fran now** — Enter `fran`. The personal WORKDIR finding is already understood. No need to repeat the [Fran recipe access check](FRAN-BUILDER.md#fran-recipe-access-check). Keep the existing workspace.
 
-**Fran owner** — Run **1** with `fran` for an existing team checkout or `fran-share` for the repair. It prepares the workspace and a private, ready-to-copy [builder email](FRAN-BUILDER.md#email-to-the-receiving-builder) with the actual path. Send just that message internally. The builder needs only Fran access and the workspace launcher. Review **2** before authorizing installation. **3** is an optional diagnostic.
+**Builder handoff** — Every site produces a private, ready-to-copy email with the actual workspace path. Send only that message internally. Each builder uses their own login and the shared launcher. Wait for both receiving account checks and **2. Review the VCS archive warning** before authorizing installation. **3** gives a deeper access check.
 
 **All systems start at Section 1 once their eight locks are verified.** Run the same owner block on each system and enter its name. It checks the shared workspace, enables login and compute builds, corrects both Foundation views and checks source intake. It sets shared Spack as the default with no silent fallback to a personal checkout. It also handles the native CCE selector on Blueback and Fran automatically. No separate Cray block is needed.
 
@@ -12,7 +12,7 @@
 |---|---|---|
 | Blueback | Eight locks verified in the seed-recovery workspace. Fetch unconfirmed. | Run **1** with `blueback`. |
 | Raider | Eight locks verified. Fetch unconfirmed. | Run **1** with `raider`. |
-| Fran | Eight fetch receipts reported before the Foundation update. A cached VCS archive raised a warning. | Use **1** with `fran-share` for the confirmed personal checkout. Review **2** before installation. Use the email for handoff. |
+| Fran | Eight fetch receipts reported before the Foundation update. A cached VCS archive raised a warning. | Use **1** with `fran` for the confirmed personal checkout. Review **2** before installation. Use the email for handoff. |
 | Wheat | Access and a completed Trial 002 solve are unconfirmed. | Once access returns, verify the session, render evidence and eight current locks before running **1** with `wheat`. |
 
 **What changes on Fran.** Section 1 stages the merged Foundation settings and checks both Core views' configuration. It updates the native CCE MPI selector, enables login and compute builds and runs the permissions handoff. Installation generates restricted views and package modules. This step does not publish the compiler entrances, qualify MPI launchers or change the provider, package roster or lockfiles.
@@ -21,7 +21,7 @@
 
 **Where the sources come from.** Each operator session points to its own configured restricted source cache. Earlier trials can supply archives when they use that same location. No manual copy from Fran is needed up front. Each environment still needs a successful receipt for its own current inputs. Spack can retrieve missing archives during authorized login intake. A receipt records successful intake and cannot establish that every archive was a cache hit or that every file is still present. Do not copy receipts between workspaces.
 
-**Already ran an earlier Section 1?** Repeat the block below once while idle if the shared default and Fran email update have not been applied. It preserves valid receipts and skips a current CCE selector. If the Core manifests changed, expect renewed intake for those two environments, even when archives are cached. No reconcretization, install or publication occurs here.
+**Already ran an earlier Section 1?** Repeat the block below once while idle to check the shared recipe checkout and generate the team email. It preserves valid receipts and skips a current CCE selector. If the Core manifests changed, expect renewed intake for those two environments, even when archives are cached. No reconcretization, install or publication occurs here.
 
 **Returning after a disconnect or moving nodes?** Once this handoff is complete and intake is clear, go to **4**. Read **5** before leaving a running build. The same workspace supports login and compute builds where site rules allow. The context selects staging. It cannot submit a job or guarantee network isolation.
 
@@ -35,12 +35,16 @@ In a clean Bash login on the target system, use the original owner account and t
   umask 077
   stop() { printf 'HOLD — %s\n' "$*" >&2; exit 1; }
   [[ -z ${SPACK_ENV:-} && -z ${CONDA_PREFIX:-} && -z ${VIRTUAL_ENV:-} ]] || stop 'Use a clean login Bash shell.'
-  read -r -p 'Current system (fran-share for recipe repair, fran, blueback, raider, wheat, or fran-refetch for a failed receipt): ' site </dev/tty
+  read -r -p 'Current system (fran, blueback, raider, wheat; append -refetch only to retry a failed fetch): ' site </dev/tty
   retry=no
-  share=no
-  if [[ $site == fran-share ]]; then site=fran; share=yes; fi
-  if [[ $site == fran-refetch ]]; then site=fran; retry=yes; fi
-  case "$site" in fran|blueback|raider|wheat) ;; *) stop 'Check the system name.' ;; esac
+  if [[ $site == *-refetch ]]; then site=${site%-refetch}; retry=yes; fi
+  case "$site" in
+    fran) display=Fran; platform=CCE ;;
+    blueback) display=Blueback; platform=CCE ;;
+    raider) display=Raider; platform=AOCC ;;
+    wheat) display=Wheat; platform=Intel ;;
+    *) stop 'Check the system name.' ;;
+  esac
   release="$site-trial-002"
   session="${WORK_ROOT:-$HOME/STACK_TESTING}/operator-sessions/$site/$release/activate.sh"
   [[ -f $session && -O $session && ! -L $session ]] || stop "Check the original operator session at $session"
@@ -89,7 +93,7 @@ In a clean Bash login on the target system, use the original owner account and t
   [[ -n $prior ]] || stop 'No completed solve evidence matches these eight locks. Check the workspace selection.'
   printf '%s\n' "$prior" > "$private/solve-evidence"
   echo "System $site | workspace $PWD | group $CSE_GROUP"
-  pin=aad512994e801522937df83c66a814d725a17ade
+  pin=c90990835fca69a3309d8b2a0773e4c5446468a7
   dir="$WORK_ROOT/context-controls-$pin"
   export GIT_TERMINAL_PROMPT=0 GIT_ASKPASS=false PYTHONDONTWRITEBYTECODE=1
   if [[ ! -e $dir && ! -L $dir ]]; then
@@ -109,12 +113,10 @@ In a clean Bash login on the target system, use the original owner account and t
   grep -Fxq '# CSE merged Foundation v1' cse-build || stop 'Foundation controls missing.'
   grep -Fxq 'REQUESTED_SPACK_MODE="shared"' cse-build || stop 'Shared Spack must be the launcher default.'
   sha256sum -c "$private/locks.sha256"
-  if [[ $share == yes ]]; then
-    echo 'Checking pinned Fran recipes and relocating to shared tools if needed'
-    "$CSE_PYTHON" -B "$dir/pilots/cse-pilot/scripts/enable-trial-build-contexts.py" \
-      --workspace "$PWD" --evidence "$prior" --share-recipes --apply 2>&1 | tee "$private/recipe-update.log"
-    sha256sum -c "$private/locks.sha256"
-  fi
+  echo 'Checking pinned recipes and relocating to shared tools if needed'
+  "$CSE_PYTHON" -B "$dir/pilots/cse-pilot/scripts/enable-trial-build-contexts.py" \
+    --workspace "$PWD" --evidence "$prior" --share-recipes --apply 2>&1 | tee "$private/recipe-update.log"
+  sha256sum -c "$private/locks.sha256"
   ./cse-build login status > "$private/status.log" 2>&1 || { tail -n 12 "$private/status.log"; stop 'Check status.log.'; }
   ./cse-build login permissions 2>&1 | tee "$private/control-permissions.log"
   ./cse-build login verify 2>&1 | tee "$private/before-fetch.log"
@@ -127,7 +129,7 @@ In a clean Bash login on the target system, use the original owner account and t
       need+=("$lane")
     elif ! "$CSE_PYTHON" -B scripts/workspace-build.py fetch-receipt --workspace "$PWD" \
       --environment "$lane" --mode check --source-cache "$CSE_RESTRICTED_ROOT/cache/source" > "$receipt_log" 2>&1; then
-      if [[ $lane == */core || $share == yes ]] && grep -Fq 'does not match current lock, cache or inputs' "$receipt_log"; then
+      if grep -Fq 'does not match current lock, cache or inputs' "$receipt_log"; then
         need+=("$lane")
       else
         cat "$receipt_log"
@@ -185,16 +187,16 @@ In a clean Bash login on the target system, use the original owner account and t
   echo "Shared workspace $PWD"
   echo "Builder group $CSE_GROUP"
   echo "Private evidence $private"
-  if [[ $site == fran ]]; then
+  {
     printf -v email_ws '%q' "$PWD"
-    cat > "$private/fran-builder-email.txt" <<CSE_BUILDER_EMAIL
-Subject: Fran Trial 002 – first CSE build
+    cat > "$private/$site-builder-email.txt" <<CSE_BUILDER_EMAIL
+Subject: $display Trial 002 – first CSE build
 
 Hi,
 
-Please use the existing Fran workspace below. CSE Build selects our shared Spack automatically and uses your own WORKDIR for staging. You don't need to load Spack, source my environment or create a workspace.
+Please use the existing $display workspace below. CSE Build selects our shared Spack automatically and uses your own WORKDIR for staging. You don't need to load Spack, source my environment or create a workspace.
 
-First, log in to Fran with a clean Bash shell under your own account and run:
+First, log in to $display with a clean Bash shell under your own account and run:
 
 cd -- $email_ws &&
 ./cse-build login verify &&
@@ -212,26 +214,26 @@ If that finishes successfully, continue in the same directory:
 ./cse-build compute install &&
 ./cse-build compute status
 
-This continues through the GCC and CCE environments and reuses completed installs. Please let me know when it finishes.
+This continues through the GCC and $platform environments and reuses completed installs. Please let me know when it finishes.
 
 If anything fails, stop there and send me the environment, package, first error and log location. Please leave the workspace, locks and cache as they are. I'll handle any configuration changes and module publication.
 
 Thanks,
 Ravon
 CSE_BUILDER_EMAIL
-    echo "Private email draft (not sent): $private/fran-builder-email.txt"
-    cat "$private/fran-builder-email.txt"
-  fi
+    echo "Private email draft (not sent): $private/$site-builder-email.txt"
+    cat "$private/$site-builder-email.txt"
+  }
 )
 ```
 
 **Already installed Core packages?** Follow [Regenerate installed Core views](FOUNDATION-AND-MODULES.md#regenerate-installed-core-views) after intake clearance. For unfinished Core builds continue with **4** and let install regenerate the views.
 
-Expect **8/8 locks unchanged** and **8/8 fetch receipts**. A failed check stops the block. Record the printed workspace path and group. For Fran, send only the email printed after the checks in the approved internal channel. The group is recorded for the owner to troubleshoot access. Keep operator sessions, personal bootstrap state, signing material and private log directories with their owner.
+Expect **8/8 locks unchanged** and **8/8 fetch receipts**. A failed check stops the block. Record the printed workspace path and group. For each system, send only the email printed after the checks in the approved internal channel. The group is recorded for the owner to troubleshoot access. Keep operator sessions, personal bootstrap state, signing material and private log directories with their owner.
 
 - **Missing or changed solve evidence** — Verify the selected session and original completed run. Preserve both Blueback renders. Do not generate new locks to repair this check.
 - **Permissions error** — The affected owner runs `./cse-build login permissions` from the verified shared workspace with writers stopped. Repeat **1**. Do not change ownership, open private directories or run a recursive chmod.
-- **Failed source intake** — Inspect the first failure in the private log. After correcting the origin or mirror issue repeat **1**. Select `fran-refetch` for Fran or the current system name for the other sites. Existing source caches remain in place.
+- **Failed source intake** — Inspect the first failure in the private log. After correcting the origin or mirror issue repeat **1**. Append `-refetch` to the system name, for example `raider-refetch`. Existing source caches remain in place.
 - **CCE selector hold** — Keep the completed source intake. Check `selector-update.log` in the printed private directory. Compare the CCE MPI lock, the versioned catalog module and the existing selector. Preserve local changes. Resolve the mismatch and repeat **1** with the normal system name. The selector transaction is independent of the launcher and Core update. Use its own record for [rollback](FOUNDATION-AND-MODULES.md#regenerate-installed-core-views).
 - **Launcher hold** — Inspect `context-update.log` in the printed private directory. The original owner must run the update between operations. The prior launcher and changed Core manifests, digest change and transaction record stay in the restricted workspace under `.cse-control-refresh`. Retain the original independent render proof. After the change use this handoff for retries. Earlier solve steps expect the original launcher and can flag the intentional change.
 
@@ -248,15 +250,15 @@ The earlier selector checked origin, commit and cleanliness and could choose a b
 | Stage, bootstrap, user cache and keyring | Each builder's own state. Keep private. |
 | Miscellaneous indexes | Each builder uses their own partition under the shared misc root |
 
-The extra `fran-share` step rechecks the verified render and locks, transfers only the pinned Git revision locally and checks the origin, repository index and clean tree. It leaves private configuration, hooks and unrelated refs behind. It records a paired change to the two launcher paths and the builtin destination in `configs/common/repos.yaml` under `.cse-control-refresh`. The original solve, recipe-selection record and manifests remain historical evidence. No package install or solve runs. Normal Section 1 context and Foundation updates still apply if pending.
+Section 1 rechecks the verified render and locks (Blueback uses its recorded seed values and bootstrap evidence), transfers only the pinned Git revision locally and checks the origin, repository index and clean tree. It leaves private configuration, hooks and unrelated refs behind. It records a paired change to the two launcher paths and the builtin destination in `configs/common/repos.yaml` under `.cse-control-refresh`. The original solve, recipe-selection record and manifests remain historical evidence. No package install or solve runs. Normal Section 1 context and Foundation updates still apply if pending.
 
 The changed configuration affects all eight receipts. Expect renewed login intake from the existing source cache. Normal fetch can retrieve missing archives. Prior receipts and logs stay in each lane's history. Review **2** even if an earlier warning disappears. The owner should see **8/8 locks unchanged** and **8/8 fetch receipts**. Then have the receiving account run **both** login checks in the printed email. Only authorize an install after the access checks and warning review pass.
 
-- **Interrupted handoff** — Repeat **1** with `fran-share` while idle. An existing sealed copy is checked and reused. If intake actually failed, inspect the first failed fetch log and use `fran-refetch` after resolving it. Preserve any pending transaction record for [control recovery](CONTROL-REFRESH.md).
+- **Interrupted handoff** — Repeat **1** with the same system name while idle. An existing sealed copy is checked and reused. If intake actually failed, inspect the first failed fetch log and use the system name with `-refetch` after resolving it. Preserve any pending transaction record for [control recovery](CONTROL-REFRESH.md).
 - **Shared tools or Git ownership hold** — Have the tools owner verify the exact checkout and group traversal on the shared mount. Check the site's approved Git trust policy for that exact path if needed. Do not broaden home permissions, make the recipe tree writable or enable wildcard Git trust.
 - **Unexpected input drift** — Keep the original solve and private logs. Review the listed lane before renewing intake. Do not edit receipts or rerun the solver to clear an access failure.
 
-**SOP follow-up for every system.** Record the source of the selected recipe checkout at render time. Prefer an admitted shared copy on new runs. Require the receiving account to pass both launcher checks before team installation. An owner-only path check cannot prove another builder's access. The in-place repair above is scoped to Fran Trial 002.
+**SOP follow-up for every system.** Record the source of the selected recipe checkout at render time. Prefer an admitted shared copy on new runs. Require the receiving account to pass both launcher checks before team installation. An owner-only path check cannot prove another builder's access. The shared recipe check is mandatory for all four Trial 002 handoffs. Until a service identity is in place, use individual logins with the recorded builder group and one writer at a time. No credential sharing is required.
 
 ## 2. Review the VCS archive warning
 
@@ -285,7 +287,7 @@ Use this comparison for an existing SHA-256 record. Enter the revision and diges
 )
 ```
 
-## 3. Fran teammate login check
+## 3. Teammate login check
 
 **Optional diagnostic for the receiving account** — The direct email covers the normal handoff. If more detail is needed, the owner can supply this block internally. Run it after the owner releases the workspace. Wait for source clearance and the single writer role before installing.
 
@@ -296,15 +298,22 @@ Use your own account and a clean login Bash shell. Do not source the operator's 
   set -eo pipefail
   [[ -z ${SPACK_ENV:-} && -z ${CONDA_PREFIX:-} && -z ${VIRTUAL_ENV:-} ]] || exit 1
   [[ ${WORKDIR:-} = /* && -d $WORKDIR && -w $WORKDIR && -x $WORKDIR ]] || { echo 'Check your own WORKDIR.'; exit 1; }
-  read -r -p 'Absolute shared Fran workspace from the operator: ' ws </dev/tty
-  [[ $ws = /*/restricted/workspaces/fran/initial-conversion-trials/fran-trial-002 && ! -L $ws ]] || { echo "HOLD — check the original shared Fran workspace path."; exit 1; }
+  read -r -p 'Absolute shared workspace from the operator: ' ws </dev/tty
+  case "$ws" in
+    /*/restricted/workspaces/fran/initial-conversion-trials/fran-trial-002) site=fran ;;
+    /*/restricted/workspaces/blueback/initial-conversion-trials/seed-recovery/blueback-trial-002) site=blueback ;;
+    /*/restricted/workspaces/raider/initial-conversion-trials/raider-trial-002) site=raider ;;
+    /*/restricted/workspaces/wheat/initial-conversion-trials/wheat-trial-002) site=wheat ;;
+    *) echo 'HOLD — check the original shared workspace path.'; exit 1 ;;
+  esac
+  [[ ! -L $ws ]] || exit 1
   cd "$ws" || { echo "HOLD — check group traversal to the shared workspace."; exit 1; }
   [[ -x ./cse-build && -r workspace-manifest.yaml && -w . ]] || { echo 'Check shared group access.'; exit 1; }
   grep -Fxq 'readonly CSE_CLOSURE_BUILD_CONTEXTS="login compute"' cse-build || { echo 'Owner must finish section 1.'; exit 1; }
   grep -Fxq '# CSE merged Foundation v1' cse-build || { echo 'Owner must apply the Foundation update in section 1.'; exit 1; }
   ./cse-build login status
   ./cse-build login verify
-  python3 -B - <<'PY'
+  python3 -B - "$site" <<'PY'
 import hashlib
 import json
 import os
@@ -312,8 +321,9 @@ from pathlib import Path
 import sys
 
 ws = Path.cwd()
-restricted = ws.parents[3]
-release = restricted / "releases/fran/fran-trial-002"
+site = sys.argv[1]
+restricted = ws.parents[4 if site == "blueback" else 3]
+release = restricted / "releases" / site / (site + "-trial-002")
 cache = restricted / "cache/source"
 
 def require(ok, message):
@@ -344,8 +354,15 @@ try:
     check_root(release / "spack/opt", "install tree")
     check_root(release / "views", "views")
     check_root(release / "modules", "modules")
-    for compiler in ("gcc", "cce"):
-        for name in ("core", "common", "serial", "mpi-cray-mpich"):
+    platform = {"raider": "aocc", "fran": "cce", "blueback": "cce"}.get(site)
+    if site == "wheat":
+        choices = list((ws / "environments").glob("intel*/core/spack.lock"))
+        require(len(choices) == 1, "check the recorded Wheat compiler")
+        platform = choices[0].parent.parent.name
+    mpi = "mpi-cray-mpich" if site in ("blueback", "fran") else "mpi-openmpi"
+    require(len(list(ws.glob("environments/*/*/spack.lock"))) == 8, "expected eight locks")
+    for compiler in ("gcc", platform):
+        for name in ("core", "common", "serial", mpi):
             lane = compiler + "/" + name
             env = ws / "environments" / lane
             check_root(env, lane, True)
@@ -366,7 +383,8 @@ try:
 except (OSError, KeyError, TypeError, ValueError, AttributeError) as exc:
     sys.exit("HOLD — check shared paths and receipt evidence with the owner. " + str(exc))
 PY
-  echo 'FRAN ACCESS OK | 8/8 receipt checks | wait for owner source clearance before install'
+  printf '%s' "$site" | tr '[:lower:]' '[:upper:]'
+  echo ' ACCESS OK | 8/8 receipt checks | wait for owner source clearance before install'
 )
 ```
 
@@ -445,7 +463,7 @@ Copy the same block on either node. It checks the workspace, verifies the locks 
 ## 5. Move a running build from login to compute
 
 1. Prefer a lane boundary. Run **4** with **login → one → gcc/core** and wait for it to return. To interrupt a foreground build instead, press **Ctrl+C once** in the shell running it. Wait for the command to exit and check that Spack and its workers have stopped. Detaching tmux or pressing Ctrl+Z leaves work running or suspended. If disconnected, check the original host and job before starting a second writer. Never delete a lock to force entry.
-2. Keep the private log and note the active compiler/lane. With all writers stopped, run the following block as the builder who wrote the files. Use the same workspace as before. If a teammate takes over on Fran, have them repeat **3** under their own account.
+2. Keep the private log and note the active compiler/lane. With all writers stopped, run the following block as the builder who wrote the files. Use the same workspace as before. If a teammate takes over, have them repeat **3** under their own account.
 
 ```bash
 (

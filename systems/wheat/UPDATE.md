@@ -1,5 +1,7 @@
 # Update Wheat for CSE Builds and Modules
 
+**Wheat Trial 002 team builds** — Once access returns and the eight locks, render proof and solve evidence are verified, use [1. Enable login and compute builds](../../pilots/cse-pilot/TRIAL-002-HANDOFF.md#1-enable-login-and-compute-builds) with `wheat`. The shared recipe and group checks precede the builder email. Keep the older update workflow below separate from the Trial 002 handoff.
+
 Use this page on Wheat. It finds this system's existing saved session, updates the CSE launcher and recovery files, and checks the retained builds. The system name is already filled in. You only choose the existing trial when more than one is available.
 
 Work from a fresh login prompt after builds and maintenance have stopped. Exit old prepared CSE shells, including shells inside tmux. Run one block at a time and stop at a failure.

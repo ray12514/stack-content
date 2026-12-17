@@ -1,6 +1,6 @@
 # Fran Trial 002 builder handoff
 
-**Owner confirmed the recipe checkout is in personal WORKDIR?** With writers stopped, run [1. Enable login and compute builds](TRIAL-002-HANDOFF.md#1-enable-login-and-compute-builds) once and enter `fran-share`. Skip the diagnostic below if you already know the location. The receiving builder waits for the new handoff.
+**Owner confirmed the recipe checkout is in personal WORKDIR?** With writers stopped, run [1. Enable login and compute builds](TRIAL-002-HANDOFF.md#1-enable-login-and-compute-builds) once and enter `fran`. Skip the diagnostic below if you already know the location. The receiving builder waits for the new handoff.
 
 For an unknown location, start with [Fran recipe access check](#fran-recipe-access-check).
 
@@ -8,7 +8,7 @@ For an unknown location, start with [Fran recipe access check](#fran-recipe-acce
 
 With other writers stopped, open [Trial 002 fetch and builder handoff](TRIAL-002-HANDOFF.md).
 Run **1. Enable login and compute builds** on Fran as the original owner. Enter
-`fran` for an existing team checkout or `fran-share` for the personal checkout repair. Keep both the workspace path and builder group printed at the end.
+`fran` for both initial handoff and personal checkout repair. Keep both the workspace path and builder group printed at the end.
 Expect `8/8 locks unchanged` and `8/8 fetch receipts`. Review **2. Review the
 VCS archive warning** for every affected cached object, including the earlier
 warning. A successful receipt alone cannot clear that warning.
@@ -231,7 +231,7 @@ CSE_RECIPE_CHECK
 |---|---|
 | `CHECK_SOLVE_RECORD`, `CHECK_SESSION`, `CHECK_RECIPE_RECORD` or `LAUNCHER_MISSING_OR_INACCESSIBLE` | Check the original Fran run location and mount. Keep the evidence intact. These results precede recipe access checks. |
 | `RECORD_PATH_MISMATCH` | Confirm the original Fran run directory and workspace. Preserve the original evidence. |
-| Owner gets `CURRENT_HOME` or `CACHE_PATTERN` | If the printed location is personal, use **1. Enable login and compute builds** with `fran-share`. Keep your home and WORKDIR private. |
+| Owner gets `CURRENT_HOME` or `CACHE_PATTERN` | If the printed location is personal, use **1. Enable login and compute builds** with `fran`. Keep your home and WORKDIR private. |
 | Owner passes, receiver gets `PARENT_TRAVERSAL`, `ACCESS` or `*_DENIED` | For a shared checkout, have its owner or administrator check group traversal through the reported parent and read/search access to the recipe checkout and Git metadata. Confirm group membership in a fresh session. Keep the checkout read-only for builders. |
 | `*_MISSING` | Compare the same workspace, mount and login host. If both users see missing files, have the tool owner restore the admitted checkout at its recorded location and verify the pin. |
 | Both get `RECIPE_PATHS_OK` | Repeat the two commands below. They also verify the repository origin, revision, cleanliness and workspace. A Git ownership error is a separate site trust issue. Never set a wildcard trust exception. |
@@ -263,7 +263,7 @@ and handed over the build. A path check alone cannot approve an install.
   leaves individual package prefixes under Spack's permissions policy.
 - The receiving account runs the two login commands in the email.
   The launcher checks actual group membership, executable staging, approved
-  Spack, the recorded builtin checkout and shared permissions. For deeper troubleshooting, the [optional Section 3 block](TRIAL-002-HANDOFF.md#3-fran-teammate-login-check) also
+  Spack, the recorded builtin checkout and shared permissions. For deeper troubleshooting, the [optional Section 3 block](TRIAL-002-HANDOFF.md#3-teammate-login-check) also
   checks the current account's directory access and reads all eight receipt
   records, lockfiles, manifests and fetch logs. A missing output directory is
   checked through its nearest existing parent.

@@ -1,6 +1,6 @@
 # Blueback Trial 002 | Monday, December 14, 2026
 
-**After 8/8 verification in the seed recovery workspace**, use [Trial 002 fetch and builder handoff](../../pilots/cse-pilot/TRIAL-002-HANDOFF.md). Select Blueback in section 1. The original activation alone points at the failed render.
+**After 8/8 verification in the seed recovery workspace**, use [Trial 002 fetch and builder handoff](../../pilots/cse-pilot/TRIAL-002-HANDOFF.md). Enter `blueback` in Section 1 to check shared recipes and generate the builder email. The original activation alone points at the failed render.
 
 | Release | ID | Used for |
 |---|---|---|
@@ -1130,7 +1130,7 @@ The launcher prints its full path at the beginning and end. For the earlier atte
 
 **What this check means.** The Spack executable, the builtin package recipes and the trial overlays are separate. Trial 002 requires a clean local [Spack Packages checkout](https://github.com/spack/spack-packages/tree/d4f7c711a6a42f1c4d551c8fd10fce9a11340a81) at `d4f7c711a6a42f1c4d551c8fd10fce9a11340a81` for `v2026.06.0`. The [index](https://github.com/spack/spack-packages/blob/d4f7c711a6a42f1c4d551c8fd10fce9a11340a81/spack-repo-index.yaml) points to `repos/spack_repo/builtin`. The [CSE cache layout](../../pilots/cse-pilot/templates/cse-build.j2#L427-L428) allows multiple [Spack repository caches](https://github.com/spack/spack/blob/v1.2.2/lib/spack/docs/repositories.rst#L128-L155).
 
-The launcher checks the previous operator and workspace locations, local tool paths, CSE cache directories and the standard user cache. It verifies repository identity, namespace, index, exact commit and Git cleanliness. A saved selection stays fixed on resume. Among equivalent verified copies, a recorded location takes priority over the login cache and then other caches. The restricted `recipe-selection.json` records that decision.
+The launcher checks the previous operator and workspace locations, local tool paths, CSE cache directories and the standard user cache. It verifies repository identity, namespace, index, exact commit and Git cleanliness. A saved selection stays fixed on resume. Keep saved selections on resume. The current selector prefers a verified shared tools copy before retained or personal cache candidates when no operator override is set. Section 1 of the team handoff admits the shared copy even for an earlier solve. The restricted `recipe-selection.json` records that decision.
 
 | Output | Next action |
 |---|---|

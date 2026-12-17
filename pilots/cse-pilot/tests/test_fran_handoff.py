@@ -9,7 +9,7 @@ import pytest
 PILOT = Path(__file__).resolve().parents[1]
 BUILD = runpy.run_path(str(PILOT / "templates/scripts/workspace-build.py"))
 HANDOFF = (PILOT / "TRIAL-002-HANDOFF.md").read_text()
-CHECK = HANDOFF.split("## 3. Fran teammate login check")[1].split("```bash\n")[1].split("\n```")[0]
+CHECK = HANDOFF.split("## 3. Teammate login check")[1].split("```bash\n")[1].split("\n```")[0]
 
 
 def put(path, body):
@@ -18,12 +18,16 @@ def put(path, body):
 
 
 @pytest.fixture
-def shared(tmp_path):
+def shared(tmp_path, request):
+    site = getattr(request, "param", "fran")
+    platform = {"raider": "aocc", "wheat": "intel-oneapi-compilers"}.get(site, "cce")
+    mpi = "mpi-cray-mpich" if platform == "cce" else "mpi-openmpi"
     root = tmp_path.resolve() / "restricted"
-    ws = root / "workspaces/fran/initial-conversion-trials/fran-trial-002"
+    parent = root / "workspaces" / site / "initial-conversion-trials"
+    ws = (parent / "seed-recovery" if site == "blueback" else parent) / (site + "-trial-002")
     cache = root / "cache/source"
     cache.mkdir(parents=True)
-    (root / "releases/fran/fran-trial-002").mkdir(parents=True)
+    (root / "releases" / site / ws.name).mkdir(parents=True)
     put(ws / "workspace-manifest.yaml", "synthetic")
     put(ws / "cse-build", """#!/bin/bash
 readonly CSE_CLOSURE_BUILD_CONTEXTS="login compute"
@@ -33,8 +37,8 @@ echo "$*" >> calls
 [[ "$*" != "login verify" || -z "$FAIL_VERIFY" ]]
 """)
     (ws / "cse-build").chmod(0o770)
-    for compiler in ("gcc", "cce"):
-        for lane in ("core", "common", "serial", "mpi-cray-mpich"):
+    for compiler in ("gcc", platform):
+        for lane in ("core", "common", "serial", mpi):
             name = compiler + "/" + lane
             for f in ("spack.lock", "spack.yaml"):
                 put(ws / "environments" / name / f, "{}")
@@ -50,10 +54,11 @@ def run(ws, fail=""):
                           env=dict(PATH=os.environ["PATH"], WORKDIR=str(ws.parents[4]), FAIL_VERIFY=fail))
 
 
+@pytest.mark.parametrize("shared", ["fran", "raider", "blueback", "wheat"], indirect=True)
 def test_check_all_without_install(shared):
     result = run(shared)
     assert result.returncode == 0, result.stderr
-    assert result.stdout.count("Receipt OK") == 8 and "FRAN ACCESS OK" in result.stdout
+    assert result.stdout.count("Receipt OK") == 8 and shared.name.split("-")[0].upper() + " ACCESS OK" in result.stdout
     assert (shared / "calls").read_text().splitlines() == ["login status", "login verify"]
 
 
@@ -81,7 +86,8 @@ def test_owner_and_builder_blocks_are_bash():
         subprocess.run(["bash", "-n"], input=section.split("\n```")[0], text=True, check=True)
 
 
-def test_email_is_self_contained_and_selects_the_verified_workspace(tmp_path):
+@pytest.mark.parametrize("site,platform", [("fran", "CCE"), ("blueback", "CCE"), ("raider", "AOCC"), ("wheat", "Intel")])
+def test_email_is_self_contained_and_selects_the_verified_workspace(tmp_path, site, platform):
     ws = tmp_path / "Fran workspace $ with spaces"
     ws.mkdir()
     launcher = ws / "cse-build"
@@ -89,15 +95,17 @@ def test_email_is_self_contained_and_selects_the_verified_workspace(tmp_path):
     launcher.chmod(0o700)
     owner = HANDOFF.split("```bash\n", 1)[1].split("\n```", 1)[0]
     snippet = owner[owner.index("    printf -v email_ws"):owner.index("\nCSE_BUILDER_EMAIL\n")] + "\nCSE_BUILDER_EMAIL\n"
-    subprocess.run(["bash", "-c", "umask 077\n" + snippet], cwd=ws, env=dict(os.environ, private=str(tmp_path)),
+    subprocess.run(["bash", "-c", "umask 077\n" + snippet], cwd=ws, env=dict(os.environ, private=str(tmp_path), site=site, display=site.title(), platform=platform),
                    check=True)
-    draft = tmp_path / "fran-builder-email.txt"
+    draft = tmp_path / (site + "-builder-email.txt")
     assert draft.stat().st_mode & 0o077 == 0
     email = draft.read_text()
     assert "github" not in email.lower() and "http" not in email and "--spack-mode" not in email
     assert "REQUESTED_SPACK_MODE=\"shared\"" in owner
     example = (PILOT / "FRAN-BUILDER.md").read_text().split("```text\n")[1].split("```")[0]
     source = snippet.split("<<CSE_BUILDER_EMAIL\n")[1].split("CSE_BUILDER_EMAIL\n")[0]
+    assert site.title() + " Trial 002" in email and "GCC and " + platform in email
+    source = source.replace("$display", "Fran").replace("$platform", "CCE")
     assert source.replace("$email_ws", '"<shared workspace path>"') == example
     blocks = [p for p in email.split("\n\n") if p.startswith(("cd --", "./cse-build"))]
     assert len(blocks) == 3

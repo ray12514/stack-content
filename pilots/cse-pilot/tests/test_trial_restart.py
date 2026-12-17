@@ -141,6 +141,7 @@ def test_closure_launcher_removes_implicit_fetch_and_provisioning():
     assert "verify, fetch, or install" not in text
     guide = render_text("BUILDER-HANDOFF.md.j2", values=setup)
     assert "Closure trial handoff" in guide and "accept either context" in guide
+    assert "Team recipe access" in guide and "configs/common/repos.yaml" in guide
     assert "--use-buildcache=never" in guide
     assert subprocess.run(["bash", "-n"], input=text, text=True, capture_output=True).returncode == 0
 
