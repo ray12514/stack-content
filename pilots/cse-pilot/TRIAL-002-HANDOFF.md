@@ -1,5 +1,7 @@
 # Trial 002 fetch and builder handoff
 
+**Fran status failed with an unavailable builtin package repository?** Stop before installation. Use [Fran recipe access check](FRAN-BUILDER.md#fran-recipe-access-check) in the existing workspace. Repeating the owner update cannot grant access to a personal recipe checkout.
+
 **Fran owner** — Run **1** with `fran`. It prepares the workspace and a private, ready-to-copy [builder email](FRAN-BUILDER.md#email-to-the-receiving-builder) with the actual path. Send just that message internally. The builder needs only Fran access and the workspace launcher. Review **2** before authorizing installation. **3** is an optional diagnostic.
 
 **All systems start at Section 1 once their eight locks are verified.** Run the same owner block on each system and enter its name. It checks the shared workspace, enables login and compute builds, corrects both Foundation views and checks source intake. It sets shared Spack as the default with no silent fallback to a personal checkout. It also handles the native CCE selector on Blueback and Fran automatically. No separate Cray block is needed.

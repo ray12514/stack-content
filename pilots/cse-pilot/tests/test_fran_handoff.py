@@ -106,3 +106,43 @@ def test_email_is_self_contained_and_selects_the_verified_workspace(tmp_path):
     assert (ws / "calls").read_text().splitlines() == [
         "login verify", "login status", "compute install --environment gcc/core",
         "compute install", "compute status"]
+
+
+@pytest.mark.parametrize("missing,expected", [
+    ("", "RECIPE_PATHS_OK"),
+    ("builtin/repo.yaml", "REPO_YAML_MISSING"),
+    ("builtin/packages", "PACKAGES_MISSING"),
+    (".git", "GIT_METADATA_MISSING"),
+    ("deny", "PARENT_TRAVERSAL"),
+])
+def test_recipe_check_reads_only_the_rendered_paths(tmp_path, missing, expected):
+    block = (PILOT / "FRAN-BUILDER.md").read_text().split("## Fran recipe access check")[1]
+    probe = block.split("```bash\n", 1)[1].split("\n```", 1)[0]
+    ws = tmp_path / "fran-trial-002"
+    checkout = tmp_path / "cse-spack" / "repo with spaces"
+    repo = checkout / "builtin"
+    put(ws / "cse-build", 'readonly CSE_BUILTIN_REPO_PATH="' + str(repo) + '"\n'
+        'readonly CSE_BUILTIN_REPO_CHECKOUT="' + str(checkout) + '"\n'
+        'touch should-not-run\n')
+    put(repo / "repo.yaml", "repo: {}")
+    (repo / "packages").mkdir()
+    (checkout / ".git").mkdir()
+    if missing == "deny":
+        if os.geteuid() == 0:
+            pytest.skip("superuser bypasses directory mode checks")
+        checkout.chmod(0o600)
+    elif missing:
+        item = checkout / missing
+        item.rmdir() if item.is_dir() else item.unlink()
+    import json
+    put(tmp_path / "recipe-selection.json", json.dumps(dict(path=str(repo), checkout=str(checkout),
+                                                          selected_from="CSE cache", commit="test")))
+    try:
+        result = subprocess.run(["bash", "-c", probe], cwd=ws, text=True, capture_output=True,
+                                env=dict(os.environ, FRAN_RUN=str(tmp_path)))
+    finally:
+        checkout.chmod(0o700)
+    assert result.returncode == (2 if missing else 0), result.stderr
+    assert "SETUP_SOURCE CSE cache" in result.stdout and "RECORDED_PIN test" in result.stdout
+    assert expected in result.stdout and "LOCATION CACHE_PATTERN" in result.stdout
+    assert not (ws / "should-not-run").exists()

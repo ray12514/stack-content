@@ -1,5 +1,7 @@
 # Fran Trial 002 builder handoff
 
+If the launcher reports an unavailable builtin package repository, start with [Fran recipe access check](#fran-recipe-access-check).
+
 ## Owner checklist
 
 With other writers stopped, open [Trial 002 fetch and builder handoff](TRIAL-002-HANDOFF.md).
@@ -54,6 +56,133 @@ If anything fails, stop there and send me the environment, package, first error 
 Thanks,
 Ravon
 ```
+
+## Fran recipe access check
+
+**Stop before install** if either status or verify reports
+`admitted local builtin package repository is unavailable`. Unloading an
+ambient Cray programming environment is expected. The following error exits
+the launcher with status 2 before it lists the environments. The shared Spack
+runtime, the builtin recipes, the CSE overlays and the source cache are separate.
+
+**Owner first.** In the existing shared `fran-trial-002` workspace, next to
+`./cse-build`, run the block below. If the owner passes, send just this block
+to the second builder internally to run in that same directory. It reads
+the rendered launcher as text and compares it with your original
+`recipe-selection.json` when available. If you set a custom `FRAN_RUN`, use
+the same location as during setup. The check uses the Python standard library.
+It does not activate Spack, run Git, fetch, repair or change files. Keep the
+printed paths on the system. Compare the short codes across accounts.
+
+```bash
+python3 -B - <<'CSE_RECIPE_CHECK'
+import json
+import os
+from pathlib import Path
+import shlex
+import stat
+import sys
+
+def hold(code, path):
+    print("HOLD", code, "| local path", path)
+    sys.exit(2)
+
+def field(key):
+    prefix = "readonly " + key + "="
+    rows = [line[len(prefix):] for line in lines if line.startswith(prefix)]
+    if len(rows) != 1:
+        hold("LAUNCHER_FIELD_" + key, launcher)
+    tokens = shlex.split(rows[0])
+    if len(tokens) != 1 or not Path(tokens[0]).is_absolute():
+        hold("UNEXPECTED_PATH_" + key, launcher)
+    return Path(tokens[0])
+
+def probe(path, kind):
+    for parent in reversed(path.parents):
+        info = parent.stat()
+        if not stat.S_ISDIR(info.st_mode) or not os.access(str(parent), os.X_OK):
+            hold("PARENT_TRAVERSAL", parent)
+    info = path.stat()
+    if kind == "git":
+        if not (stat.S_ISDIR(info.st_mode) or stat.S_ISREG(info.st_mode)):
+            hold("GIT_TYPE", path)
+    elif kind == "file" and not stat.S_ISREG(info.st_mode):
+        hold("FILE_TYPE", path)
+    elif kind == "directory" and not stat.S_ISDIR(info.st_mode):
+        hold("DIRECTORY_TYPE", path)
+    flags = os.R_OK | (os.X_OK if stat.S_ISDIR(info.st_mode) else 0)
+    if not os.access(str(path), flags):
+        hold("ACCESS", path)
+    if stat.S_ISREG(info.st_mode):
+        with path.open("rb") as stream:
+            stream.read(1)
+
+launcher = Path.cwd() / "cse-build"
+try:
+    if launcher.parent.name != "fran-trial-002" or launcher.is_symlink():
+        hold("WRONG_WORKSPACE", launcher)
+    lines = launcher.read_text().splitlines()
+    repo = field("CSE_BUILTIN_REPO_PATH")
+    checkout = field("CSE_BUILTIN_REPO_CHECKOUT")
+    if checkout not in repo.parents and checkout != repo:
+        hold("RECIPE_OUTSIDE_CHECKOUT", repo)
+    default_run = Path.home() / "STACK_TESTING/fran-trial-002"
+    record = Path(os.environ.get("FRAN_RUN") or default_run) / "recipe-selection.json"
+    if record.is_file() and not record.is_symlink():
+        selected = json.loads(record.read_bytes())
+        if selected.get("path") != str(repo) or selected.get("checkout") != str(checkout):
+            hold("RECORD_PATH_MISMATCH", record)
+        print("SETUP_SOURCE", selected.get("selected_from", "unknown"))
+        print("RECORDED_PIN", selected.get("commit", "unknown"))
+    else:
+        print("NO_OPERATOR_RECORD | checking launcher paths only")
+    local = any(part in (".spack", "cse-spack", "package_repos") for part in checkout.parts)
+    location = "CURRENT_HOME" if Path.home() in checkout.parents else "CACHE_PATTERN" if local else "OTHER"
+    print("LOCATION", location, "| recorded checkout", checkout)
+    for label, path, kind in (
+        ("REPO_YAML", repo / "repo.yaml", "file"),
+        ("PACKAGES", repo / "packages", "directory"),
+        ("GIT_METADATA", checkout / ".git", "git"),
+    ):
+        try:
+            probe(path, kind)
+        except FileNotFoundError as exc:
+            hold(label + "_MISSING", exc.filename)
+        except PermissionError as exc:
+            hold(label + "_DENIED", exc.filename)
+        print("OK", label)
+except (OSError, ValueError, AttributeError) as exc:
+    hold("INSPECTION_ERROR", str(exc))
+print("RECIPE_PATHS_OK | current account only | run the launcher checks next")
+CSE_RECIPE_CHECK
+```
+
+| Result | Next action |
+|---|---|
+| `RECORD_PATH_MISMATCH` | Confirm the original Fran run directory and workspace. Preserve the original evidence. |
+| Owner gets `CURRENT_HOME` or `CACHE_PATTERN` | Check whether the solve recorded a personal checkout. This classification is a hint. Do not open a personal home or cache to the group. Use the approved shared tools area for a separately reviewed copy of the exact pinned checkout. |
+| Owner passes, receiver gets `PARENT_TRAVERSAL`, `ACCESS` or `*_DENIED` | For a shared checkout, have its owner or administrator check group traversal through the reported parent and read/search access to the recipe checkout and Git metadata. Confirm group membership in a fresh session. Keep the checkout read-only for builders. |
+| `*_MISSING` | Compare the same workspace, mount and login host. If both users see missing files, have the tool owner restore the admitted checkout at its recorded location and verify the pin. |
+| Both get `RECIPE_PATHS_OK` | Repeat the two commands below. They also verify the repository origin, revision, cleanliness and workspace. A Git ownership error is a separate site trust issue. Never set a wildcard trust exception. |
+
+Changing Spack mode cannot change these two recorded recipe paths. The
+permissions action manages generated workspace outputs and does not grant
+access through another user's private directories. A location change requires
+review of both the launcher and `configs/common/repos.yaml`, the recorded
+inputs and affected fetch receipts. Preserve the original solve. Do not
+edit the pin, redirect the checkout with a symlink or reconcretize as a shortcut.
+
+**Retry under the receiving account** in the same workspace after the repair,
+with other writers stopped. Send the following directly to the builder.
+
+```bash
+./cse-build login status &&
+./cse-build login verify &&
+echo 'Fran login checks passed'
+```
+
+Only proceed when both commands succeed and the owner has cleared the sources
+and handed over the build. A path check alone cannot approve an install.
 
 ## What the handoff checks
 
