@@ -1,6 +1,6 @@
 # Fran Trial 002
 
-**All eight fetch receipts passed?** Start at [Trial 002 fetch and builder handoff](../../pilots/cse-pilot/TRIAL-002-HANDOFF.md). The original owner runs **1. Enable login and compute builds** once and reviews source warnings in **2**. The receiving builder uses **3** and **4**. For a login-to-compute move, use **5**. After the launcher update use the handoff for retries. Step 2 checks the original render.
+**All eight fetch receipts passed?** The original owner runs **1. Enable login and compute builds** in [Trial 002 fetch and builder handoff](../../pilots/cse-pilot/TRIAL-002-HANDOFF.md#1-enable-login-and-compute-builds) with `fran`. The block sets shared Spack as the default and prints a [direct email](../../pilots/cse-pilot/FRAN-BUILDER.md#email-to-the-receiving-builder) with the actual workspace path. The builder only needs the email. Review the earlier archive warning under **2** before authorizing installation. Use that handoff for subsequent retries and node changes. The original solve below checks the initial render.
 
 **Overlay hold at line 71?** Return to [Step 2](#step-2--concretize-and-fetch-on-fran) and run the updated block in full. See [Fran overlay decision](#fran-overlay-decision) for prompt choices.
 

@@ -9,37 +9,47 @@ Expect `8/8 locks unchanged` and `8/8 fetch receipts`. Review **2. Review the
 VCS archive warning** for every affected cached object, including the earlier
 warning. A successful receipt alone cannot clear that warning.
 
-Send the exact shared workspace path and group through the approved internal
-channel. Keep the private session, credentials, logs and per-user state with
-their owner. The receiving account can check access before intake review is
-complete. Explicitly confirm source clearance and who has the next write turn
-before installation. One writer at a time.
+Section 1 verifies the shared Spack default and writes a private
+`fran-builder-email.txt` under the printed evidence directory. The draft
+contains the real workspace path. Send it only through the approved internal
+channel after your own commands have stopped. It asks the builder to wait for
+your go-ahead before installing. Keep the group name for access troubleshooting.
+Never forward the operator activation, credentials or private evidence directory.
 
 ## Email to the receiving builder
 
-Copy this message into the approved internal email system. Send the path and
-group separately through the approved channel.
+The owner block fills in both paths. To use this copy manually, replace both
+instances of `<shared workspace path>` with the absolute path printed in Section 1.
+Only the text in the box goes to the builder.
 
 ```text
-Subject: Fran Trial 002 | Access check and first CSE build
+Subject: Fran Trial 002 – first CSE build
 
 Hi,
 
-Please use the shared fran-trial-002 workspace. I'll send you the path and builder group separately. You can check access as soon as I release the workspace. Please wait for my source clearance and go-ahead before installing anything.
+Please use the existing Fran workspace below. CSE Build selects our shared Spack automatically and uses your own WORKDIR for staging. You don't need to load Spack, source my environment or create a workspace.
 
-Open TRIAL-002-HANDOFF.md on GitHub:
-https://github.com/ray12514/stack-content/blob/codex/cse-trial-closure-restart/pilots/cse-pilot/TRIAL-002-HANDOFF.md
+First, log in to Fran with a clean Bash shell under your own account and run:
 
-1. In a clean Bash login under your own account, run “3. Fran teammate login check.” Paste the shared workspace path when prompted. Use your own WORKDIR. No clone, operator activation or new solve is needed. Please confirm you see “FRAN ACCESS OK” and eight successful receipt checks.
+cd -- "<shared workspace path>" &&
+./cse-build login verify &&
+./cse-build login status
 
-2. After I confirm clearance and hand over the build, enter an allocated compute node. Run “4. Start or continue a build.” Choose compute, enter the same workspace path, select one and enter gcc/core. Keep the private log path printed by the block.
+If both checks pass, let me know. Please wait for my go-ahead before installing so we have just one person writing to the workspace.
 
-3. Once you see “Finished one on compute,” repeat Section 4 and choose compute, the same workspace and all. That reuses completed installs and continues through GCC and CCE. Login builds are also supported where permitted. Use Section 5 before moving a running build or changing builders.
+Once I give you the go-ahead, get a compute allocation and open a shell on the allocated node. Start with GCC Core:
 
-4. If a check fails, stop and let me know the lane, failed package, first error and log location through our internal channel. Leave the stage, manifests, locks and cache intact. Please don't run a second build, reconcretize, change permissions recursively or publish modules.
+cd -- "<shared workspace path>" &&
+./cse-build compute install --environment gcc/core
 
-Use cse-build for the trial. The command mapping and troubleshooting notes are here:
-https://github.com/ray12514/stack-content/blob/codex/cse-trial-closure-restart/pilots/cse-pilot/FRAN-BUILDER.md
+If that finishes successfully, continue in the same directory:
+
+./cse-build compute install &&
+./cse-build compute status
+
+This continues through the GCC and CCE environments and reuses completed installs. Please let me know when it finishes.
+
+If anything fails, stop there and send me the environment, package, first error and log location. Please leave the workspace, locks and cache as they are. I'll handle any configuration changes and module publication.
 
 Thanks,
 Ravon
@@ -51,14 +61,13 @@ Ravon
   The repair handles eligible shared files owned by the person running it and
   reports exceptions owned by another account. It checks the install root and
   leaves individual package prefixes under Spack's permissions policy.
-- The receiving account runs [Section 3](TRIAL-002-HANDOFF.md#3-fran-teammate-login-check).
+- The receiving account runs the two login commands in the email.
   The launcher checks actual group membership, executable staging, approved
-  Spack, the recorded builtin checkout and shared permissions. The block also
+  Spack, the recorded builtin checkout and shared permissions. For deeper troubleshooting, the [optional Section 3 block](TRIAL-002-HANDOFF.md#3-fran-teammate-login-check) also
   checks the current account's directory access and reads all eight receipt
   records, lockfiles, manifests and fetch logs. A missing output directory is
   checked through its nearest existing parent.
-- [Section 4](TRIAL-002-HANDOFF.md#4-start-or-continue-a-build) verifies again in
-  the selected node context. Install checks the full intake snapshot before
+- The install command checks the selected node context, locks and the full intake snapshot before
   starting. A successful login check cannot guarantee node-specific filesystem
   access, archive availability, build success or network isolation.
 - The shared workspace, restricted views, module trees, install store and source
@@ -68,7 +77,7 @@ Ravon
 
 ## CSE Build and Spack reference
 
-Use the **Section 4 block** for execution. The table explains the main Spack
+The email is sufficient for the first build. Owners can use Section 4 for logged retries. The table explains the main Spack
 operations for GCC Core. The build wrapper also prepares configuration,
 checks inputs, serializes writers, tracks outputs and handles group permissions.
 A direct Spack invocation would omit those controls.

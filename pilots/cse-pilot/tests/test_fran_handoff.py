@@ -79,3 +79,30 @@ def test_access_or_group_gate_stops(shared):
 def test_owner_and_builder_blocks_are_bash():
     for section in HANDOFF.split("```bash\n")[1:]:
         subprocess.run(["bash", "-n"], input=section.split("\n```")[0], text=True, check=True)
+
+
+def test_email_is_self_contained_and_selects_the_verified_workspace(tmp_path):
+    ws = tmp_path / "Fran workspace $ with spaces"
+    ws.mkdir()
+    launcher = ws / "cse-build"
+    put(launcher, '#!/bin/bash\necho "$*" >> calls\n')
+    launcher.chmod(0o700)
+    owner = HANDOFF.split("```bash\n", 1)[1].split("\n```", 1)[0]
+    snippet = owner[owner.index("    printf -v email_ws"):owner.index("\nCSE_BUILDER_EMAIL\n")] + "\nCSE_BUILDER_EMAIL\n"
+    subprocess.run(["bash", "-c", "umask 077\n" + snippet], cwd=ws, env=dict(os.environ, private=str(tmp_path)),
+                   check=True)
+    draft = tmp_path / "fran-builder-email.txt"
+    assert draft.stat().st_mode & 0o077 == 0
+    email = draft.read_text()
+    assert "github" not in email.lower() and "http" not in email and "--spack-mode" not in email
+    assert "REQUESTED_SPACK_MODE=\"shared\"" in owner
+    example = (PILOT / "FRAN-BUILDER.md").read_text().split("```text\n")[1].split("```")[0]
+    source = snippet.split("<<CSE_BUILDER_EMAIL\n")[1].split("CSE_BUILDER_EMAIL\n")[0]
+    assert source.replace("$email_ws", '"<shared workspace path>"') == example
+    blocks = [p for p in email.split("\n\n") if p.startswith(("cd --", "./cse-build"))]
+    assert len(blocks) == 3
+    for block in blocks:
+        subprocess.run(["bash", "-c", block], cwd=tmp_path if block.startswith("cd --") else ws, check=True)
+    assert (ws / "calls").read_text().splitlines() == [
+        "login verify", "login status", "compute install --environment gcc/core",
+        "compute install", "compute status"]
