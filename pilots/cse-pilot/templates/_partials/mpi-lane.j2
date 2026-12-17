@@ -31,9 +31,31 @@ error "CSE-built compiler plus external MPI is missing reviewed consumer metadat
 prepend-path MODULEPATH {{ values.paths.modules_root }}/{{ surface.compiler.name }}/mpi-{{ surface.mpi.name }}-provider
 module load cse/{{ surface.mpi.name }}/{{ surface.mpi.version }}
 {% else %}
+{% set native_cce = surface.compiler.name == 'cce' and surface.mpi.name == 'cray-mpich' %}
+{% set provider = 'cray-mpich/' ~ surface.mpi.version %}
 {% for module in surface.mpi.modules %}
+{% if not native_cce or module != provider %}
 prereq {{ module }}
+{% endif %}
 {% endfor %}
+{% if native_cce %}
+{% if provider in surface.mpi.modules and (surface.mpi.version | string).replace('.', '').isdigit() %}
+{% set module = provider %}
+# CSE native MPI dependency v1
+if {[module-info mode load] && [is-loaded cray-mpich] && ![is-loaded {{ module }}]} {
+    error "CSE MPI requires {{ module }}. A different Cray MPICH is active. Start from a clean shell."
+}
+if {[llength [info commands depends-on]]} {
+    depends-on {{ module }}
+} else {
+    module load {{ module }}
+}
+# End CSE native MPI dependency
+prereq {{ module }}
+{% else %}
+error "CSE MPI needs an exact versioned Cray MPICH module in the reviewed catalog"
+{% endif %}
+{% endif %}
 {% endif %}
 
 setenv STACK_RELEASE {{ values.release | yaml_scalar }}

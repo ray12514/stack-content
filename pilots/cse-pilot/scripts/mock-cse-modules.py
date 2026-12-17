@@ -15,14 +15,22 @@ import yaml
 
 PILOT = Path(__file__).resolve().parents[1]
 ROSTER = yaml.safe_load((PILOT / "roster.yaml").read_text())
+ACTIVATION = runpy.run_path(str(PILOT / "scripts/create-build-values.py"))
 SITES = {"blueback": ("cce", "21.0.0", "CCE", "9.1.0"),
          "fran": ("cce", "20.0.0", "CCE", "9.0.1"),
          "raider": ("aocc", "4.1.0", "AOCC", None),
          "wheat": ("intel-oneapi-compilers", "2024.2.1", "Intel", None)}
 AUDIT = runpy.run_path(str(PILOT / "scripts/audit-cse-modules.py"))["audit"]
 ENGINE = Environment(loader=FileSystemLoader(PILOT / "templates"), undefined=StrictUndefined,
-                     keep_trailing_newline=True)
-ENGINE.filters.update(yaml_scalar=json.dumps, yaml_flow=json.dumps)
+                     trim_blocks=True, lstrip_blocks=True, keep_trailing_newline=True)
+
+
+def yaml_scalar(value):
+    text = yaml.safe_dump(value, default_flow_style=True, sort_keys=False, width=4096).strip()
+    return text.removesuffix("\n...")
+
+
+ENGINE.filters.update(yaml_scalar=yaml_scalar, yaml_flow=json.dumps)
 
 
 def check(ok, message):
@@ -51,10 +59,16 @@ def settings(site, out):
     external = "mock/" + compiler
     v["platform"]["compiler"].update(name=compiler, version=version, public_name="init-" + title,
                                     modules=[external])
+    for side in ("shared", "platform"):
+        driver = v[side]["compiler"]
+        driver["commands"] = ACTIVATION["compiler_activation_commands"](driver["name"], driver["modules"])
     if cray:
+        provider = "cray-mpich/" + cray
+        put(out / "modules/entrances" / provider, "#%Module1.0\n")
         for side in ("shared", "platform"):
             v[side]["mpi"].update(name="cray-mpich", version=cray, source="external",
-                                  modules=["mock/mpich"], provider_constraint="cray-mpich@" + cray)
+                                  modules=[external, provider], commands=ACTIVATION["mpi_activation_commands"]("cray-mpich"),
+                                  provider_constraint="cray-mpich@" + cray)
             v[side]["catalog_scopes"]["mpi"] = "scopes/mock/mpi"
         prefix = str(out / "mock-mpich")
         v["shared"]["mpi"]["consumer"] = dict(
@@ -63,7 +77,7 @@ def settings(site, out):
                       zip(("c", "cxx", "fortran", "fortran90", "fortran77"),
                           ("mpicc", "mpicxx", "mpifort", "mpif90", "mpif77"))},
             wrapper_provider="mock", status="validation-only")
-        v["platform"]["compiler"]["modules"].append("mock/mpich")
+
     for name in v["platform"]["compiler"]["modules"]:
         put(out / "modules/entrances" / name, "#%Module1.0\n")
     return v

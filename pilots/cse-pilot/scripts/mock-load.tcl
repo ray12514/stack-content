@@ -3,6 +3,10 @@
 set loaded {}
 set env(MODULEPATH) [lindex $argv 0]
 proc module-whatis {args} {}
+proc module-info {action mode} {expr {$action eq "mode" && $mode eq "load"}}
+proc is-loaded {name} {
+    expr {[active $name] || [lsearch -glob $::loaded "$name/*"] >= 0}
+}
 proc setenv {key value} {set ::env($key) $value}
 proc prepend-path {args} {
     lassign [lrange $args end-1 end] key value
@@ -37,6 +41,7 @@ proc expectConflict {name} {
 }
 lassign $argv entrances entry foundation lane requested hdf nc wrong
 module load $entry
+if {[is-loaded cray-mpich]} {error "mock preloaded Cray MPICH before lane selection"}
 foreach {key suffix} {
     CPATH /include LIBRARY_PATH /lib64 LD_LIBRARY_PATH /lib64
     PKG_CONFIG_PATH /share/pkgconfig CMAKE_PREFIX_PATH {} PATH /bin MANPATH /share/man
@@ -47,6 +52,9 @@ if {[active cse/zlib/1.3.1]} {error "unwanted Foundation module"}
 if {$lane ne "base"} {
     module load $lane
     expectConflict [expr {$lane eq "Serial" ? "MPI" : "Serial"}]
+}
+if {$lane eq "MPI" && $env(CSE_COMPILER) eq "cce"} {
+    prereq cray-mpich/$env(CSE_MPI_VERSION)
 }
 if {$wrong ne "-"} {
     module load $wrong

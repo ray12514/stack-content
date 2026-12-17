@@ -95,11 +95,17 @@ Stack Composer renderer's canonical convention is `cse/<Compiler>`, followed
 by the same short lane selector. The generated front door owns the reviewed
 compiler-module sequence and the selected surface's Foundation, Core, Common,
 and lane-module paths. A CSE-built MPI lane loads its exact generated provider
-module. A platform Cray MPI lane requires the reviewed Cray MPI module to
-already be active and does not replace the site programming environment. In
-both cases the lane then exposes only its package-module root. The generated
+module. On the native CCE surface, the MPI selector requests the exact
+reviewed Cray MPICH module after checking site prerequisites. A conflicting
+Cray MPICH version stops the load. Keep the selected programming environment.
+Each lane then exposes its own package-module root. The generated
 modules record the resolved commands in `CSE_CC`, `CSE_CXX`, `CSE_FC`,
 `CSE_MPICC`, `CSE_MPICXX`, and `CSE_MPIFC`.
+
+Change only the compiler entry in a fresh shell. In either compiler environment
+use `module load Serial` with `"$CSE_CC" -c example.c`, or `module load MPI`
+with `"$CSE_MPICC" -c example.c` when that selector has been approved.
+Use the same package names in both environments. Keep separate build directories.
 
 For a CSE-built GCC surface backed by external Cray MPICH, the completed locked
 package builds establish the selected headers, link inputs, and runtime closure
