@@ -1,0 +1,20 @@
+# Publication uses a sibling workspace. Bind paths before granting checkout-specific Git trust.
+system = {{ values.system.name | tojson }}
+release = {{ values.release | tojson }}
+pin = {{ values.package_repo.commit | tojson }}
+published = root.parent / "published"
+install = published / "releases" / system / release
+if (not all(re.fullmatch("[a-zA-Z0-9][a-zA-Z0-9_.-]*", s) for s in (system, release))
+        or not re.fullmatch("[0-9a-f]{40}", pin)
+        or root.name != "restricted" or checkout != root / "recipes/spack-packages" / pin
+        or checkout.resolve() != checkout
+        or Path({{ values.package_repo.local_path | tojson }}) != checkout / "repos/spack_repo/builtin"
+        or ws != published / "workspaces" / system / "initial-conversion-trials" / release
+        or ws.resolve() != ws):
+    sys.exit("Publication workspace or recipe checkout is outside the recorded release")
+for name, expected in (("CSE_INSTALL_TREE_ROOT", install / "spack/opt"),
+                       ("CSE_VIEWS_ROOT", install / "views"),
+                       ("CSE_MODULES_ROOT", install / "modules"),
+                       ("CSE_BUILDCACHE_ROOT", root / "buildcache" / system / release)):
+    if os.environ.get(name) != str(expected) or expected.resolve() != expected:
+        sys.exit("Unexpected publication path for " + name)

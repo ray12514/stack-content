@@ -469,7 +469,12 @@ case "$CSE_BUILDCACHE_URL" in
   *) export CSE_BUILDCACHE_ROOT="" ;;
 esac
 export SPACK_BOOTSTRAP_ROOT="$SPACK_USER_STATE_ROOT/bootstrap"
+{% if values.workspace.role == 'publish' %}
+# The publication operator enrolls the authenticated public key here separately.
+export SPACK_GNUPGHOME="$SPACK_USER_STATE_ROOT/publication/$CSE_RECORDED_RELEASE/verify-gpg"
+{% else %}
 export SPACK_GNUPGHOME="$SPACK_USER_STATE_ROOT/gpg"
+{% endif %}
 install -d -m 0700 \
   "$SPACK_USER_CACHE_PATH" "$SPACK_BOOTSTRAP_ROOT" "$SPACK_GNUPGHOME"
 grep -Fxq '  misc_cache: ${SPACK_MISC_CACHE_PATH}' \
@@ -514,6 +519,10 @@ cse_prepare_module_state || fail \
 {% if (values.build | default({})).get('hardening', {}).get('scope') == 'closure' %}
 readonly CSE_BUILTIN_REPO_PATH={{ values.package_repo.local_path | yaml_scalar }}
 readonly CSE_BUILTIN_REPO_CHECKOUT={{ values.package_repo.local_checkout | yaml_scalar }}
+{% if values.workspace.role == 'publish' %}
+# A publication launch cannot fall through to a personal or tools checkout.
+[[ "$CSE_BUILTIN_REPO_CHECKOUT" == */restricted/recipes/spack-packages/* ]] || fail "publication requires the versioned restricted recipe store"
+{% endif -%}
 # CSE versioned recipes v2
 if [[ "$CSE_BUILTIN_REPO_CHECKOUT" == */recipes/spack-packages/* ]]; then
   # Only this recorded, sealed checkout can be used by a different builder.
@@ -523,9 +532,11 @@ from pathlib import Path
 ws, checkout = map(Path, sys.argv[1:3])
 group = grp.getgrnam(sys.argv[3]).gr_gid
 root = checkout.parents[2]
+{% if values.workspace.role == 'publish' %}{% include '_partials/publication-recipes.py.j2' %}{% else -%}
 if (root.name != "restricted" or root / "workspaces" not in ws.parents or
         not re.fullmatch("[0-9a-f]{40}", checkout.name) or checkout.resolve() != checkout):
     sys.exit("Unexpected recipe location")
+{% endif -%}
 owner = (ws / "cse-build").stat().st_uid
 for path in (checkout.parent.parent, checkout.parent, checkout, checkout / ".git",
              checkout / ".git/config", checkout / ".git/HEAD"):

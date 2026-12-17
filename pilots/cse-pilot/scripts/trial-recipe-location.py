@@ -69,6 +69,10 @@ def relocate(text, ws=None):
         marker = "# CSE versioned recipes v2"
         end = "# End CSE versioned recipes v2"
         block = template[template.index(marker):template.index(end) + len(end)] + "\n"
+        # Replay the original build-only v2 bytes, including on pre-publication workspaces.
+        header = "{% if values.workspace.role == 'publish' %}{% include '_partials/publication-recipes.py.j2' %}{% else -%}\n"
+        require(block.count(header) == block.count("{% endif -%}\n") == 1, "Unexpected recipe role guard")
+        block = block.replace(header, "").replace("{% endif -%}\n", "")
         anchor = '[ -r "$CSE_BUILTIN_REPO_PATH/repo.yaml" ]'
         require(text.count(anchor) == 1, "Unexpected builtin admission block")
         if marker not in text:

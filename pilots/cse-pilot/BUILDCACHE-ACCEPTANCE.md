@@ -54,3 +54,5 @@ installation and native user-entry checks before promotion. The wrapper never
 changes a public entrance. See the lab's
 [failure scenarios](../../../hpc-lab/docs/stack-recovery-acceptance.md) for the
 small-package rejection and success rehearsal.
+
+See [Trial 002 publication design and release checks](TRIAL-002-PUBLICATION.md) for the separate publication workspace, lock transfer and destination acceptance.

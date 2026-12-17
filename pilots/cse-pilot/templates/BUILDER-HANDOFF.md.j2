@@ -5,12 +5,16 @@ System: `{{ values.system.name }}`
 
 Release: `{{ values.release }}`
 
-This is the cache-only publication workspace. It is not the restricted source
-build handoff. `./cse-build login status`, `verify`, `shell`, and the login tmux
-session remain available for inspection. The command blocks `concretize`,
-`fetch`, and ordinary `install` actions here. Follow the CSE runbook to copy the
-approved restricted lockfiles, establish build-cache trust, and install with
-`--use-buildcache=only`.
+This workspace installs approved binaries from the signed cache. Use all eight
+approved locks with the matching publication manifests. Keep the same reviewed
+overlay snapshot and builtin recipe revision. Verify the release membership,
+mirror, empty destination store and public key fingerprint separately. The
+publication keyring must contain no signing keys. A cache miss stops the release.
+
+Use `./cse-build login status` and `./cse-build login verify` to inspect the
+workspace. The launcher blocks `concretize`, `fetch`, `resume` and ordinary
+`install` actions here. Follow the publication procedure for lock transfer,
+cache trust and installation with `--only-concrete --use-buildcache=only --fail-fast`.
 {% else %}
 # CSE Builder Handoff
 

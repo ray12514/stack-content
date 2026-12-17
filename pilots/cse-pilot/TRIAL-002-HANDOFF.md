@@ -487,3 +487,7 @@ Copy the same block on either node. It checks the workspace, verifies the locks 
 Installed matching hashes are reused. The interrupted package may start over. Staging is per builder and context. Leave stages in place and keep the same locks, source cache and install tree. No checkpoint of a live compiler process is transferred.
 
 If any check fails, keep the logs. For missing sources return to **1** and **2**. For permission errors have the affected owner reconcile with writers stopped. A changed lock, recipe or failed recovery check requires review before continuing. Do not force a solve to move nodes. Review restricted modules, perform the two-node MPI tests, and complete SBOM and release approvals separately.
+
+## 6. After restricted validation
+
+Follow the [Trial 002 publication design and release checks](TRIAL-002-PUBLICATION.md). Retain the eight locks, recipe revision and reviewed overlays. Section 1 is for the build workspace only.
