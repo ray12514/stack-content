@@ -118,7 +118,7 @@ def test_email_is_self_contained_and_selects_the_verified_workspace(tmp_path):
 def test_recipe_check_reads_only_the_rendered_paths(tmp_path, missing, expected):
     block = (PILOT / "FRAN-BUILDER.md").read_text().split("## Fran recipe access check")[1]
     probe = block.split("```bash\n", 1)[1].split("\n```", 1)[0]
-    ws = tmp_path / "fran-trial-002"
+    ws = tmp_path / "restricted/workspaces/fran/initial-conversion-trials/fran-trial-002"
     checkout = tmp_path / "cse-spack" / "repo with spaces"
     repo = checkout / "builtin"
     put(ws / "cse-build", 'readonly CSE_BUILTIN_REPO_PATH="' + str(repo) + '"\n'
@@ -139,10 +139,56 @@ def test_recipe_check_reads_only_the_rendered_paths(tmp_path, missing, expected)
                                                           selected_from="CSE cache", commit="test")))
     try:
         result = subprocess.run(["bash", "-c", probe], cwd=ws, text=True, capture_output=True,
-                                env=dict(os.environ, FRAN_RUN=str(tmp_path)))
+                                env=dict(os.environ, FRAN_RUN=str(tmp_path), WORK_ROOT=str(tmp_path)))
     finally:
         checkout.chmod(0o700)
     assert result.returncode == (2 if missing else 0), result.stderr
     assert "SETUP_SOURCE CSE cache" in result.stdout and "RECORDED_PIN test" in result.stdout
     assert expected in result.stdout and "LOCATION CACHE_PATTERN" in result.stdout
     assert not (ws / "should-not-run").exists()
+
+
+@pytest.mark.parametrize("mode", ["saved solve", "saved session", "bad proof", "wrong recipes"])
+def test_owner_can_run_from_home_without_executing_launcher(tmp_path, mode):
+    import hashlib
+    import json
+    import shlex
+
+    probe = (PILOT / "FRAN-BUILDER.md").read_text().split("## Fran recipe access check")[1]
+    probe = probe.split("```bash\n", 1)[1].split("\n```", 1)[0]
+    home = tmp_path / "home"
+    work = home / "STACK_TESTING"
+    run = work / "fran-trial-002"
+    root = tmp_path / "shared tools/initial-conversion-trials"
+    ws = root / "restricted/workspaces/fran/initial-conversion-trials/fran-trial-002"
+    checkout = tmp_path / "spack-packages"
+    repo = checkout / "repos/spack_repo/builtin"
+    put(home / "cse-build", "touch wrong-launcher")
+    put(ws / "cse-build", 'readonly CSE_BUILTIN_REPO_PATH="' + str(repo) + '"\n'
+        'readonly CSE_BUILTIN_REPO_CHECKOUT="' + str(checkout) + '"\n' + 'touch wrong-launcher\n')
+    put(repo / "repo.yaml", "repo: {}")
+    (repo / "packages").mkdir()
+    (checkout / ".git").mkdir()
+    recipes = run / "recipe-selection.json"
+    put(recipes, json.dumps(dict(path=str(repo), checkout=str(checkout), selected_from="operator")))
+    if mode == "saved session":
+        put(work / "operator-sessions/fran/fran-trial-002/activate.sh",
+            "export CSE_TRIAL_ROOT=" + shlex.quote(str(root)) + "\ntouch wrong-launcher\n")
+    else:
+        proof = root / "restricted/evidence/fran/fran-trial-002/solve.abc123/provenance.json"
+        put(proof, json.dumps(dict(trial="fran-trial-002", stage="verified-locks",
+                                   recipe=hashlib.sha256(recipes.read_bytes()).hexdigest())))
+        put(run / "verified-locks.json", json.dumps(dict(provenance=str(proof),
+            sha256=hashlib.sha256(proof.read_bytes()).hexdigest())))
+        if mode == "bad proof":
+            put(proof, "{}")
+        if mode == "wrong recipes":
+            put(recipes, "{}")
+    result = subprocess.run(["bash", "-c", probe], cwd=home, text=True, capture_output=True,
+                            env=dict(PATH=os.environ["PATH"], HOME=str(home)))
+    assert not (home / "wrong-launcher").exists()
+    if mode in ("bad proof", "wrong recipes"):
+        assert result.returncode == 2 and "HOLD CHECK_" in result.stdout
+    else:
+        assert result.returncode == 0, result.stdout + result.stderr
+        assert "FRAN WORKSPACE " + mode in result.stdout and "RECIPE_PATHS_OK" in result.stdout

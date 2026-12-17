@@ -1,6 +1,6 @@
 # Trial 002 fetch and builder handoff
 
-**Fran status failed with an unavailable builtin package repository?** Stop before installation. Use [Fran recipe access check](FRAN-BUILDER.md#fran-recipe-access-check) in the existing workspace. Repeating the owner update cannot grant access to a personal recipe checkout.
+**Fran status failed with an unavailable builtin package repository?** Stop before installation. Use [Fran recipe access check](FRAN-BUILDER.md#fran-recipe-access-check) from any Fran directory. Repeating the owner update cannot grant access to a personal recipe checkout.
 
 **Fran owner** — Run **1** with `fran`. It prepares the workspace and a private, ready-to-copy [builder email](FRAN-BUILDER.md#email-to-the-receiving-builder) with the actual path. Send just that message internally. The builder needs only Fran access and the workspace launcher. Review **2** before authorizing installation. **3** is an optional diagnostic.
 

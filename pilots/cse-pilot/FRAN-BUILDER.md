@@ -65,17 +65,23 @@ ambient Cray programming environment is expected. The following error exits
 the launcher with status 2 before it lists the environments. The shared Spack
 runtime, the builtin recipes, the CSE overlays and the source cache are separate.
 
-**Owner first.** In the existing shared `fran-trial-002` workspace, next to
-`./cse-build`, run the block below. If the owner passes, send just this block
-to the second builder internally to run in that same directory. It reads
-the rendered launcher as text and compares it with your original
-`recipe-selection.json` when available. If you set a custom `FRAN_RUN`, use
-the same location as during setup. The check uses the Python standard library.
-It does not activate Spack, run Git, fetch, repair or change files. Keep the
-printed paths on the system. Compare the short codes across accounts.
+**Owner first. Run this entire block from any directory on Fran.** Use the
+same account that prepared Trial 002. No activation, checkout or directory
+change is needed. This reads the saved solve record or operator session as
+data. If you customized `FRAN_RUN` or `WORK_ROOT`, retain those settings.
+If no saved location is available, paste the absolute **Shared workspace**
+printed by the handoff when prompted. The block also works directly in the
+shared workspace for a second builder without an operator session.
+
+The old `HOLD WRONG_WORKSPACE` meant the check had not yet read a recipe
+path. This version prints `FRAN WORKSPACE` before checking the recorded
+builtin directory. It does not run the launcher, Git or Spack. Keep paths
+private and compare only the result codes. If your account passes, you can
+send just the block to the second builder internally.
 
 ```bash
 python3 -B - <<'CSE_RECIPE_CHECK'
+import hashlib
 import json
 import os
 from pathlib import Path
@@ -117,17 +123,64 @@ def probe(path, kind):
         with path.open("rb") as stream:
             stream.read(1)
 
-launcher = Path.cwd() / "cse-build"
+run = Path(os.environ.get("FRAN_RUN") or Path.home() / "STACK_TESTING/fran-trial-002")
+record = run / "recipe-selection.json"
+trial = "fran-trial-002"
+relative = Path("restricted/workspaces/fran/initial-conversion-trials") / trial
+
+def locate():
+    saved = run / "verified-locks.json"
+    if saved.is_file():
+        info = json.loads(saved.read_text())
+        proof = Path(info["provenance"])
+        evidence = proof.parent.parent
+        if (not proof.is_absolute() or proof.name != "provenance.json" or
+                tuple(evidence.parts[-4:]) != ("restricted", "evidence", "fran", trial)):
+            hold("CHECK_SOLVE_RECORD", saved)
+        raw = proof.read_bytes()
+        if hashlib.sha256(raw).hexdigest() != info["sha256"]:
+            hold("CHECK_SOLVE_RECORD", proof)
+        solved = json.loads(raw)
+        if solved.get("trial") != trial or solved.get("stage") != "verified-locks":
+            hold("CHECK_SOLVE_RECORD", proof)
+        if record.is_file() and hashlib.sha256(record.read_bytes()).hexdigest() != solved.get("recipe"):
+            hold("CHECK_RECIPE_RECORD", record)
+        return evidence.parents[3] / relative, "saved solve"
+    work = Path(os.environ.get("WORK_ROOT") or Path.home() / "STACK_TESTING")
+    session = work / "operator-sessions/fran" / trial / "activate.sh"
+    if session.is_file():
+        if session.is_symlink() or session.stat().st_uid != os.geteuid():
+            hold("CHECK_SESSION", session)
+        prefix = "export CSE_TRIAL_ROOT="
+        roots = [shlex.split(s[len(prefix):]) for s in session.read_text().splitlines()
+                 if s.startswith(prefix)]
+        if len(roots) != 1 or len(roots[0]) != 1 or not Path(roots[0][0]).is_absolute():
+            hold("CHECK_SESSION", session)
+        return Path(roots[0][0]) / relative, "saved session"
+    here = Path.cwd()
+    if tuple(here.parts[-5:]) == relative.parts:
+        return here, "shared workspace"
+    print("No saved location. Paste the absolute Shared workspace from the Fran handoff:", flush=True)
+    try:
+        with open("/dev/tty") as tty:
+            path = Path(tty.readline().strip())
+    except OSError:
+        hold("NEED_SHARED_WORKSPACE", saved)
+    if not path.is_absolute() or tuple(path.parts[-5:]) != relative.parts:
+        hold("CHECK_SHARED_WORKSPACE", path)
+    return path, "handoff"
+
 try:
-    if launcher.parent.name != "fran-trial-002" or launcher.is_symlink():
-        hold("WRONG_WORKSPACE", launcher)
+    ws, source = locate()
+    launcher = ws / "cse-build"
+    print("FRAN WORKSPACE", source, "| local path", ws)
+    if ws.is_symlink() or launcher.is_symlink() or not launcher.is_file():
+        hold("LAUNCHER_MISSING_OR_INACCESSIBLE", launcher)
     lines = launcher.read_text().splitlines()
     repo = field("CSE_BUILTIN_REPO_PATH")
     checkout = field("CSE_BUILTIN_REPO_CHECKOUT")
     if checkout not in repo.parents and checkout != repo:
         hold("RECIPE_OUTSIDE_CHECKOUT", repo)
-    default_run = Path.home() / "STACK_TESTING/fran-trial-002"
-    record = Path(os.environ.get("FRAN_RUN") or default_run) / "recipe-selection.json"
     if record.is_file() and not record.is_symlink():
         selected = json.loads(record.read_bytes())
         if selected.get("path") != str(repo) or selected.get("checkout") != str(checkout):
@@ -151,7 +204,7 @@ try:
         except PermissionError as exc:
             hold(label + "_DENIED", exc.filename)
         print("OK", label)
-except (OSError, ValueError, AttributeError) as exc:
+except (OSError, ValueError, AttributeError, KeyError, TypeError) as exc:
     hold("INSPECTION_ERROR", str(exc))
 print("RECIPE_PATHS_OK | current account only | run the launcher checks next")
 CSE_RECIPE_CHECK
@@ -159,6 +212,7 @@ CSE_RECIPE_CHECK
 
 | Result | Next action |
 |---|---|
+| `CHECK_SOLVE_RECORD`, `CHECK_SESSION`, `CHECK_RECIPE_RECORD` or `LAUNCHER_MISSING_OR_INACCESSIBLE` | Check the original Fran run location and mount. Keep the evidence intact. These results precede recipe access checks. |
 | `RECORD_PATH_MISMATCH` | Confirm the original Fran run directory and workspace. Preserve the original evidence. |
 | Owner gets `CURRENT_HOME` or `CACHE_PATTERN` | Check whether the solve recorded a personal checkout. This classification is a hint. Do not open a personal home or cache to the group. Use the approved shared tools area for a separately reviewed copy of the exact pinned checkout. |
 | Owner passes, receiver gets `PARENT_TRAVERSAL`, `ACCESS` or `*_DENIED` | For a shared checkout, have its owner or administrator check group traversal through the reported parent and read/search access to the recipe checkout and Git metadata. Confirm group membership in a fresh session. Keep the checkout read-only for builders. |
