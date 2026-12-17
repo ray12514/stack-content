@@ -33,9 +33,15 @@ def recipe_candidates(root, values):
     if explicit:
         yield "explicit BB_BUILTIN", Path(explicit)
         return
+    if os.environ.get("CSE_BUILTIN_REPO_PATH"):
+        yield "operator", Path(os.environ["CSE_BUILTIN_REPO_PATH"])
+    if os.environ.get("CSE_TOOLS_ROOT"):
+        tools = Path(os.environ["CSE_TOOLS_ROOT"])
+        for location in (tools / ("spack-packages-" + base["RECIPE_COMMIT"]), tools / "spack-packages"):
+            if location.is_dir():
+                yield "shared tools", location
     repo = values["package_repo"]
-    for label, key in (("operator", os.environ.get("CSE_BUILTIN_REPO_PATH")),
-                       ("retained values", repo.get("local_path")),
+    for label, key in (("retained values", repo.get("local_path")),
                        ("retained checkout", repo.get("local_checkout"))):
         if key:
             yield label, Path(key)
@@ -51,7 +57,7 @@ def recipe_candidates(root, values):
                     yield "retained destination", Path(saved)
             except (ValueError, OSError, yaml.YAMLError) as error:
                 print("Cannot inspect retained repository configuration:", error)
-    for name in ("WORK_ROOT", "CSE_TOOLS_ROOT", "BB_RUN"):
+    for name in ("WORK_ROOT", "BB_RUN"):
         if os.environ.get(name):
             location = Path(os.environ[name]) / "spack-packages"
             if location.is_dir():
@@ -117,6 +123,8 @@ def builtin(root, values, run):
         raise ValueError("No local recipe checkout found. See Recipe location for a checkout outside these paths.")
     path, checkout, label = valid[0]
     print("Selected", label, path)
+    if any(part in (".spack", "cse-spack", "package_repos") for part in checkout.parts) or Path.home() in checkout.parents:
+        print("TEAM ACCESS REVIEW: builder-local recipe candidate. Verify shared access before handoff.")
     record = run / "recipe-selection.json"
     if record.exists():
         previous = json.loads(record.read_text())

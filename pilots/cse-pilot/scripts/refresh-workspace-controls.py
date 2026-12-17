@@ -37,6 +37,7 @@ STARTUP_CONTROL_FILES = tuple(Path(name) for name in (
     "WORKSPACE-RECOVERY.md",
 ))
 STARTUP_INVENTORY = Path("package-repos/overlay-inventory.json")
+RECIPE_CONFIG = Path("configs/common/repos.yaml")
 STARTUP_CONFIG = Path("configs/common/config.yaml")
 STARTUP_LOCK_VERIFIER = Path("scripts/verify-lockfiles.py")
 HARDENING_SCOPES = tuple(
@@ -405,6 +406,9 @@ def _validate_transaction_paths(paths: list[Path], policy: str) -> None:
         }
         if not paths or len(set(paths)) != len(paths) or not set(paths).issubset(allowed):
             raise RefreshError("startup refresh may change only its runtime controls, inventory, and cache selector")
+    elif policy == "recipe-location":
+        if paths != [Path("cse-build"), RECIPE_CONFIG]:
+            raise RefreshError("recipe relocation requires exactly the launcher and repos.yaml")
     elif policy == "foundation":
         if not paths or len(set(paths)) != len(paths) or any(
             p != Path("cse-build") and not re.fullmatch(
@@ -482,11 +486,14 @@ def _configuration_fingerprint(path: Path, workspace: Path, ignored: set[str]) -
 def _input_guards(
     workspace: Path, module_policy_paths: list[str] | None = None,
     startup_config: list[Any] | None = None,
+    recipe_config: list[Any] | None = None,
 ) -> dict[str, Any]:
     paths: dict[str, Any] = {}
     ignored = set(module_policy_paths or [])
     if startup_config is not None:
         ignored.add(str(STARTUP_CONFIG))
+    if recipe_config is not None:
+        ignored.add(str(RECIPE_CONFIG))
     for relative in (
         Path("workspace-manifest.yaml"),
         Path("catalog"),
@@ -494,7 +501,7 @@ def _input_guards(
         Path("configs/surfaces"),
     ):
         path = _safe_path(workspace, relative)
-        if relative == Path("configs/common") and startup_config is not None:
+        if relative == Path("configs/common") and (startup_config is not None or recipe_config is not None):
             paths[str(relative)] = _configuration_fingerprint(path, workspace, ignored)
         else:
             paths[str(relative)] = _fingerprint(path)
@@ -527,6 +534,8 @@ def _input_guards(
     }
     if startup_config is not None:
         result["startup_config"] = startup_config
+    if recipe_config is not None:
+        result["recipe_config"] = recipe_config
     return result
 
 
@@ -540,7 +549,10 @@ def _check_guards(
         _safe_path(workspace, STARTUP_CONFIG)
     ) not in startup_config:
         raise RefreshError("workspace cache configuration changed during startup refresh")
-    actual = _input_guards(workspace, expected.get("module_policy_paths"), startup_config)
+    recipes = expected.get("recipe_config")
+    if recipes is not None and _fingerprint(_safe_path(workspace, RECIPE_CONFIG)) not in recipes:
+        raise RefreshError("recipe configuration changed during relocation")
+    actual = _input_guards(workspace, expected.get("module_policy_paths"), startup_config, recipes)
     verifier = expected.get("startup_lock_verifier")
     if verifier is not None:
         if _fingerprint(_safe_path(workspace, STARTUP_LOCK_VERIFIER)) not in verifier:
@@ -565,6 +577,11 @@ def _check_guards(
 
 
 def _validate_policy_payload(entries, policy, guards) -> None:
+    if policy == "recipe-location":
+        source = entries[1][1]
+        if source is None or _fingerprint(source) not in guards.get("recipe_config", []):
+            raise RefreshError("unexpected recipe configuration during relocation")
+        return
     if policy == "startup":
         for relative, source in entries:
             if relative == STARTUP_CONFIG and (
@@ -1162,7 +1179,7 @@ def _restore_control_files(
     if guards is not None:
         _check_guards(workspace, guards, missing_environments)
     if recover and record["status"] == "preparing" and not raw_entries:
-        if policy not in ("controls", "module-policy", "overlay-admission", "startup", "foundation"):
+        if policy not in ("controls", "module-policy", "overlay-admission", "startup", "foundation", "recipe-location"):
             raise RefreshError(f"unsupported transaction path policy: {policy}")
         if not dry_run:
             record["status"] = "rolled-back"

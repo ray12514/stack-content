@@ -105,13 +105,17 @@ def with_foundation(text):
     return text
 
 
-def foundation_updates(workspace, locks):
+def require_idle(workspace):
     build = runpy.run_path(str(Path(__file__).resolve().parents[1] / "templates/scripts/workspace-build.py"))
     try:
         build["require_recovery_idle"](workspace)
         build["_reject_unfinished_overlay"](workspace)
     except build["BuildError"] as error:
         raise ValueError(str(error)) from error
+
+
+def foundation_updates(workspace, locks):
+    require_idle(workspace)
     roster = yaml.safe_load((Path(__file__).resolve().parents[1] / "roster.yaml").read_bytes())
     approved = sorted(roster["specs"]["foundation"])
     core = [p for p in locks if p.parent.name == "core"]
@@ -155,7 +159,11 @@ def foundation_updates(workspace, locks):
     return updates
 
 
-def migrate(workspace, evidence, apply=False, foundation=False):
+def recipe_api():
+    return runpy.run_path(str(Path(__file__).with_name("trial-recipe-location.py")))
+
+
+def migrate(workspace, evidence, apply=False, foundation=False, share_recipes=False):
     require(workspace.is_absolute() and not workspace.is_symlink(), "Use the verified shared workspace")
     workspace = workspace.resolve(strict=True)
     with CONTROL["_refresh_access"](workspace, not apply):
@@ -199,6 +207,13 @@ def migrate(workspace, evidence, apply=False, foundation=False):
             if expected != digest(launcher):
                 require(admitted(workspace, expected, original),
                         "Launcher differs from the recorded render and admission history")
+        if share_recipes:
+            require(site == "fran" and not foundation and revised == original and
+                    "# CSE merged Foundation v1" in original,
+                    "Complete the Fran Trial 002 context update before relocating recipes")
+            require_idle(workspace)
+            revised, updates = recipe_api()["prepare"](
+                workspace, original, json.loads(proof.read_bytes())["rendered_files"], CONTROL, apply)
         subprocess.run(["bash", "-n"], input=revised, text=True, check=True)
         print("Workspace", workspace)
         print("Launcher SHA-256", digest(launcher), "->", hashlib.sha256(revised.encode()).hexdigest())
@@ -222,14 +237,21 @@ def migrate(workspace, evidence, apply=False, foundation=False):
                 require((workspace / path).read_bytes() == before, "Input changed during review")
                 entries.append((path, staged))
             policy = "foundation" if foundation else "startup"
+            if share_recipes:
+                policy = "recipe-location"
+                config = CONTROL["RECIPE_CONFIG"]
+                require([path for path, _ in entries] == [Path("cse-build"), config],
+                        "Expected a paired recipe update")
+                guards = CONTROL["_input_guards"](workspace, recipe_config=[
+                    CONTROL["_fingerprint"](workspace / config), CONTROL["_fingerprint"](entries[1][1])])
             record = CONTROL["_apply_transaction"](workspace, entries, identity, policy,
                                                    path_policy=policy, guards=guards)
         print("Launcher refresh record", record)
         print("Both contexts enabled. Eight locks preserved.")
 
 
-def admitted(workspace, expected, current, remaining=3):
-    """Replay up to three reviewed changes from render through the shared default."""
+def admitted(workspace, expected, current, remaining=4):
+    """Replay reviewed changes through the shared default and recipe relocation."""
     if remaining == 0:
         return False
     for record in (workspace / ".cse-control-refresh").glob("*/record.json"):
@@ -247,6 +269,9 @@ def admitted(workspace, expected, current, remaining=3):
         policy = row.get("path_policy")
         if policy == "foundation":
             revised = with_foundation(update(source))
+        elif (policy == "recipe-location" and len(entries) == 2 and
+              entries[1]["path"] == str(CONTROL["RECIPE_CONFIG"])):
+            revised = recipe_api()["relocate"](source)
         elif policy == "startup" and len(entries) == 1:
             revised = update(source)
         else:
@@ -264,10 +289,11 @@ if __name__ == "__main__":
     parser.add_argument("--evidence", type=Path, required=True)
     parser.add_argument("--apply", action="store_true")
     parser.add_argument("--foundation", action="store_true", help="Also merge the two Trial 002 Core views")
+    parser.add_argument("--share-recipes", action="store_true", help="Relocate Fran recipes after context admission")
     args = parser.parse_args()
     os.umask(0o007)
     try:
-        migrate(args.workspace, args.evidence, args.apply, args.foundation)
+        migrate(args.workspace, args.evidence, args.apply, args.foundation, args.share_recipes)
     except (OSError, ValueError, KeyError, TypeError, subprocess.SubprocessError,
             CONTROL["RefreshError"], yaml.YAMLError) as error:
         sys.exit("HOLD — context update: " + str(error))
