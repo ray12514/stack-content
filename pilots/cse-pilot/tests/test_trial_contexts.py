@@ -122,3 +122,65 @@ case "$ACTION" in
     assert context + "-context source" in result.stdout
     assert "verified" in result.stdout and "SPACK" in result.stdout
     assert ("--source-only" if action == "resume" else "--only-concrete --use-buildcache=never") in result.stdout
+
+
+@pytest.mark.parametrize("context", ["login", "compute"])
+@pytest.mark.parametrize("action", ["shell", "tmux", "status", "verify", "install", "permissions", "resume"])
+def test_implicit_shared_never_uses_private_checkout(tmp_path, context, action):
+    # Run the real parser, selection and closure admission without requiring Spack.
+    import os
+    text = launcher()
+    preamble = text.split('case "$ACTION" in\n  shell|tmux) ;;')[0]
+    selection = text[text.index('SELECTED_SPACK_MODE="$REQUESTED_SPACK_MODE"'):text.index('export SPACK_ROOT\n')]
+    admission = next(line for line in text.splitlines() if 'approved Spack runtime is missing' in line)
+    script = tmp_path / "cse-build"
+    script.write_text(preamble + '\nCSE_LOCAL_SPACK_ROOT="$HOME/local"\n' + selection +
+                      '\n' + admission + '\necho "$SELECTED_SPACK_MODE $SPACK_ROOT"\n')
+    local = tmp_path / "local"
+    (local / "bin").mkdir(parents=True)
+    (local / "bin/spack").touch()
+    shared = tmp_path / "shared"
+    script.write_text("\n".join(
+        'readonly CSE_RECORDED_SHARED_SPACK_ROOT="$HOME/shared"' if line.startswith("readonly CSE_RECORDED_SHARED_SPACK_ROOT=")
+        else line for line in script.read_text().splitlines()) + "\n")
+    env = dict(PATH=os.environ["PATH"], HOME=str(tmp_path), CSE_SPACK_MODE_SELECTED="local", SPACK_ROOT=str(local))
+    cmd = ["bash", str(script), context, action]
+    if action == "resume":
+        cmd.extend(["--environment", "gcc/core"])
+    blocked = subprocess.run(cmd, env=env, capture_output=True, text=True)
+    assert blocked.returncode and "shared mode" in blocked.stderr
+    shared.mkdir()
+    for flags, expected in [([], "shared " + str(shared)), (["--spack-mode", "shared"], "shared " + str(shared)),
+                            (["--spack-mode=local"], "local " + str(local)), (["--spack-mode", "auto"], "local " + str(local))]:
+        result = subprocess.run(cmd + flags, env=env, capture_output=True, text=True, check=True)
+        assert result.stdout.strip() == expected
+
+
+def test_shared_default_after_prior_controls(tmp_path, monkeypatch):
+    from test_foundation_views import legacy
+
+    ws, evidence, script = legacy(tmp_path, "fran")
+    old = script.read_text()
+    for before, after in API["SHARED_DEFAULT"]:
+        old = old.replace(after, before)
+    script.write_text(old)
+    proof = evidence / "render-verification.json"
+    data = json.loads(proof.read_text())
+    data["rendered_files"]["cse-build"] = digest(script)
+    proof.write_text(json.dumps(data))
+    history = evidence / "provenance.json"
+    data = json.loads(history.read_text())
+    data["render_verification_sha256"] = digest(proof)
+    history.write_text(json.dumps(data))
+    # Reproduce the original two transactions before applying the mode change.
+    with monkeypatch.context() as patch:
+        patch.setitem(migrate.__globals__, "with_shared_default", lambda text: text)
+        migrate(ws, evidence, True)
+        migrate(ws, evidence, True, foundation=True)
+    assert 'REQUESTED_SPACK_MODE="auto"' in script.read_text()
+    previous = {p: digest(p) for p in ws.glob("environments/*/*/spack.*")}
+    migrate(ws, evidence, True, foundation=True)
+    assert script.read_text() == launcher()
+    migrate(ws, evidence, True, foundation=True)
+    assert len(list(ws.glob(".cse-control-refresh/*/record.json"))) == 3
+    assert all(digest(p) == value for p, value in previous.items())

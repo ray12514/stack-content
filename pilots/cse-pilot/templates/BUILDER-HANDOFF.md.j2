@@ -50,7 +50,7 @@ changing the receiving builder's login shell:
 
 ```tcsh
 cd /absolute/path/to/shared/workspace
-./cse-build login status --spack-mode shared
+./cse-build login status
 ```
 
 From the workspace root, run:
@@ -72,8 +72,7 @@ tmux session named for this system, release, and login context. Run the same
 command again after a disconnect to return to that session. From a compute
 allocation, use `./cse-build compute` for an independent prepared session.
 
-For an explicit handoff to the recorded shared Spack checkout, use this first
-entry sequence:
+For handoff, confirm the shared workspace and use the default shared Spack checkout.
 
 ```bash
 : "${WORKDIR:?WORKDIR must be set by the site environment}"
@@ -81,14 +80,14 @@ cd "<absolute-shared-workspace-path>"
 test -r workspace-manifest.yaml
 test -x ./cse-build
 test -w .
-./cse-build login status --spack-mode shared
+./cse-build login status
 ```
 
 If all eight lockfiles exist, run
-`./cse-build login verify --spack-mode shared`. If any lock is missing, run
-`./cse-build login concretize --spack-mode shared`; that action creates only
+`./cse-build login verify`. If any lock is missing, run
+`./cse-build login concretize`; that action creates only
 missing locks and verifies the complete set. Then run
-`./cse-build login --spack-mode shared` to create or reattach the prepared build
+`./cse-build login` to create or reattach the prepared build
 session. On later logins, return to the same absolute path and run the last
 command again.
 
@@ -107,28 +106,19 @@ The recorded Spack runtime is:
 - version: `{{ values.spack.version }}`
 - tag: `{{ values.spack.tag }}`
 - commit: `{{ values.spack.commit }}`
-- preferred mode: `{{ values.spack.default_mode }}`
+- default mode: `shared`
 - shared root: `{{ values.spack.shared_root }}`
 - builder-local root: `$HOME/STACK_TESTING/spack/{{ values.spack.version }}`
 
-With no option, `cse-build` uses the recorded checkout when it is accessible.
+With no mode option, every `cse-build` invocation selects the recorded shared
+checkout, including commands inside a prepared shell. An unavailable shared
+checkout cannot silently switch to a personal copy. Use `--spack-mode local`
+on each command requiring an approved local checkout. Explicit
+`--spack-mode auto` enables inherited or recorded runtime selection.
 {% if (values.build | default({})).get('hardening', {}).get('scope') == 'closure' %}
-Each builder needs access to an approved runtime and the exact recorded
-builtin repository checkout. Automatic provisioning is disabled. Select an
-existing approved checkout explicitly when necessary.
-{% else %}
-Otherwise it follows the recorded shared/local preference. If the shared path
-cannot be provisioned by this builder, automatic mode provisions the local
-checkout instead. To choose explicitly:
+Automatic provisioning is disabled. Each builder needs access to the approved
+runtime and the recorded builtin recipe checkout.
 {% endif %}
-
-```bash
-./cse-build login --spack-mode shared
-./cse-build compute --spack-mode local
-```
-
-Actions launched from the prepared session retain that session's selected
-Spack mode automatically.
 
 {% if (values.build | default({})).get('hardening', {}).get('scope') == 'closure' %}
 **Closure trial handoff** — With writers stopped, the original builder runs

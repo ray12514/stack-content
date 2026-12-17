@@ -237,12 +237,11 @@ The approved Spack runtime is:
 - tag: `{{ values.spack.tag }}`
 - commit: `{{ values.spack.commit }}`
 
-Automatic mode follows the recorded `{{ values.spack.default_mode }}`
-preference and uses the shared root
-`{{ values.spack.shared_root }}` when available. If that root cannot be
-provisioned, it uses
-`$HOME/STACK_TESTING/spack/{{ values.spack.version }}`. Either choice must match
-the identity above. To select one explicitly:
+The default is the shared checkout at `{{ values.spack.shared_root }}`.
+A missing shared checkout cannot silently select a personal copy. Use
+`--spack-mode local` on each invocation that needs the approved local checkout.
+Only explicit `--spack-mode auto` considers inherited or recorded preferences.
+Every checkout must match the identity above.
 
 ```bash
 ./cse-build login --spack-mode shared

@@ -68,7 +68,7 @@ spack:
   version: {{ values.spack.version | yaml_scalar }}
   tag: {{ values.spack.tag | yaml_scalar }}
   commit: {{ values.spack.commit | yaml_scalar }}
-  preferred_mode: {{ values.spack.default_mode | yaml_scalar }}
+  preferred_mode: shared
   shared_root: {{ values.spack.shared_root | yaml_scalar }}
   initial_root: {{ values.spack.initial_root | yaml_scalar }}
   selected_root_note: The launcher selects and verifies the runtime; read SPACK_ROOT in its prepared shell for the active path.

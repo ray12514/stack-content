@@ -26,7 +26,7 @@ readonly CSE_RECORDED_INITIAL_SPACK_ROOT={{ values.spack.initial_root | yaml_sca
 ORIGINAL_ARGS=("$@")
 ACTION="tmux"
 export CSE_PERMISSION_JOBS="${CSE_PERMISSION_JOBS:-4}"
-REQUESTED_SPACK_MODE="auto"
+REQUESTED_SPACK_MODE="shared"
 REQUESTED_SURFACE="all"
 REQUESTED_ENVIRONMENT=""
 RECONCRETIZE=0
@@ -92,8 +92,8 @@ Actions:
               environments, locks, or installed prefixes.
 
 Spack selection:
-  auto        Use the recorded checkout when accessible; otherwise follow the
-              workspace's recorded shared/local preference (default).
+  auto        Explicitly allow inherited or recorded runtime selection.
+  Default     Use shared unless a different --spack-mode is requested.
 {% if (values.build | default({})).get('hardening', {}).get('scope') == 'closure' %}
   shared      Use the existing approved shared CSE checkout.
   local       Use the approved checkout under $HOME/STACK_TESTING/spack/<version>.
@@ -424,7 +424,7 @@ verify_spack() {
 }
 
 {% if (values.build | default({})).get('hardening', {}).get('scope') == 'closure' %}
-[ -e "$SPACK_ROOT" ] || fail "approved Spack runtime is missing; return to controlled tool admission"
+[ -e "$SPACK_ROOT" ] || fail "approved Spack runtime is missing ($SELECTED_SPACK_MODE mode). Check the recorded checkout."
 {% else %}
 [ -e "$SPACK_ROOT" ] || provision_spack
 {% endif %}

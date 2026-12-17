@@ -238,7 +238,7 @@ def test_operator_actions_forward_arguments_without_install_or_solve(
     workspace, environment, log = launcher_fixture(tmp_path, 'build', 'build')
     before = {p: p.read_bytes() for p in workspace.glob('environments/*/*/spack.lock')}
     result = subprocess.run(
-        ['bash', str(workspace / 'cse-build'), 'login', action, *arguments],
+        ['bash', str(workspace / 'cse-build'), 'login', '--spack-mode', 'local', action, *arguments],
         env=environment, text=True, capture_output=True,
     )
     assert result.returncode == 0, result.stdout + result.stderr
@@ -256,7 +256,7 @@ def test_operator_actions_forward_arguments_without_install_or_solve(
 def test_selected_environment_recovery_dispatch_preserves_other_locks(tmp_path, action, context, extra):
     workspace, environment, log = launcher_fixture(tmp_path, 'build', 'build')
     before = {p: p.read_bytes() for p in workspace.glob('environments/*/*/spack.lock')}
-    result = subprocess.run(['bash', str(workspace / 'cse-build'), context, action,
+    result = subprocess.run(['bash', str(workspace / 'cse-build'), context, '--spack-mode', 'local', action,
                              '--environment', 'aocc/common', *extra], env=environment,
                             capture_output=True, text=True)
     assert result.returncode == 0, result.stdout + result.stderr
@@ -297,7 +297,7 @@ def test_install_cannot_bypass_an_unfinished_selected_solve(tmp_path):
     record.write_text(json.dumps({'tool': 'workspace-build', 'status': 'concretizing',
                                   'action': 'concretize', 'environment': 'aocc/common'}))
     before = {p: p.read_bytes() for p in workspace.glob('environments/*/*/spack.lock')}
-    result = subprocess.run(['bash', str(workspace / 'cse-build'), 'compute', 'install',
+    result = subprocess.run(['bash', str(workspace / 'cse-build'), 'compute', 'install', '--spack-mode', 'local',
                              '--environment', 'aocc/common'], env=environment,
                             capture_output=True, text=True)
     assert result.returncode != 0

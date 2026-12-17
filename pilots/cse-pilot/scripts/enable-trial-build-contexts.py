@@ -64,6 +64,24 @@ def update(text):
 
 
 
+SHARED_DEFAULT = (
+    ("REQUESTED_SPACK_MODE=\"auto\"",
+     "REQUESTED_SPACK_MODE=\"shared\""),
+    ("  auto        Use the recorded checkout when accessible; otherwise follow the\n              workspace's recorded shared/local preference (default).",
+     "  auto        Explicitly allow inherited or recorded runtime selection.\n  Default     Use shared unless a different --spack-mode is requested."),
+    ("approved Spack runtime is missing; return to controlled tool admission",
+     "approved Spack runtime is missing ($SELECTED_SPACK_MODE mode). Check the recorded checkout."),
+)
+
+
+def with_shared_default(text):
+    """Change only the reviewed launcher default, help and missing-runtime diagnostic."""
+    for old, new in SHARED_DEFAULT:
+        require(text.count(old) + text.count(new) == 1, "Unexpected Spack selection policy")
+        text = text.replace(old, new)
+    return text
+
+
 def with_foundation(text):
     """Use the exact, render-independent checks from the pinned launcher."""
     template = (Path(__file__).resolve().parents[1] / "templates/cse-build.j2").read_text()
@@ -169,7 +187,7 @@ def migrate(workspace, evidence, apply=False, foundation=False):
         require(info.st_uid == os.geteuid() and stat.S_IMODE(info.st_mode) == 0o770,
                 "Run as the original launcher owner after the permissions handoff")
         original = launcher.read_bytes().decode()
-        revised = update(original)
+        revised = with_shared_default(update(original))
         updates = {}
         if foundation:
             updates = foundation_updates(workspace, locks)
@@ -210,7 +228,10 @@ def migrate(workspace, evidence, apply=False, foundation=False):
         print("Both contexts enabled. Eight locks preserved.")
 
 
-def admitted(workspace, expected, current, previous=True):
+def admitted(workspace, expected, current, remaining=3):
+    """Replay up to three reviewed changes from render through the shared default."""
+    if remaining == 0:
+        return False
     for record in (workspace / ".cse-control-refresh").glob("*/record.json"):
         row = json.loads(record.read_bytes())
         if row.get("status") != "applied" or row.get("workspace") != str(workspace):
@@ -223,11 +244,16 @@ def admitted(workspace, expected, current, previous=True):
                 entries[0]["new"]["sha256"] != hashlib.sha256(current.encode()).hexdigest()):
             continue
         source = old.read_bytes().decode()
-        if row.get("path_policy") == "foundation":
-            if previous and with_foundation(update(source)) == current and (
-                    digest(old) == expected or admitted(workspace, expected, source, False)):
-                return True
-        elif len(entries) == 1 and digest(old) == expected and update(source) == current:
+        policy = row.get("path_policy")
+        if policy == "foundation":
+            revised = with_foundation(update(source))
+        elif policy == "startup" and len(entries) == 1:
+            revised = update(source)
+        else:
+            continue
+        if current == source or current not in (revised, with_shared_default(revised)):
+            continue
+        if digest(old) == expected or admitted(workspace, expected, source, remaining - 1):
             return True
     return False
 
