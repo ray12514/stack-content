@@ -514,6 +514,39 @@ cse_prepare_module_state || fail \
 {% if (values.build | default({})).get('hardening', {}).get('scope') == 'closure' %}
 readonly CSE_BUILTIN_REPO_PATH={{ values.package_repo.local_path | yaml_scalar }}
 readonly CSE_BUILTIN_REPO_CHECKOUT={{ values.package_repo.local_checkout | yaml_scalar }}
+# CSE versioned recipes v2
+if [[ "$CSE_BUILTIN_REPO_CHECKOUT" == */recipes/spack-packages/* ]]; then
+  # Only this recorded, sealed checkout can be used by a different builder.
+  python3 -I -B - "$CSE_WORKSPACE_ROOT" "$CSE_BUILTIN_REPO_CHECKOUT" "$CSE_RECORDED_GROUP" <<'CSE_RECIPE_ACCESS' || fail "check the recorded recipe store owner, group and read-only checkout"
+import grp, os, re, stat, sys
+from pathlib import Path
+ws, checkout = map(Path, sys.argv[1:3])
+group = grp.getgrnam(sys.argv[3]).gr_gid
+root = checkout.parents[2]
+if (root.name != "restricted" or root / "workspaces" not in ws.parents or
+        not re.fullmatch("[0-9a-f]{40}", checkout.name) or checkout.resolve() != checkout):
+    sys.exit("Unexpected recipe location")
+owner = (ws / "cse-build").stat().st_uid
+for path in (checkout.parent.parent, checkout.parent, checkout, checkout / ".git",
+             checkout / ".git/config", checkout / ".git/HEAD"):
+    info = path.lstat()
+    directory = path.name not in ("HEAD", "config")
+    check_type = stat.S_ISDIR if directory else stat.S_ISREG
+    if (not check_type(info.st_mode)
+            or info.st_uid not in (owner, 0) or info.st_gid != group
+            or stat.S_IMODE(info.st_mode) != (0o750 if path in checkout.parents else
+                                              0o550 if directory else 0o440)):
+        sys.exit("Unsafe recipe store entry: " + str(path))
+CSE_RECIPE_ACCESS
+  # Append an exact process-only Git setting, preserving the caller's other settings.
+  cse_git_count=${GIT_CONFIG_COUNT:-0}
+  [[ $cse_git_count =~ ^(0|[1-9][0-9]{0,4})$ ]] || fail "invalid Git configuration count"
+  export "GIT_CONFIG_KEY_$cse_git_count=safe.directory"
+  export "GIT_CONFIG_VALUE_$cse_git_count=$CSE_BUILTIN_REPO_CHECKOUT"
+  export GIT_CONFIG_COUNT=$((cse_git_count + 1))
+  unset cse_git_count
+fi
+# End CSE versioned recipes v2
 [ -r "$CSE_BUILTIN_REPO_PATH/repo.yaml" ] && [ -d "$CSE_BUILTIN_REPO_PATH/packages" ] && \
   [ -e "$CSE_BUILTIN_REPO_CHECKOUT/.git" ] || fail "admitted local builtin package repository is unavailable"
 [ "$(git -C "$CSE_BUILTIN_REPO_PATH" rev-parse --show-toplevel)" = "$CSE_BUILTIN_REPO_CHECKOUT" ] || \

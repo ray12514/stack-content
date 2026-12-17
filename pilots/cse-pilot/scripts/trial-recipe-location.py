@@ -31,15 +31,49 @@ def field(text, name):
     return value
 
 
-def target(text):
+def legacy_target(text):
     root = Path(field(text, "RECORDED_SHARED_SPACK_ROOT"))
     require(root.is_absolute() and root.parts[-2:] == ("spack", "1.2.2") and ".." not in root.parts,
             "Check the recorded shared Spack tools root")
     return root.parent.parent / ("spack-packages-" + PIN)
 
 
-def relocate(text):
-    dest = target(text)
+def target(ws):
+    roots = [p.parent for p in ws.parents if p.name == "workspaces" and p.parent.name == "restricted"]
+    require(len(roots) == 1, "Check restricted workspace location")
+    root = roots[0]
+    return root / "recipes" / "spack-packages" / PIN
+
+
+def store_parent(dest, gid, apply):
+    """Only the publishing owner writes the namespace. Builders can traverse and read it."""
+    for parent in (dest.parent.parent, dest.parent):
+        if not parent.exists() and not parent.is_symlink():
+            if not apply:
+                continue
+            parent.mkdir(mode=0o700)
+            if parent.stat().st_gid != gid:
+                os.chown(parent, -1, gid)
+            parent.chmod(0o750)
+        info = parent.lstat()
+        require(stat.S_ISDIR(info.st_mode) and info.st_uid in (os.geteuid(), 0) and
+                info.st_gid == gid and stat.S_IMODE(info.st_mode) == 0o750,
+                "Review existing recipe store owner and permissions: " + str(parent))
+
+
+def relocate(text, ws=None):
+    # Omit ws only to replay the previous handoff against its historical journal.
+    dest = legacy_target(text) if ws is None else target(ws)
+    if ws is not None:
+        template = (Path(__file__).resolve().parents[1] / "templates/cse-build.j2").read_text()
+        marker = "# CSE versioned recipes v2"
+        end = "# End CSE versioned recipes v2"
+        block = template[template.index(marker):template.index(end) + len(end)] + "\n"
+        anchor = '[ -r "$CSE_BUILTIN_REPO_PATH/repo.yaml" ]'
+        require(text.count(anchor) == 1, "Unexpected builtin admission block")
+        if marker not in text:
+            text = text.replace(anchor, block + anchor)
+        require(text.count(block + anchor) == 1, "Unknown recipe access control")
     for key, path in (("BUILTIN_REPO_CHECKOUT", dest), ("BUILTIN_REPO_PATH", dest / BUILTIN)):
         prefix = "readonly CSE_" + key + "="
         old, = [line for line in text.splitlines() if line.startswith(prefix)]
@@ -93,12 +127,12 @@ def publish(source, dest, gid, apply):
         verify(dest)
         print("Verified existing shared recipe checkout", dest)
         return
-    verify(source)
     require(source != dest and source not in dest.parents, "Check the original recipe checkout")
+    verify(source)
     if not apply:
         return
     require(os.access(dest.parent, os.W_OK | os.X_OK),
-            "Shared tools owner must stage the pinned checkout in " + str(dest.parent))
+            "Recipe store owner must stage the pinned checkout in " + str(dest.parent))
     # Fetch just the commit from disk. Never inherit private Git config, hooks, refs or hard links.
     env = {k: v for k, v in os.environ.items() if not k.startswith("GIT_")}
     env.update(GIT_ALLOW_PROTOCOL="file", GIT_CONFIG_NOSYSTEM="1", GIT_CONFIG_GLOBAL=os.devnull,
@@ -127,6 +161,36 @@ def publish(source, dest, gid, apply):
     print("Published read-only shared recipe checkout", dest)
 
 
+def original_config(ws, text, control):
+    """Walk the matching launcher/config pairs back through at most two location changes."""
+    raw = control["_safe_path"](ws, CONFIG).read_bytes()
+    hashes = {hashlib.sha256(raw).hexdigest()}
+    for _ in range(2):
+        for journal in (ws / ".cse-control-refresh").glob("*/record.json"):
+            row = json.loads(journal.read_bytes())
+            if (row.get("workspace") != str(ws) or row.get("status") != "applied"
+                    or row.get("path_policy") != "recipe-location"):
+                continue
+            pair = [(e["path"], e["new"]["sha256"]) for e in row["entries"]]
+            if pair != [("cse-build", hashlib.sha256(text.encode()).hexdigest()),
+                        (str(CONFIG), hashlib.sha256(raw).hexdigest())]:
+                continue
+            old = control["_safe_path"](journal.parent, Path("0/old")).read_text()
+            previous = control["_safe_path"](journal.parent, Path("1/old")).read_bytes()
+            src = Path(field(old, "BUILTIN_REPO_CHECKOUT"))
+            dst = Path(field(text, "BUILTIN_REPO_CHECKOUT"))
+            require(dst in (legacy_target(old), target(ws)) and
+                    relocate(old, ws if dst == target(ws) else None) == text and
+                    config_bytes(previous, src, dst) == raw,
+                    "Invalid paired launcher and recipe relocation")
+            hashes.add(hashlib.sha256(previous).hexdigest())
+            raw, text = previous, old
+            break
+        else:
+            break
+    return raw, hashes
+
+
 def seed_proof(ws, text, history, control):
     """Blueback recorded seed inputs and a manifest digest instead of a per-file render."""
     values = Path(os.environ["BUILD_VALUES"])
@@ -148,23 +212,7 @@ def seed_proof(ws, text, history, control):
             and data["spack"]["shared_root"] == field(text, "RECORDED_SHARED_SPACK_ROOT")
             and data["permissions"]["group"] == field(text, "RECORDED_GROUP"),
             "Blueback launcher or recipe identity differs from seed inputs")
-    checkout = Path(field(text, "BUILTIN_REPO_CHECKOUT"))
-    original = control["_safe_path"](ws, CONFIG)
-    if checkout != source:
-        require(checkout == target(text), "Unknown Blueback recipe checkout")
-        for journal in (ws / ".cse-control-refresh").glob("*/record.json"):
-            row = json.loads(journal.read_bytes())
-            if (row.get("workspace") == str(ws) and row.get("status") == "applied"
-                    and row.get("path_policy") == "recipe-location"
-                    and row["entries"][0]["new"]["sha256"] == hashlib.sha256(text.encode()).hexdigest()):
-                old = control["_safe_path"](journal.parent, Path("0/old")).read_text()
-                require(field(old, "BUILTIN_REPO_CHECKOUT") == str(source) and relocate(old) == text,
-                        "Check Blueback recipe launcher history")
-                original = control["_safe_path"](journal.parent, Path("1/old"))
-                break
-        else:
-            raise ValueError("Missing Blueback recipe admission")
-    raw = original.read_bytes()
+    raw, _ = original_config(ws, text, control)
     require(yaml.safe_load(raw) == {"repos": {
         "cse_trials": "../../package-repos/spack_repo/cse_trials",
         "builtin": dict(git=ORIGIN, commit=PIN, destination=str(source))}},
@@ -213,8 +261,9 @@ def check_receipts(ws, expected, control):
         previous = receipt["snapshot"]["inputs"].get(spec)
         if previous != snap["inputs"][spec] and previous in previous_core(ws, lane, snap["inputs"][spec], control):
             snap["inputs"][spec] = previous
-        if receipt["snapshot"]["inputs"].get(str(CONFIG)) == expected:
-            snap["inputs"][str(CONFIG)] = expected
+        prior_config = receipt["snapshot"]["inputs"].get(str(CONFIG))
+        if prior_config in expected:
+            snap["inputs"][str(CONFIG)] = prior_config
         require(receipt.get("schema_version") == 1 and receipt.get("status") == "fetched" and
                 receipt["snapshot"] == snap and log.is_file() and
                 hashlib.sha256(log.read_bytes()).hexdigest() == receipt.get("fetch_log_sha256"),
@@ -223,14 +272,13 @@ def check_receipts(ws, expected, control):
 
 
 def prepare(ws, text, proof, control, apply):
-    dest = target(text)
-    tools = dest.parent
-    require(tools.resolve(strict=True) == tools and str(tools) == os.environ["CSE_TOOLS_ROOT"]
-            and tools != ws and ws not in tools.parents and Path.home() not in dest.parents,
-            "Use the original shared CSE tools area outside the workspace and home")
+    dest = target(ws)
+    require(str(dest.parents[2]) == os.environ["CSE_RESTRICTED_ROOT"]
+            and Path.home() not in dest.parents,
+            "Use the original restricted workspace root outside personal storage")
     for key in ("WORKDIR", "WORK_ROOT", "SPACK_USER_STATE_ROOT", "SPACK_USER_CACHE_PATH"):
         if os.environ.get(key):
-            require(Path(os.environ[key]).resolve() not in dest.parents, "Shared tools are under " + key)
+            require(Path(os.environ[key]).resolve() not in dest.parents, "Recipe store is under " + key)
     group = field(text, "RECORDED_GROUP")
     require(group == os.environ["CSE_GROUP"], "Recorded builder group differs from session")
     gid = grp.getgrnam(group).gr_gid
@@ -239,24 +287,16 @@ def prepare(ws, text, proof, control, apply):
     require(str(src / BUILTIN) == field(text, "BUILTIN_REPO_PATH"), "Recipe paths disagree")
     path = control["_safe_path"](ws, CONFIG)
     raw = path.read_bytes()
-    expected = proof[str(CONFIG)]
-    if hashlib.sha256(raw).hexdigest() != expected:
-        require(src == dest, "Repository configuration differs from the verified render")
-        for record in (ws / ".cse-control-refresh").glob("*/record.json"):
-            row = json.loads(record.read_bytes())
-            if (row.get("status") == "applied" and row.get("path_policy") == "recipe-location"
-                    and row.get("workspace") == str(ws)):
-                old = control["_safe_path"](record.parent, Path("1/old")).read_bytes()
-                if hashlib.sha256(old).hexdigest() == expected:
-                    original = Path(yaml.safe_load(old)["repos"]["builtin"]["destination"])
-                    require(config_bytes(old, original, dest) == raw, "Changed shared recipe configuration")
-                    break
-        else:
-            raise ValueError("Missing verified recipe relocation history")
+    original, allowed = original_config(ws, text, control)
+    require(hashlib.sha256(original).hexdigest() == proof[str(CONFIG)],
+            "Repository configuration differs from the verified render and location history")
     changed = config_bytes(raw, src, dest)
-    check_receipts(ws, expected, control)
+    check_receipts(ws, allowed, control)
     print("Approved recipes", PIN, "from", src, "to", dest)
+    if src == dest:
+        require("# CSE versioned recipes v2" in text, "Missing versioned recipe admission")
+    store_parent(dest, gid, apply)
     publish(src, dest, gid, apply)
     if src == dest:
         return text, {}
-    return relocate(text), {CONFIG: (raw, changed, 0o660)}
+    return relocate(text, ws), {CONFIG: (raw, changed, 0o660)}

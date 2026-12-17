@@ -35,11 +35,10 @@ def recipe_candidates(root, values):
         return
     if os.environ.get("CSE_BUILTIN_REPO_PATH"):
         yield "operator", Path(os.environ["CSE_BUILTIN_REPO_PATH"])
-    if os.environ.get("CSE_TOOLS_ROOT"):
-        tools = Path(os.environ["CSE_TOOLS_ROOT"])
-        for location in (tools / ("spack-packages-" + base["RECIPE_COMMIT"]), tools / "spack-packages"):
-            if location.is_dir():
-                yield "shared tools", location
+    if os.environ.get("CSE_RESTRICTED_ROOT"):
+        store = Path(os.environ["CSE_RESTRICTED_ROOT"]) / "recipes/spack-packages" / base["RECIPE_COMMIT"]
+        if store.is_dir():
+            yield "shared recipes", store
     repo = values["package_repo"]
     for label, key in (("retained values", repo.get("local_path")),
                        ("retained checkout", repo.get("local_checkout"))):

@@ -3,6 +3,8 @@ import grp
 import json
 import os
 import runpy
+import subprocess
+import re
 
 import pytest
 import yaml
@@ -22,7 +24,8 @@ def trial(tmp_path, monkeypatch, recipes, request):
     tools.mkdir()
     group = grp.getgrgid(os.getegid()).gr_name
     monkeypatch.setenv("CSE_GROUP", group)
-    monkeypatch.setenv("CSE_RESTRICTED_ROOT", str(tmp_path.resolve()))
+    root = tmp_path.resolve() / "restricted"
+    monkeypatch.setenv("CSE_RESTRICTED_ROOT", str(root))
     monkeypatch.setenv("CSE_TOOLS_ROOT", str(tools))
     monkeypatch.setenv("HOME", str(tmp_path / "personal"))
     api = API["recipe_api"]()
@@ -30,13 +33,16 @@ def trial(tmp_path, monkeypatch, recipes, request):
     for key, value in (("PIN", pin), ("ORIGIN", ORIGIN)):
         monkeypatch.setitem(api["prepare"].__globals__, key, value)
     monkeypatch.setitem(migrate.__globals__, "recipe_api", lambda: api)
-    parent = tmp_path / "seed-recovery" if site == "blueback" else tmp_path
-    parent.mkdir(exist_ok=True)
+    parent = root / "workspaces" / site / "initial-conversion-trials"
+    if site == "blueback":
+        parent = parent / "seed-recovery"
+    parent.mkdir(parents=True)
     ws, evidence, script = legacy(parent, site)
     repo = ws / api["CONFIG"]
     example = yaml.safe_load((PILOT / "site-values.example.yaml").read_text())
     seed = example["package_repo"]
-    script.write_text(script.read_text().replace(seed["local_checkout"], str(source.resolve()))
+    initial = re.sub(r"# CSE versioned recipes v2.*?# End CSE versioned recipes v2\n", "", script.read_text(), flags=re.S)
+    script.write_text(initial.replace(seed["local_checkout"], str(source.resolve()))
                       .replace(seed["git"], ORIGIN).replace(seed["commit"], pin)
                       .replace("/shared/cse/tools", str(tools))
                       .replace('CSE_RECORDED_GROUP="cse"', "CSE_RECORDED_GROUP=" + group))
@@ -66,7 +72,7 @@ def trial(tmp_path, monkeypatch, recipes, request):
             workspace_manifest_sha256=digest(manifest), workspace=str(ws), bootstrap_record_sha256=digest(seed),
             hardening_scope="closure", recipe_commit=pin)))
     migrate(ws, evidence, True, foundation=True)
-    return ws, evidence, script, repo, source, tools / ("spack-packages-" + pin)
+    return ws, evidence, script, repo, source, root / "recipes/spack-packages" / pin
 
 
 @pytest.mark.parametrize("trial", ["blueback", "raider", "fran", "wheat"], indirect=True)
@@ -76,7 +82,7 @@ def test_relocate_and_resume(trial, recipes):
     (source / ".git/private").write_text("must stay private")
     before = {p: digest(p) for p in ws.glob("environments/*/*/spack.*")}
     original = script.read_bytes(), repo.read_bytes()
-    cache = str(dest.parent.parent / "cache/source")
+    cache = str(dest.parents[2] / "cache/source")
     lanes = [str(p.parent.relative_to(ws / "environments")) for p in before if p.name == "spack.lock"]
     for lane in lanes:
         BUILD["fetch_receipt"](ws, lane, "begin", cache)
@@ -113,6 +119,10 @@ def test_relocate_and_resume(trial, recipes):
 @pytest.mark.parametrize("reason", ["dirty", "configuration", "linked", "existing", "lock"])
 def test_fail_closed(trial, reason):
     ws, evidence, script, repo, source, dest = trial
+    if reason in ("linked", "existing"):
+        dest.parent.mkdir(parents=True)
+        for d in (dest.parent.parent, dest.parent):
+            d.chmod(0o750)
     if reason == "dirty":
         (source / "unexpected").touch()
     if reason == "configuration":
@@ -127,3 +137,60 @@ def test_fail_closed(trial, reason):
     with pytest.raises(ValueError):
         migrate(ws, evidence, True, share_recipes=True)
     assert before == (script.read_bytes(), repo.read_bytes())
+
+
+def receiver(script, dest, source):
+    # Force Git's foreign-owner code path even on a single-user test host.
+    env = dict(os.environ, GIT_TEST_ASSUME_DIFFERENT_OWNER="1", GIT_CONFIG_NOSYSTEM="1",
+               GIT_CONFIG_GLOBAL=os.devnull, GIT_CONFIG_COUNT="1", GIT_CONFIG_KEY_0="test.keep",
+               GIT_CONFIG_VALUE_0="retained", CSE_WORKSPACE_ROOT=str(script.parent), other=str(source))
+    fail = subprocess.run(["git", "-C", str(dest), "rev-parse", "HEAD"], env=env, capture_output=True)
+    assert fail.returncode and b"dubious ownership" in fail.stderr
+    text = script.read_text()
+    block = text[text.index("readonly CSE_BUILTIN_REPO_PATH="):text.index('source "$SPACK_ROOT/share/spack/setup-env.sh"')]
+    return subprocess.run(["bash", "-eu", "-c", '''
+fail() { echo "$*" >&2; exit 2; }
+CSE_RECORDED_GROUP=$(id -gn)
+''' + block + '''
+[[ $(git config test.keep) == retained ]]
+[[ $(git -C "$CSE_BUILTIN_REPO_CHECKOUT" config --get-all safe.directory) == "$CSE_BUILTIN_REPO_CHECKOUT" ]]
+if git -C "$other" rev-parse HEAD >/dev/null 2>&1; then exit 7; fi
+'''], capture_output=True, text=True, env=env)
+
+
+@pytest.mark.parametrize("trial", ["fran", "blueback", "raider", "wheat"], indirect=True)
+def test_upgrade_from_tools_and_foreign_owner(trial):
+    ws, evidence, script, repo, source, dest = trial
+    control = API["CONTROL"]
+    api = migrate.__globals__["recipe_api"]()
+    old = script.read_text()
+    tools = api["legacy_target"](old)
+    api["publish"](source.resolve(), tools, os.getegid(), True)
+    stages = []
+    for path, raw in [(script, api["relocate"](old).encode()),
+                      (repo, api["config_bytes"](repo.read_bytes(), source.resolve(), tools))]:
+        stage = evidence / path.name
+        stage.write_bytes(raw)
+        stage.chmod(path.stat().st_mode & 0o777)
+        stages.append((path.relative_to(ws), stage))
+    guards = control["_input_guards"](ws, recipe_config=[
+        control["_fingerprint"](p) for p in (repo, stages[1][1])])
+    control["_apply_transaction"](ws, stages,
+        control["_workspace_identity"](yaml.safe_load((ws / "workspace-manifest.yaml").read_bytes())),
+        "recipe-location", path_policy="recipe-location", guards=guards)
+    assert "# CSE versioned recipes v2" not in script.read_text()
+    cache = str(dest.parents[2] / "cache/source")
+    lane = "gcc/core"
+    BUILD["fetch_receipt"](ws, lane, "begin", cache)
+    (ws / ".cse-source-fetch" / lane / "fetch.log").write_text("OK")
+    BUILD["fetch_receipt"](ws, lane, "complete", cache)
+    source.rename(source.with_name("unavailable"))
+    for _ in range(2):
+        migrate(ws, evidence, True, foundation=True)
+        migrate(ws, evidence, True, share_recipes=True)
+    assert str(tools) not in script.read_text() and str(dest) in script.read_text()
+    assert yaml.safe_load(repo.read_bytes())["repos"]["builtin"]["destination"] == str(dest)
+    result = receiver(script, dest, tools)
+    assert result.returncode == 0, result.stderr
+    (dest / ".git/config").chmod(0o660)
+    assert receiver(script, dest, tools).returncode != 0

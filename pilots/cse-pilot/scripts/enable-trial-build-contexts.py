@@ -252,7 +252,7 @@ def migrate(workspace, evidence, apply=False, foundation=False, share_recipes=Fa
         print("Both contexts enabled. Eight locks preserved.")
 
 
-def admitted(workspace, expected, current, remaining=4):
+def admitted(workspace, expected, current, remaining=5):
     """Replay reviewed changes through the shared default and recipe relocation."""
     if remaining == 0:
         return False
@@ -273,7 +273,9 @@ def admitted(workspace, expected, current, remaining=4):
             revised = with_foundation(update(source))
         elif (policy == "recipe-location" and len(entries) == 2 and
               entries[1]["path"] == str(CONTROL["RECIPE_CONFIG"])):
-            revised = recipe_api()["relocate"](source)
+            api = recipe_api()
+            revised = api["relocate"](source, workspace if
+                Path(api["field"](current, "BUILTIN_REPO_CHECKOUT")) == api["target"](workspace) else None)
         elif policy == "startup" and len(entries) == 1:
             revised = update(source)
         else:
