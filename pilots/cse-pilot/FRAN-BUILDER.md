@@ -1,12 +1,14 @@
 # Fran Trial 002 builder handoff
 
-If the launcher reports an unavailable builtin package repository, start with [Fran recipe access check](#fran-recipe-access-check).
+**Owner confirmed the recipe checkout is in personal WORKDIR?** With writers stopped, run [1. Enable login and compute builds](TRIAL-002-HANDOFF.md#1-enable-login-and-compute-builds) once and enter `fran-share`. Skip the diagnostic below if you already know the location. The receiving builder waits for the new handoff.
+
+For an unknown location, start with [Fran recipe access check](#fran-recipe-access-check).
 
 ## Owner checklist
 
 With other writers stopped, open [Trial 002 fetch and builder handoff](TRIAL-002-HANDOFF.md).
 Run **1. Enable login and compute builds** on Fran as the original owner. Enter
-`fran`. Keep both the workspace path and builder group printed at the end.
+`fran` for an existing team checkout or `fran-share` for the personal checkout repair. Keep both the workspace path and builder group printed at the end.
 Expect `8/8 locks unchanged` and `8/8 fetch receipts`. Review **2. Review the
 VCS archive warning** for every affected cached object, including the earlier
 warning. A successful receipt alone cannot clear that warning.
@@ -184,7 +186,22 @@ try:
     if record.is_file() and not record.is_symlink():
         selected = json.loads(record.read_bytes())
         if selected.get("path") != str(repo) or selected.get("checkout") != str(checkout):
-            hold("RECORD_PATH_MISMATCH", record)
+            pin = selected.get("commit")
+            dest = field("CSE_RECORDED_SHARED_SPACK_ROOT").parent.parent / ("spack-packages-" + str(pin))
+            active = hashlib.sha256(launcher.read_bytes()).hexdigest()
+            config = hashlib.sha256((ws / "configs/common/repos.yaml").read_bytes()).hexdigest()
+            if checkout != dest or repo != dest / "repos/spack_repo/builtin":
+                hold("RECORD_PATH_MISMATCH", record)
+            for journal in (ws / ".cse-control-refresh").glob("*/record.json"):
+                row = json.loads(journal.read_bytes())
+                if (row.get("workspace") == str(ws) and row.get("status") == "applied"
+                        and row.get("path_policy") == "recipe-location"
+                        and [(entry["path"], entry["new"]["sha256"]) for entry in row["entries"]]
+                        == [("cse-build", active), ("configs/common/repos.yaml", config)]):
+                    print("SHARED_RECIPE_RELOCATION | original selection retained as history")
+                    break
+            else:
+                hold("RECORD_PATH_MISMATCH", record)
         print("SETUP_SOURCE", selected.get("selected_from", "unknown"))
         print("RECORDED_PIN", selected.get("commit", "unknown"))
     else:
@@ -214,7 +231,7 @@ CSE_RECIPE_CHECK
 |---|---|
 | `CHECK_SOLVE_RECORD`, `CHECK_SESSION`, `CHECK_RECIPE_RECORD` or `LAUNCHER_MISSING_OR_INACCESSIBLE` | Check the original Fran run location and mount. Keep the evidence intact. These results precede recipe access checks. |
 | `RECORD_PATH_MISMATCH` | Confirm the original Fran run directory and workspace. Preserve the original evidence. |
-| Owner gets `CURRENT_HOME` or `CACHE_PATTERN` | Check whether the solve recorded a personal checkout. This classification is a hint. Do not open a personal home or cache to the group. Use the approved shared tools area for a separately reviewed copy of the exact pinned checkout. |
+| Owner gets `CURRENT_HOME` or `CACHE_PATTERN` | If the printed location is personal, use **1. Enable login and compute builds** with `fran-share`. Keep your home and WORKDIR private. |
 | Owner passes, receiver gets `PARENT_TRAVERSAL`, `ACCESS` or `*_DENIED` | For a shared checkout, have its owner or administrator check group traversal through the reported parent and read/search access to the recipe checkout and Git metadata. Confirm group membership in a fresh session. Keep the checkout read-only for builders. |
 | `*_MISSING` | Compare the same workspace, mount and login host. If both users see missing files, have the tool owner restore the admitted checkout at its recorded location and verify the pin. |
 | Both get `RECIPE_PATHS_OK` | Repeat the two commands below. They also verify the repository origin, revision, cleanliness and workspace. A Git ownership error is a separate site trust issue. Never set a wildcard trust exception. |

@@ -1,8 +1,10 @@
 # Trial 002 fetch and builder handoff
 
-**Fran status failed with an unavailable builtin package repository?** Stop before installation. Use [Fran recipe access check](FRAN-BUILDER.md#fran-recipe-access-check) from any Fran directory. Repeating the owner update cannot grant access to a personal recipe checkout.
+**Fran owner with a confirmed personal recipe checkout** — Stop other writers. From any directory in a clean Fran login, run the single Bash block under **1. Enable login and compute builds** and enter **`fran-share`**. The owner needs access to the original checkout or an already staged exact shared copy. Keep the current workspace. See [Shared recipe repair](#shared-recipe-repair) for details.
 
-**Fran owner** — Run **1** with `fran`. It prepares the workspace and a private, ready-to-copy [builder email](FRAN-BUILDER.md#email-to-the-receiving-builder) with the actual path. Send just that message internally. The builder needs only Fran access and the workspace launcher. Review **2** before authorizing installation. **3** is an optional diagnostic.
+**Fran status failed with an unavailable builtin package repository?** Stop before installation. Use [Fran recipe access check](FRAN-BUILDER.md#fran-recipe-access-check) in the existing workspace. Repeating the owner update cannot grant access to a personal recipe checkout.
+
+**Fran owner** — Run **1** with `fran` for an existing team checkout or `fran-share` for the repair. It prepares the workspace and a private, ready-to-copy [builder email](FRAN-BUILDER.md#email-to-the-receiving-builder) with the actual path. Send just that message internally. The builder needs only Fran access and the workspace launcher. Review **2** before authorizing installation. **3** is an optional diagnostic.
 
 **All systems start at Section 1 once their eight locks are verified.** Run the same owner block on each system and enter its name. It checks the shared workspace, enables login and compute builds, corrects both Foundation views and checks source intake. It sets shared Spack as the default with no silent fallback to a personal checkout. It also handles the native CCE selector on Blueback and Fran automatically. No separate Cray block is needed.
 
@@ -10,7 +12,7 @@
 |---|---|---|
 | Blueback | Eight locks verified in the seed-recovery workspace. Fetch unconfirmed. | Run **1** with `blueback`. |
 | Raider | Eight locks verified. Fetch unconfirmed. | Run **1** with `raider`. |
-| Fran | Eight fetch receipts reported before the Foundation update. A cached VCS archive raised a warning. | Run **1** with `fran` to recheck current inputs. Review **2** before installation. Use the email for handoff. |
+| Fran | Eight fetch receipts reported before the Foundation update. A cached VCS archive raised a warning. | Use **1** with `fran-share` for the confirmed personal checkout. Review **2** before installation. Use the email for handoff. |
 | Wheat | Access and a completed Trial 002 solve are unconfirmed. | Once access returns, verify the session, render evidence and eight current locks before running **1** with `wheat`. |
 
 **What changes on Fran.** Section 1 stages the merged Foundation settings and checks both Core views' configuration. It updates the native CCE MPI selector, enables login and compute builds and runs the permissions handoff. Installation generates restricted views and package modules. This step does not publish the compiler entrances, qualify MPI launchers or change the provider, package roster or lockfiles.
@@ -33,8 +35,10 @@ In a clean Bash login on the target system, use the original owner account and t
   umask 077
   stop() { printf 'HOLD — %s\n' "$*" >&2; exit 1; }
   [[ -z ${SPACK_ENV:-} && -z ${CONDA_PREFIX:-} && -z ${VIRTUAL_ENV:-} ]] || stop 'Use a clean login Bash shell.'
-  read -r -p 'Current system (fran, blueback, raider, wheat, or fran-refetch for a failed receipt): ' site </dev/tty
+  read -r -p 'Current system (fran-share for recipe repair, fran, blueback, raider, wheat, or fran-refetch for a failed receipt): ' site </dev/tty
   retry=no
+  share=no
+  if [[ $site == fran-share ]]; then site=fran; share=yes; fi
   if [[ $site == fran-refetch ]]; then site=fran; retry=yes; fi
   case "$site" in fran|blueback|raider|wheat) ;; *) stop 'Check the system name.' ;; esac
   release="$site-trial-002"
@@ -85,7 +89,7 @@ In a clean Bash login on the target system, use the original owner account and t
   [[ -n $prior ]] || stop 'No completed solve evidence matches these eight locks. Check the workspace selection.'
   printf '%s\n' "$prior" > "$private/solve-evidence"
   echo "System $site | workspace $PWD | group $CSE_GROUP"
-  pin=1b2d0174219d38f01c77cb074673da8b8588296f
+  pin=aad512994e801522937df83c66a814d725a17ade
   dir="$WORK_ROOT/context-controls-$pin"
   export GIT_TERMINAL_PROMPT=0 GIT_ASKPASS=false PYTHONDONTWRITEBYTECODE=1
   if [[ ! -e $dir && ! -L $dir ]]; then
@@ -105,6 +109,12 @@ In a clean Bash login on the target system, use the original owner account and t
   grep -Fxq '# CSE merged Foundation v1' cse-build || stop 'Foundation controls missing.'
   grep -Fxq 'REQUESTED_SPACK_MODE="shared"' cse-build || stop 'Shared Spack must be the launcher default.'
   sha256sum -c "$private/locks.sha256"
+  if [[ $share == yes ]]; then
+    echo 'Checking pinned Fran recipes and relocating to shared tools if needed'
+    "$CSE_PYTHON" -B "$dir/pilots/cse-pilot/scripts/enable-trial-build-contexts.py" \
+      --workspace "$PWD" --evidence "$prior" --share-recipes --apply 2>&1 | tee "$private/recipe-update.log"
+    sha256sum -c "$private/locks.sha256"
+  fi
   ./cse-build login status > "$private/status.log" 2>&1 || { tail -n 12 "$private/status.log"; stop 'Check status.log.'; }
   ./cse-build login permissions 2>&1 | tee "$private/control-permissions.log"
   ./cse-build login verify 2>&1 | tee "$private/before-fetch.log"
@@ -117,7 +127,7 @@ In a clean Bash login on the target system, use the original owner account and t
       need+=("$lane")
     elif ! "$CSE_PYTHON" -B scripts/workspace-build.py fetch-receipt --workspace "$PWD" \
       --environment "$lane" --mode check --source-cache "$CSE_RESTRICTED_ROOT/cache/source" > "$receipt_log" 2>&1; then
-      if [[ $lane == */core ]] && grep -Fq 'does not match current lock, cache or inputs' "$receipt_log"; then
+      if [[ $lane == */core || $share == yes ]] && grep -Fq 'does not match current lock, cache or inputs' "$receipt_log"; then
         need+=("$lane")
       else
         cat "$receipt_log"
@@ -224,6 +234,29 @@ Expect **8/8 locks unchanged** and **8/8 fetch receipts**. A failed check stops 
 - **Failed source intake** — Inspect the first failure in the private log. After correcting the origin or mirror issue repeat **1**. Select `fran-refetch` for Fran or the current system name for the other sites. Existing source caches remain in place.
 - **CCE selector hold** — Keep the completed source intake. Check `selector-update.log` in the printed private directory. Compare the CCE MPI lock, the versioned catalog module and the existing selector. Preserve local changes. Resolve the mismatch and repeat **1** with the normal system name. The selector transaction is independent of the launcher and Core update. Use its own record for [rollback](FOUNDATION-AND-MODULES.md#regenerate-installed-core-views).
 - **Launcher hold** — Inspect `context-update.log` in the printed private directory. The original owner must run the update between operations. The prior launcher and changed Core manifests, digest change and transaction record stay in the restricted workspace under `.cse-control-refresh`. Retain the original independent render proof. After the change use this handoff for retries. Earlier solve steps expect the original launcher and can flag the intentional change.
+
+### Shared recipe repair
+
+The earlier selector checked origin, commit and cleanliness and could choose a builder's private Spack checkout. The launcher then recorded that directory for every builder. `permissions` manages shared outputs and cannot fix the checkout location. The shared Spack program and the pinned builtin recipes are distinct inputs.
+
+| Item | Team handoff |
+|---|---|
+| Spack runtime | Existing shared installation under the recorded tools root |
+| Builtin recipes | Group-readable, read-only Git checkout at `$CSE_TOOLS_ROOT/spack-packages-<full commit>` |
+| Local CSE overlays | Existing workspace package repository, unchanged |
+| Package source archives | Existing `$CSE_RESTRICTED_ROOT/cache/source`, reused by the normal login fetch |
+| Stage, bootstrap, user cache and keyring | Each builder's own state. Keep private. |
+| Miscellaneous indexes | Each builder uses their own partition under the shared misc root |
+
+The extra `fran-share` step rechecks the verified render and locks, transfers only the pinned Git revision locally and checks the origin, repository index and clean tree. It leaves private configuration, hooks and unrelated refs behind. It records a paired change to the two launcher paths and the builtin destination in `configs/common/repos.yaml` under `.cse-control-refresh`. The original solve, recipe-selection record and manifests remain historical evidence. No package install or solve runs. Normal Section 1 context and Foundation updates still apply if pending.
+
+The changed configuration affects all eight receipts. Expect renewed login intake from the existing source cache. Normal fetch can retrieve missing archives. Prior receipts and logs stay in each lane's history. Review **2** even if an earlier warning disappears. The owner should see **8/8 locks unchanged** and **8/8 fetch receipts**. Then have the receiving account run **both** login checks in the printed email. Only authorize an install after the access checks and warning review pass.
+
+- **Interrupted handoff** — Repeat **1** with `fran-share` while idle. An existing sealed copy is checked and reused. If intake actually failed, inspect the first failed fetch log and use `fran-refetch` after resolving it. Preserve any pending transaction record for [control recovery](CONTROL-REFRESH.md).
+- **Shared tools or Git ownership hold** — Have the tools owner verify the exact checkout and group traversal on the shared mount. Check the site's approved Git trust policy for that exact path if needed. Do not broaden home permissions, make the recipe tree writable or enable wildcard Git trust.
+- **Unexpected input drift** — Keep the original solve and private logs. Review the listed lane before renewing intake. Do not edit receipts or rerun the solver to clear an access failure.
+
+**SOP follow-up for every system.** Record the source of the selected recipe checkout at render time. Prefer an admitted shared copy on new runs. Require the receiving account to pass both launcher checks before team installation. An owner-only path check cannot prove another builder's access. The in-place repair above is scoped to Fran Trial 002.
 
 ## 2. Review the VCS archive warning
 

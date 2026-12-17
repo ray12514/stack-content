@@ -192,3 +192,35 @@ def test_owner_can_run_from_home_without_executing_launcher(tmp_path, mode):
     else:
         assert result.returncode == 0, result.stdout + result.stderr
         assert "FRAN WORKSPACE " + mode in result.stdout and "RECIPE_PATHS_OK" in result.stdout
+
+
+def test_owner_recognizes_only_recorded_recipe_relocation(tmp_path):
+    import hashlib
+    import json
+    ws = tmp_path / "restricted/workspaces/fran/initial-conversion-trials/fran-trial-002"
+    checkout = tmp_path / "tools/spack-packages-test"
+    repo = checkout / "repos/spack_repo/builtin"
+    put(repo / "repo.yaml", "repo: {}")
+    (repo / "packages").mkdir()
+    (checkout / ".git").mkdir()
+    put(ws / "cse-build", f'readonly CSE_RECORDED_SHARED_SPACK_ROOT="{tmp_path}/tools/spack/1.2.2"\n'
+        f'readonly CSE_BUILTIN_REPO_PATH="{repo}"\nreadonly CSE_BUILTIN_REPO_CHECKOUT="{checkout}"\n')
+    put(ws / "configs/common/repos.yaml", "fixture")
+    put(tmp_path / "recipe-selection.json", json.dumps(dict(path="/old/builtin", checkout="/old",
+                                                          selected_from="CSE cache", commit="test")))
+    block = (PILOT / "FRAN-BUILDER.md").read_text().split("## Fran recipe access check")[1]
+    probe = block.split("```bash\n", 1)[1].split("\n```", 1)[0]
+
+    def check():
+        return subprocess.run(["bash", "-c", probe], cwd=ws, text=True, capture_output=True,
+                              env=dict(os.environ, FRAN_RUN=str(tmp_path), WORK_ROOT=str(tmp_path)))
+
+    assert check().returncode == 2
+    entries = [dict(path=name, new=dict(sha256=hashlib.sha256((ws / name).read_bytes()).hexdigest()))
+               for name in ("cse-build", "configs/common/repos.yaml")]
+    put(ws / ".cse-control-refresh/one/record.json", json.dumps(dict(
+        workspace=str(ws.resolve()), status="applied", path_policy="recipe-location", entries=entries)))
+    result = check()
+    assert result.returncode == 0 and "SHARED_RECIPE_RELOCATION" in result.stdout, result.stderr
+    (ws / "configs/common/repos.yaml").write_text("drift")
+    assert check().returncode == 2
