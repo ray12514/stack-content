@@ -38,8 +38,9 @@ def prepare(tmp_path, site="fran"):
     script.chmod(0o770)
     locks = {}
     sums = []
-    for family in ("gcc", "aocc" if site == "raider" else "cce"):
-        for lane in ("core", "common", "serial", "mpi-openmpi" if site == "raider" else "mpi-cray-mpich"):
+    platform = {"raider": "aocc", "wheat": "intel-oneapi-compilers"}.get(site, "cce")
+    for family in ("gcc", platform):
+        for lane in ("core", "common", "serial", "mpi-openmpi" if site in ("raider", "wheat") else "mpi-cray-mpich"):
             name = family + "/" + lane
             folder = ws / "environments" / name
             folder.mkdir(parents=True)

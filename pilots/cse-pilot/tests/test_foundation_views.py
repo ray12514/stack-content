@@ -99,7 +99,7 @@ def test_correct_between_commands(tmp_path, site):
     assert script.read_text() == launcher()
     migrate(ws, evidence, True, foundation=True)
     assert {str(p.parent.relative_to(ws / "environments")) for p in before if before[p] != digest(p)} == {
-        "gcc/core", "aocc/core" if site == "raider" else "cce/core"}
+        "gcc/core", {"raider": "aocc/core", "wheat": "intel-oneapi-compilers/core"}.get(site, "cce/core")}
     assert all(digest(p) == before[p] for p in before if p.name == "spack.lock")
     for path in ws.glob("environments/*/core/spack.yaml"):
         body = yaml.safe_load(path.read_text())["spack"]

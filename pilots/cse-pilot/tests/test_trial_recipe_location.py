@@ -15,7 +15,8 @@ BUILD = runpy.run_path(str(PILOT / "templates/scripts/workspace-build.py"))
 
 
 @pytest.fixture
-def trial(tmp_path, monkeypatch, recipes):
+def trial(tmp_path, monkeypatch, recipes, request):
+    site = getattr(request, "param", "fran")
     source, state, run, values = recipes
     tools = tmp_path.resolve() / "shared"
     tools.mkdir()
@@ -29,7 +30,9 @@ def trial(tmp_path, monkeypatch, recipes):
     for key, value in (("PIN", pin), ("ORIGIN", ORIGIN)):
         monkeypatch.setitem(api["prepare"].__globals__, key, value)
     monkeypatch.setitem(migrate.__globals__, "recipe_api", lambda: api)
-    ws, evidence, script = legacy(tmp_path, "fran")
+    parent = tmp_path / "seed-recovery" if site == "blueback" else tmp_path
+    parent.mkdir(exist_ok=True)
+    ws, evidence, script = legacy(parent, site)
     repo = ws / api["CONFIG"]
     example = yaml.safe_load((PILOT / "site-values.example.yaml").read_text())
     seed = example["package_repo"]
@@ -46,17 +49,34 @@ def trial(tmp_path, monkeypatch, recipes):
     rendered["rendered_files"].update({"cse-build": digest(script), str(api["CONFIG"]): digest(repo)})
     proof.write_text(json.dumps(rendered))
     history.write_text(json.dumps(dict(json.loads(history.read_bytes()), render_verification_sha256=digest(proof))))
+    if site == "blueback":
+        proof.unlink()
+        seed = tmp_path / "bootstrap.json"
+        seed.write_text("{}")
+        path = tmp_path / "values.yaml"
+        path.write_text(yaml.safe_dump(dict(
+            package_repo=dict(local_checkout=str(source.resolve()), local_path=str(source.resolve() / api["BUILTIN"]),
+                              git=ORIGIN, commit=pin),
+            permissions=dict(group=group), spack=dict(shared_root=str(tools / "spack/1.2.2")))))
+        monkeypatch.setenv("BUILD_VALUES", str(path))
+        manifest = ws / "workspace-manifest.yaml"
+        manifest.write_text(yaml.safe_dump(dict(yaml.safe_load(manifest.read_bytes()),
+                            input_digests=dict(values="sha256:" + digest(path)))))
+        history.write_text(json.dumps(dict(json.loads(history.read_bytes()),
+            workspace_manifest_sha256=digest(manifest), workspace=str(ws), bootstrap_record_sha256=digest(seed),
+            hardening_scope="closure", recipe_commit=pin)))
     migrate(ws, evidence, True, foundation=True)
     return ws, evidence, script, repo, source, tools / ("spack-packages-" + pin)
 
 
+@pytest.mark.parametrize("trial", ["blueback", "raider", "fran", "wheat"], indirect=True)
 def test_relocate_and_resume(trial, recipes):
     ws, evidence, script, repo, source, dest = trial
     _, state, run, values = recipes
     (source / ".git/private").write_text("must stay private")
     before = {p: digest(p) for p in ws.glob("environments/*/*/spack.*")}
     original = script.read_bytes(), repo.read_bytes()
-    cache = str(ws.parent / "cache/source")
+    cache = str(dest.parent.parent / "cache/source")
     lanes = [str(p.parent.relative_to(ws / "environments")) for p in before if p.name == "spack.lock"]
     for lane in lanes:
         BUILD["fetch_receipt"](ws, lane, "begin", cache)

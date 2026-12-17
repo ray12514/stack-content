@@ -208,12 +208,14 @@ def migrate(workspace, evidence, apply=False, foundation=False, share_recipes=Fa
                 require(admitted(workspace, expected, original),
                         "Launcher differs from the recorded render and admission history")
         if share_recipes:
-            require(site == "fran" and not foundation and revised == original and
+            require(not foundation and revised == original and
                     "# CSE merged Foundation v1" in original,
-                    "Complete the Fran Trial 002 context update before relocating recipes")
+                    "Complete the Trial 002 context update before relocating recipes")
             require_idle(workspace)
-            revised, updates = recipe_api()["prepare"](
-                workspace, original, json.loads(proof.read_bytes())["rendered_files"], CONTROL, apply)
+            api = recipe_api()
+            files = (api["seed_proof"](workspace, original, history, CONTROL) if site == "blueback"
+                     else json.loads(proof.read_bytes())["rendered_files"])
+            revised, updates = api["prepare"](workspace, original, files, CONTROL, apply)
         subprocess.run(["bash", "-n"], input=revised, text=True, check=True)
         print("Workspace", workspace)
         print("Launcher SHA-256", digest(launcher), "->", hashlib.sha256(revised.encode()).hexdigest())
@@ -289,7 +291,7 @@ if __name__ == "__main__":
     parser.add_argument("--evidence", type=Path, required=True)
     parser.add_argument("--apply", action="store_true")
     parser.add_argument("--foundation", action="store_true", help="Also merge the two Trial 002 Core views")
-    parser.add_argument("--share-recipes", action="store_true", help="Relocate Fran recipes after context admission")
+    parser.add_argument("--share-recipes", action="store_true", help="Relocate Trial 002 recipes after context admission")
     args = parser.parse_args()
     os.umask(0o007)
     try:

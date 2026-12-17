@@ -127,8 +127,71 @@ def publish(source, dest, gid, apply):
     print("Published read-only shared recipe checkout", dest)
 
 
-def check_receipts(ws, expected):
-    """Only renew a prior successful intake automatically for a destination-only change."""
+def seed_proof(ws, text, history, control):
+    """Blueback recorded seed inputs and a manifest digest instead of a per-file render."""
+    values = Path(os.environ["BUILD_VALUES"])
+    manifest = yaml.safe_load((ws / "workspace-manifest.yaml").read_bytes())
+    bootstrap = values.with_name("bootstrap.json")
+    require(ws.parent.name == "seed-recovery" and history["workspace"] == str(ws)
+            and history["recipe_commit"] == PIN and history["hardening_scope"] == "closure"
+            and not bootstrap.is_symlink() and not values.is_symlink()
+            and hashlib.sha256(bootstrap.read_bytes()).hexdigest() == history["bootstrap_record_sha256"],
+            "Check Blueback seed recovery evidence")
+    raw = values.read_bytes()
+    require(manifest["input_digests"]["values"] == "sha256:" + hashlib.sha256(raw).hexdigest(),
+            "Blueback values differ from the verified seed manifest")
+    data = yaml.safe_load(raw)
+    recipe = data["package_repo"]
+    source = Path(recipe["local_checkout"])
+    require(recipe["git"] == ORIGIN and recipe["commit"] == PIN
+            and recipe["local_path"] == str(source / BUILTIN)
+            and data["spack"]["shared_root"] == field(text, "RECORDED_SHARED_SPACK_ROOT")
+            and data["permissions"]["group"] == field(text, "RECORDED_GROUP"),
+            "Blueback launcher or recipe identity differs from seed inputs")
+    checkout = Path(field(text, "BUILTIN_REPO_CHECKOUT"))
+    original = control["_safe_path"](ws, CONFIG)
+    if checkout != source:
+        require(checkout == target(text), "Unknown Blueback recipe checkout")
+        for journal in (ws / ".cse-control-refresh").glob("*/record.json"):
+            row = json.loads(journal.read_bytes())
+            if (row.get("workspace") == str(ws) and row.get("status") == "applied"
+                    and row.get("path_policy") == "recipe-location"
+                    and row["entries"][0]["new"]["sha256"] == hashlib.sha256(text.encode()).hexdigest()):
+                old = control["_safe_path"](journal.parent, Path("0/old")).read_text()
+                require(field(old, "BUILTIN_REPO_CHECKOUT") == str(source) and relocate(old) == text,
+                        "Check Blueback recipe launcher history")
+                original = control["_safe_path"](journal.parent, Path("1/old"))
+                break
+        else:
+            raise ValueError("Missing Blueback recipe admission")
+    raw = original.read_bytes()
+    require(yaml.safe_load(raw) == {"repos": {
+        "cse_trials": "../../package-repos/spack_repo/cse_trials",
+        "builtin": dict(git=ORIGIN, commit=PIN, destination=str(source))}},
+        "Blueback baseline repository order or destination differs from seed inputs")
+    return {str(CONFIG): hashlib.sha256(raw).hexdigest()}
+
+
+def previous_core(ws, lane, current, control):
+    if not lane.endswith("/core"):
+        return set()
+    hashes = set()
+    for record in (ws / ".cse-control-refresh").glob("*/record.json"):
+        row = json.loads(record.read_bytes())
+        if (row.get("status") != "applied" or row.get("path_policy") != "foundation"
+                or row.get("workspace") != str(ws)):
+            continue
+        for index, entry in enumerate(row["entries"]):
+            if (entry["path"] == "environments/" + lane + "/spack.yaml"
+                    and entry["new"]["sha256"] == current):
+                old = control["_safe_path"](record.parent, Path(str(index)) / "old")
+                if hashlib.sha256(old.read_bytes()).hexdigest() == entry["old"]["sha256"]:
+                    hashes.add(entry["old"]["sha256"])
+    return hashes
+
+
+def check_receipts(ws, expected, control):
+    """Admit only recorded Foundation and recipe location changes for renewed intake."""
     build = runpy.run_path(str(Path(__file__).resolve().parents[1] / "templates/scripts/workspace-build.py"))
     cache = str(Path(os.environ["CSE_RESTRICTED_ROOT"]) / "cache/source")
     for lock in sorted(ws.glob("environments/*/*/spack.lock")):
@@ -146,7 +209,12 @@ def check_receipts(ws, expected):
             raise ValueError(str(exc)) from exc
         if receipt["snapshot"] == snap:
             continue
-        snap["inputs"][str(CONFIG)] = expected
+        spec = "environments/" + lane + "/spack.yaml"
+        previous = receipt["snapshot"]["inputs"].get(spec)
+        if previous != snap["inputs"][spec] and previous in previous_core(ws, lane, snap["inputs"][spec], control):
+            snap["inputs"][spec] = previous
+        if receipt["snapshot"]["inputs"].get(str(CONFIG)) == expected:
+            snap["inputs"][str(CONFIG)] = expected
         require(receipt.get("schema_version") == 1 and receipt.get("status") == "fetched" and
                 receipt["snapshot"] == snap and log.is_file() and
                 hashlib.sha256(log.read_bytes()).hexdigest() == receipt.get("fetch_log_sha256"),
@@ -186,7 +254,7 @@ def prepare(ws, text, proof, control, apply):
         else:
             raise ValueError("Missing verified recipe relocation history")
     changed = config_bytes(raw, src, dest)
-    check_receipts(ws, expected)
+    check_receipts(ws, expected, control)
     print("Approved recipes", PIN, "from", src, "to", dest)
     publish(src, dest, gid, apply)
     if src == dest:
