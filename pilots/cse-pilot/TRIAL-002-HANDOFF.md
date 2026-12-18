@@ -402,6 +402,8 @@ If login status reports a missing runtime, an inaccessible builtin repository or
 
 ## 4. Start or continue a build
 
+**Raider stopped on CMake 3.31.12 with a fortification diagnostic?** Start with [Raider GCC Core check](TRIAL-002-CMAKE.md#raider-gcc-core-check).
+
 **Already building GCC?** Use [Check live GCC flags](#check-live-gcc-flags) from a second shell. Keep this launcher running.
 
 Use a clean Bash shell on the node where you want to run, with the same absolute workspace from **1**. Only one builder may write at a time. Confirm source clearance in **2**, group access, and site limits including the configured parallelism in `env/setup-build-env.sh`. Use **login** only where the workload is allowed. For **compute**, enter the actual allocated node first and check the hostname. A scheduler job ID alone does not establish the host.
