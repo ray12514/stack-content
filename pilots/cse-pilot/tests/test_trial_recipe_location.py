@@ -194,3 +194,102 @@ def test_upgrade_from_tools_and_foreign_owner(trial):
     assert result.returncode == 0, result.stderr
     (dest / ".git/config").chmod(0o660)
     assert receiver(script, dest, tools).returncode != 0
+
+
+def test_git_pack_modes_and_private_cleanup(tmp_path, monkeypatch):
+    api = API["recipe_api"]()
+    gid = os.getegid()
+    with pytest.raises(RuntimeError, match="original failure"):
+        with api["_staging"](tmp_path, gid) as stage:
+            assert stage.stat().st_gid == gid and not stage.stat().st_mode & 0o077
+            pack = stage / ".git/objects/pack"
+            pack.mkdir(parents=True)
+            rev = pack / "pack-test.rev"
+            rev.write_bytes(b"test")
+            rev.chmod(0o440)
+            chmod = type(rev).chmod
+
+            def deny_redundant_chmod(path, mode, **kwargs):
+                if path == rev:
+                    raise PermissionError(13, "permission denied", str(path))
+                return chmod(path, mode, **kwargs)
+
+            monkeypatch.setattr(type(rev), "chmod", deny_redundant_chmod)
+            api["access"](stage, gid, seal=True)
+            api["access"](stage, gid)
+            raise RuntimeError("original failure")
+    assert not stage.parent.exists()
+
+
+def test_original_error_wins_over_rev_cleanup(tmp_path, monkeypatch, capsys):
+    api = API["recipe_api"]()
+
+    def cleanup_error(private):
+        raise PermissionError(13, "permission denied", str(private / "checkout/.git/objects/pack/pack-x.rev"))
+
+    monkeypatch.setitem(api["_discard_private"].__globals__, "_discard_private", cleanup_error)
+    with pytest.raises(ValueError, match="original stage failure"):
+        with api["_staging"](tmp_path, os.getegid()):
+            raise ValueError("original stage failure")
+    assert "Secondary recipe cleanup failure" in capsys.readouterr().out
+
+
+def test_readonly_pack_group_change_is_staged(tmp_path, monkeypatch):
+    api = API["recipe_api"]()
+    path = tmp_path / "pack-test.rev"
+    path.write_bytes(b"test")
+    path.chmod(0o440)
+    seen = []
+
+    def chown(target, uid, gid):
+        assert target == path and uid == -1
+        assert target.stat().st_mode & 0o200
+        seen.append(gid)
+
+    monkeypatch.setattr(os, "chown", chown)
+    other = path.stat().st_gid + 1
+    api["_set_staged_access"](path, path.stat(), other, 0o440)
+    assert seen == [other] and path.stat().st_mode & 0o777 == 0o440
+
+
+def test_stage_error_does_not_change_active_inputs(trial, monkeypatch):
+    ws, evidence, script, repo, source, dest = trial
+    api = migrate.__globals__["recipe_api"]()
+    before = {p: digest(p) for p in [repo, script, *ws.glob("environments/*/*/spack.lock")]}
+    original = api["_set_staged_access"]
+
+    def deny(path, info, gid, mode):
+        if path.name == "config" and path.parent.name == ".git":
+            raise PermissionError(13, "permission denied", str(path))
+        original(path, info, gid, mode)
+
+    with monkeypatch.context() as patch:
+        patch.setitem(original.__globals__, "_set_staged_access", deny)
+        with pytest.raises(ValueError, match="seal and check staged checkout"):
+            migrate(ws, evidence, True, share_recipes=True)
+    assert not dest.exists() and not list(dest.parent.glob(".recipe-*"))
+    assert all(digest(path) == sha for path, sha in before.items())
+    migrate(ws, evidence, True, share_recipes=True)
+    assert git(dest, "rev-parse", "HEAD") == git(source, "rev-parse", "HEAD")
+    assert not list((dest / ".git/objects/pack").glob("*.rev"))
+
+
+def test_packed_checkout_does_not_need_reverse_index(recipes, monkeypatch):
+    source, _, run, _ = recipes
+    # Exceed Git's small-fetch threshold so this exercises real packfiles.
+    for index in range(130):
+        (source / f"file-{index}").write_text(str(index))
+    git(source, "add", ".")
+    git(source, "-c", "user.name=Fixture", "-c", "user.email=fixture@example.invalid",
+        "commit", "-qm", "packed fixture")
+    pin = git(source, "rev-parse", "HEAD")
+    api = API["recipe_api"]()
+    monkeypatch.setitem(api["publish"].__globals__, "PIN", pin)
+    monkeypatch.setitem(api["publish"].__globals__, "ORIGIN", ORIGIN)
+    dest = run.resolve() / pin
+    api["publish"](source.resolve(), dest, os.getegid(), True)
+    pack = dest / ".git/objects/pack"
+    assert list(pack.glob("*.pack")) and list(pack.glob("*.idx"))
+    assert not list(pack.glob("*.rev"))
+    api["access"](dest, os.getegid())
+    assert git(dest, "rev-parse", "HEAD") == pin

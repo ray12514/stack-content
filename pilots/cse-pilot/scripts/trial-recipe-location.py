@@ -1,4 +1,5 @@
 """Publish an independent, group-readable copy of the exact admitted Trial 002 recipes."""
+from contextlib import contextmanager
 import grp
 import hashlib
 import json
@@ -6,6 +7,7 @@ import os
 from pathlib import Path
 import runpy
 import shlex
+import shutil
 import stat
 import subprocess
 import tempfile
@@ -105,6 +107,28 @@ def verify(checkout):
             "Unexpected builtin recipe layout")
 
 
+def _set_staged_access(path, info, gid, mode):
+    """Only touch newly created, single-owner staging entries."""
+    require(info.st_uid == os.geteuid(), "Unexpected owner in private recipe stage")
+    current = stat.S_IMODE(info.st_mode)
+    operation = "set final mode"
+    try:
+        if info.st_gid != gid:
+            # Some shared mounts require owner write access before a group change.
+            if not current & stat.S_IWUSR:
+                operation = "prepare owner write"
+                path.chmod(current | stat.S_IWUSR)
+            operation = "assign builder group"
+            os.chown(path, -1, gid)
+        if info.st_gid != gid or current != mode:
+            operation = "set final mode"
+            path.chmod(mode)
+    except OSError as exc:
+        raise ValueError(f"recipe staging: {operation} on {path.name} "
+                         f"(mode {current:04o}, group already matched: {info.st_gid == gid}): "
+                         f"[errno {exc.errno}] {exc.strerror}") from exc
+
+
 def access(root, gid, seal=False):
     def fail(error):
         raise error
@@ -115,13 +139,47 @@ def access(root, gid, seal=False):
                     "Unsafe entry in shared recipe checkout")
             mode = 0o550 if stat.S_ISDIR(info.st_mode) or info.st_mode & 0o111 else 0o440
             if seal:
-                if info.st_gid != gid:
-                    os.chown(path, -1, gid)
-                path.chmod(mode)
+                _set_staged_access(path, info, gid, mode)
             else:
                 require(info.st_gid == gid and stat.S_IMODE(info.st_mode) == mode,
                         "Check existing recipe copy permissions with its owner")
         require(not any((Path(directory) / d).is_symlink() for d in dirs), "Linked recipe directory")
+
+
+def _discard_private(private):
+    # After a failure some directories may already be sealed. Deletion needs
+    # write access on those directories, never on the individual pack files.
+    for folder, _, _ in os.walk(private, topdown=True, followlinks=False):
+        path = Path(folder)
+        info = path.lstat()
+        require(stat.S_ISDIR(info.st_mode) and info.st_uid == os.geteuid(),
+                "Unexpected directory in private recipe stage")
+        if stat.S_IMODE(info.st_mode) != 0o700:
+            path.chmod(0o700)
+    shutil.rmtree(private)
+
+
+@contextmanager
+def _staging(parent, gid):
+    private = Path(tempfile.mkdtemp(dir=parent, prefix=".recipe-"))
+    try:
+        # Set the group before Git creates its read-only pack and index files.
+        # The outer private directory stays owner-only throughout.
+        stage = private / "checkout"
+        stage.mkdir(mode=0o700)
+        if stage.stat().st_gid != gid:
+            os.chown(stage, -1, gid)
+        stage.chmod(0o2700)
+        require(stage.stat().st_gid == gid, "Recipe staging directory has the wrong group")
+        yield stage
+    except BaseException:
+        try:
+            _discard_private(private)
+        except (OSError, ValueError) as cleanup:
+            print(f"Secondary recipe cleanup failure in {private}: {cleanup}", flush=True)
+        raise
+    else:
+        private.rmdir()
 
 
 def publish(source, dest, gid, apply):
@@ -141,26 +199,34 @@ def publish(source, dest, gid, apply):
     env = {k: v for k, v in os.environ.items() if not k.startswith("GIT_")}
     env.update(GIT_ALLOW_PROTOCOL="file", GIT_CONFIG_NOSYSTEM="1", GIT_CONFIG_GLOBAL=os.devnull,
                GIT_TERMINAL_PROMPT="0", GIT_NO_LAZY_FETCH="1")
-    with tempfile.TemporaryDirectory(dir=dest.parent, prefix=".recipe-") as private:
-        stage = Path(private) / "checkout"
-        stage.mkdir()
-        def git(*args):
-            subprocess.run(["git", "-C", str(stage), "-c", "core.logAllRefUpdates=false",
-                            *args], env=env, check=True)
-        git("init", "-q", "--template=")
-        git("fetch", "-q", "--no-tags", "--no-recurse-submodules", "--depth=1", str(source), PIN)
-        (stage / ".git/FETCH_HEAD").unlink()
-        git("checkout", "-q", "--detach", PIN)
-        git("remote", "add", "origin", ORIGIN)
-        verify(stage)
-        access(stage, gid, seal=True)
-        access(stage, gid)
-        require(not dest.exists() and not dest.is_symlink(), "Recipe destination appeared. Retry while idle.")
-        # Moving across parents can require write access on the moved directory.
-        # Keep it owner-only during the rename. Children are already sealed.
-        stage.chmod(0o700)
-        stage.rename(dest)
-        dest.chmod(0o550)
+    phase = "prepare private checkout and builder group"
+    try:
+        with _staging(dest.parent, gid) as stage:
+            def git(*args):
+                subprocess.run(["git", "-C", str(stage), "-c", "core.logAllRefUpdates=false",
+                                "-c", "pack.writeReverseIndex=false", *args], env=env, check=True)
+            phase = "copy pinned revision locally"
+            print("Recipe staging | group prepared before local Git transfer", flush=True)
+            git("init", "-q", "--template=")
+            git("fetch", "-q", "--no-tags", "--no-recurse-submodules", "--depth=1", str(source), PIN)
+            (stage / ".git/FETCH_HEAD").unlink()
+            git("checkout", "-q", "--detach", PIN)
+            git("remote", "add", "origin", ORIGIN)
+            phase = "verify staged checkout"
+            verify(stage)
+            phase = "seal and check staged checkout"
+            print("Recipe staging | checking read-only group access", flush=True)
+            access(stage, gid, seal=True)
+            access(stage, gid)
+            require(not dest.exists() and not dest.is_symlink(), "Recipe destination appeared. Retry while idle.")
+            phase = "rename staged checkout"
+            stage.chmod(0o700)
+            stage.rename(dest)
+            phase = "seal destination root"
+            dest.chmod(0o550)
+            phase = "remove empty private stage"
+    except (OSError, subprocess.CalledProcessError) as exc:
+        raise ValueError(f"recipe staging: {phase}: {exc}") from exc
     verify(dest)
     print("Published read-only shared recipe checkout", dest)
 
