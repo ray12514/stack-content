@@ -402,6 +402,8 @@ If login status reports a missing runtime, an inaccessible builtin repository or
 
 ## 4. Start or continue a build
 
+**Already building GCC?** Use [Check live GCC flags](#check-live-gcc-flags) from a second shell. Keep this launcher running.
+
 Use a clean Bash shell on the node where you want to run, with the same absolute workspace from **1**. Only one builder may write at a time. Confirm source clearance in **2**, group access, and site limits including the configured parallelism in `env/setup-build-env.sh`. Use **login** only where the workload is allowed. For **compute**, enter the actual allocated node first and check the hostname. A scheduler job ID alone does not establish the host.
 
 | What you want | Context | Action | Environment |
@@ -514,3 +516,128 @@ curl -q -sSI --connect-timeout 5 --max-time 15 https://github.com/
 - **Timeout or failed connection** — Record the login node and time. Check site connectivity or proxy availability.
 - **Certificate error** — Check the approved CA configuration. Keep TLS verification enabled.
 - **HTTP response but Git fails** — The web endpoint responded. Check the Git error for proxy, URL rewrite, authentication or repository access issues. A successful remote check with a failing local checkout points to a separate local issue.
+
+## Check live GCC flags
+
+**Leave the install running.** In a second shell as the same builder on the **same Linux node**, copy this block once. Enter the same workspace path as in section 4 if prompted. No pull, Spack activation, module changes or second launcher. It samples for about five seconds. Run it again during another phase if needed.
+
+| Where to look | Trial 002 settings | What counts |
+|---|---|---|
+| C or C++ compilation, often a command with *-c* | `-fstack-protector-strong` and `-D_FORTIFY_SOURCE=2` | Look at `cc1` or `cc1plus` after wrapper expansion. The definition can appear as `-D _FORTIFY_SOURCE=2`. Fortification also needs optimization and supporting headers. |
+| Final dynamic link | `-Wl,-z,relro` and `-Wl,-z,now` | At `ld` these usually appear as `-z relro -z now`. A compile-only command, static archive or partial link (`-r`) cannot establish this. |
+
+Options like `-fno-exceptions`, `-fno-rtti`, `-Wall`, `-Werror` and `-mtune` do different jobs. A make line may show the call to a Spack wrapper before it adds flags. With `+bootstrap`, GCC uses separate settings for the initial compiler, subsequent stages (`BOOT_CFLAGS`) and target libraries (`CFLAGS_FOR_TARGET`). Do not assume one stage represents them all.
+
+```bash
+python3 -I -B - <<'PY'
+import collections, json, os, re, time
+from pathlib import Path
+
+ws = Path.cwd()
+lock = Path("environments/gcc/core/spack.lock")
+if not (ws / lock).is_file():
+    print("Absolute Trial 002 workspace from section 4: ", end="", flush=True)
+    with open("/dev/tty") as tty:
+        ws = Path(tty.readline().strip())
+try:
+    data = json.loads((ws / lock).read_text())
+    nodes = data["concrete_specs"]
+    hashes = {r["hash"] for r in data["roots"] if r.get("group") == "compiler"}
+    h, = [k for k in hashes if nodes[k]["name"] == "gcc" and not nodes[k].get("external")]
+    node = nodes[h]
+    params = node["parameters"]
+except (OSError, ValueError, KeyError, TypeError):
+    raise SystemExit("Check the workspace path and the gcc/core compiler root. No changes made.")
+stage_name = "spack-stage-gcc-{}-{}".format(node["version"], h)
+print("LOCK gcc@{} /{} bootstrap={}".format(node["version"], h[:7], params.get("bootstrap", "unknown")))
+c = ("-fstack-protector-strong", "-D_FORTIFY_SOURCE=2")
+link = ("-Wl,-z,relro", "-Wl,-z,now")
+for kind, want in (("cflags", c), ("cxxflags", c), ("ldflags", link)):
+    missing = [f for f in want if f not in params.get(kind, [])]
+    print("LOCK", kind, "missing " + " ".join(missing) if missing else "requested " + " ".join(want))
+
+proc = Path("/proc")
+if not (proc / "self/cmdline").is_file():
+    raise SystemExit("No Linux process visibility here. Live evidence unknown.")
+seen, stages = set(), set()
+counts = collections.Counter()
+print("Sampling your GCC stage on this node for about five seconds...", flush=True)
+for tick in range(6):
+    if tick:
+        time.sleep(1)
+    for p in proc.iterdir():
+        if not p.name.isdigit() or p.name in seen:
+            continue
+        try:
+            if p.stat().st_uid != os.getuid():
+                continue
+            cwd = Path(os.readlink(str(p / "cwd")))
+            if stage_name not in cwd.parts:
+                continue
+            stages.add(Path(*cwd.parts[:cwd.parts.index(stage_name)+1]))
+            tool = (p / "comm").read_text().strip()
+            if tool not in ("cc1", "cc1plus", "ld", "ld.bfd", "ld.gold", "ld.lld"):
+                continue
+            args = (p / "cmdline").read_bytes().decode(errors="replace").split("\0")[1:]
+        except (OSError, UnicodeError):
+            continue
+        if not any(args):
+            continue
+        seen.add(p.name)
+        line = " ".join(args)
+        if tool.startswith("cc1"):
+            flags = ["stack" if c[0] in args else "-",
+                     "fortify2" if re.search(r"(?:^| )-D ?_FORTIFY_SOURCE=2(?: |$)", line) else "-"]
+            if "-fno-stack-protector" in args or re.search(r"-U ?_FORTIFY_SOURCE|-D ?_FORTIFY_SOURCE=(?!2(?: |$))", line):
+                flags.append("review-override")
+            if "-O0" in args:
+                flags.append("review-O0")
+        elif "-r" in args or "--relocatable" in args or "-static" in args or "--static" in args:
+            flags = ["partial/static"]
+        else:
+            flags = [z if re.search(r"(?:^| )-z ?"+z+r"(?: |$)", line) else "-" for z in ("relro", "now")]
+            if re.search(r"-z ?(?:lazy|norelro)(?: |$)", line):
+                flags.append("review-override")
+        counts[(tool, " ".join(flags))] += 1
+for (tool, flags), n in sorted(counts.items()):
+    print("LIVE", tool, flags, "processes", n)
+if not counts:
+    print("LIVE no compiler or linker caught. Inconclusive.")
+if not stages:
+    print("No matching active stage visible. Check node, account and build phase.")
+for stage in stages:
+    for log in sorted(stage.glob("spack-build-*-out.txt")):
+        try:
+            with log.open("rb") as stream:
+                stream.seek(max(0, os.fstat(stream.fileno()).st_size - 2097152))
+                lines = stream.read(2097152).decode(errors="replace").splitlines()
+        except OSError:
+            print("LOG unavailable")
+            continue
+        hits = [s for s in lines if re.search(r"FORTIFY_SOURCE|stack-protector|\b(?:relro|norelro|now|lazy)\b", s)
+                and re.search(r"warning:|error:|ignored|unused|unrecognized|unknown option|unsupported|redefined|requires compiling", s, re.I)]
+        print("LOG", log.name, "possible hardening diagnostics in last 2 MiB:", len(hits))
+PY
+```
+
+**Read the result**
+
+- `LOCK ... requested` records intent for the managed GCC root. A missing setting deserves review against the verified lock. Never edit the running workspace.
+- `LIVE cc1plus stack fortify2` means both options reached that sampled C++ frontend. `LIVE ld relro now` means both reached that linker. A dash means the option was absent in that sample. No sample means unknown. Short links, response files, restricted process visibility and builds that have moved on can leave gaps.
+- `review-override`, `review-O0` or a positive `LOG` count calls for local review of that phase's log. Look for an ignored or unrecognized option, a later undefinition or redefinition, or a fortify optimization warning. Configure probes can fail intentionally. A zero count only covers the scanned tail. Keep paths and full logs private.
+- Repeated missing options on normal optimized compilations warrant recording the stage, compiler and missing option for review before release. Let this build finish collecting evidence. No forced rebuild or solve.
+
+**After installation**, check a real dynamically linked ELF from the managed GCC prefix, such as its `cc1plus`, using its absolute path. Avoid the system compiler or a wrapper script. This separate block only inspects the file.
+
+```bash
+(
+  read -r -p 'Absolute installed GCC ELF path: ' elf </dev/tty
+  [[ $elf = /* && -f $elf && -r $elf ]] || exit 1
+  readelf -lW "$elf" | grep -E 'GNU_RELRO|INTERP'
+  readelf -dW "$elf" | grep -E 'BIND_NOW|FLAGS.*NOW'
+)
+```
+
+Look for both `GNU_RELRO` and `BIND_NOW` or `FLAGS_1` containing `NOW` for full RELRO. This confirms the resulting link properties of that file only. Neither that result nor a successful build proves full C/C++ hardening coverage. Do not infer failure just from missing `__stack_chk_fail` or `__*_chk` symbols. Instrumentation depends on the code.
+
+References: [GCC bootstrap](https://gcc.gnu.org/install/build.html), [pinned recipe](https://github.com/spack/spack-packages/blob/d4f7c711a6a42f1c4d551c8fd10fce9a11340a81/repos/spack_repo/builtin/packages/gcc/package.py), [Spack stage naming](https://github.com/spack/spack/blob/v1.2.2/lib/spack/spack/stage.py), [GNU readelf](https://sourceware.org/binutils/docs/binutils/readelf.html).
