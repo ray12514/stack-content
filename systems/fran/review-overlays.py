@@ -88,6 +88,8 @@ def select(old, pinned, retained, builtin, before, logs, historical):
     lanes = usage(old)
     touched = set(before["changed"]) | set(before["retained_only"]) | set(before["candidate_only"])
     unknown = touched - ALLOWED - TRACKED
+    if COMPARE["reviewed_cmake_update"](retained, pinned):
+        unknown.discard(COMPARE["CMAKE_KEY"])
     require(not unknown, "Unrecognized Fran overlays: " + ", ".join(sorted(unknown)))
     plan, proposed, reports = {}, [], []
     review = False
@@ -96,7 +98,7 @@ def select(old, pinned, retained, builtin, before, logs, historical):
         source = old / "package-repos/spack_repo" / key
         if key not in retained:
             plan[key] = dict(status="candidate-only", action="pinned")
-        elif key == PREFIX + "miniforge3":
+        elif key in (PREFIX + "miniforge3", COMPARE["CMAKE_KEY"]):
             plan[key] = dict(status="approved-update", action="pinned")
         else:
             reference = (TEMPLATES / "package-repos/spack_repo" / key if key in pinned

@@ -125,3 +125,13 @@ def test_legacy_needs_local_review_without_editing_old_inventory(pair, monkeypat
         assert not (new / RECIPES / "netlib_lapack").exists()
     assert not inventory.exists()
     assert "original site patch" in (new.parent / "first/local-recipe-review.diff").read_text()
+
+
+def test_only_exact_cmake_upgrade_is_admitted(pair):
+    old, new = pair
+    path = RECIPES / "cmake/package.py"
+    (old / path).write_bytes((new / path).read_bytes().split(b"\n    def bootstrap_args")[0])
+    record(old)
+    proof = run(pair)
+    assert "cse_trials/packages/cmake" in proof["overlays"]["changed"]
+    assert (new / path).read_bytes() == (TEMPLATES / path).read_bytes()

@@ -86,7 +86,13 @@ def preflight(run, receipt, ws, catalog):
           and not receipt["mpi_gaps"] and receipt["spack"] == "pin-checked",
           "Check Raider catalog, Spack, eight reference locks and historical GCC producer")
     diff = base["overlays"]
-    check(diff is not None and not diff["retained_only"] and not diff["changed"],
+    reviewed = set()
+    comparison = runpy.run_path(str(SCRIPTS / "compare-trial-workspaces.py"))
+    if diff and comparison["CMAKE_KEY"] in diff["changed"]:
+        packages = comparison["overlay_packages"]
+        if comparison["reviewed_cmake_update"](packages(ws), packages(PILOT / "templates")):
+            reviewed.add(comparison["CMAKE_KEY"])
+    check(diff is not None and not diff["retained_only"] and set(diff["changed"]) <= reviewed,
           "Review retained overlay differences before solving")
     old = read(Path(base["snapshot"]) / "profile.yaml")
     current = read(catalog / "profile.yaml")
@@ -337,6 +343,11 @@ def main():
         if mode == "workspace":
             delta = prep["overlays"](Path(base["workspace"]), ws)
             check(delta == base["overlays"], "Overlay comparison changed since catalog review")
+            comparison = runpy.run_path(str(SCRIPTS / "compare-trial-workspaces.py"))
+            if comparison["CMAKE_KEY"] in delta["changed"]:
+                packages = comparison["overlay_packages"]
+                check(comparison["reviewed_cmake_update"](packages(Path(base["workspace"])), packages(ws)),
+                      "Unexpected CMake recipe change after catalog review")
             return
         if mode == "core":
             check_lock(ws, "gcc", "core", choices["gcc"])

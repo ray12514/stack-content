@@ -1,5 +1,7 @@
 # CSE Initial Conversion Trials workspace
 
+For Trial 002 on Blueback, Raider, Fran or Wheat, use [Update both CMake versions](TRIAL-002-CMAKE.md#update-both-cmake-versions) on prepared workspaces before the next Core install. The shared CMake recipe supplies a bootstrap optimization default for fortified C and C++ on Linux.
+
 For Trial 002, see [the Foundation and module map](FOUNDATION-AND-MODULES.md) for owner migration, dependency checks, mock coverage and Linux qualification. Use the narrow Foundation correction before broader presentation refreshes.
 
 For the current four-system update, start with

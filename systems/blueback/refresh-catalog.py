@@ -426,6 +426,11 @@ def carry_overlays(old, workspace, logs):
             "HDF5 differs from both the pinned and retained recipes")
     changes = set(before["retained_only"]) | set(before["changed"])
     pending = (changes - {forge, hdf5, lapack}) | (set(before["candidate_only"]) - {forge, hdf5})
+    reviewed = {forge}
+    if comparison["reviewed_cmake_update"](baseline, current):
+        reviewed.add(comparison["CMAKE_KEY"])
+        pending.discard(comparison["CMAKE_KEY"])
+        print("Keeping reviewed Trial 002 CMake bootstrap correction")
     if lapack in before["changed"]:
         pending.add(lapack)
     require(not pending, "Overlay review required before solving: " + ", ".join(sorted(pending)))
@@ -473,7 +478,7 @@ def carry_overlays(old, workspace, logs):
         print("Keeping pinned Trial 002 HDF5 recipe and parallel Fortran patch")
     require(packages(old) == baseline and packages(workspace) == current, "Overlay inputs changed during review")
     after = delta(old, workspace)
-    require(not after["retained_only"] and set(after["changed"]) <= {forge}
+    require(not after["retained_only"] and set(after["changed"]) <= reviewed
             and set(after["candidate_only"]) <= {forge, hdf5}, "Unexpected differences after overlay carryover")
     receipt = dict(overlays=after, carried=carry, retained=baseline, candidate=current,
                    legacy_admission_sha256=legacy_review,

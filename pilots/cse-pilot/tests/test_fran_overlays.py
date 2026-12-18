@@ -162,3 +162,22 @@ def test_restart_after_interrupted_apply(fran, monkeypatch):
     monkeypatch.setattr(subprocess, "run", invoke)
     monkeypatch.setattr("builtins.input", lambda prompt: pytest.fail("duplicate prompt"))
     assert len(API["carry"](*fran)["carried"]) == 3
+
+
+def test_preventive_cmake_update_keeps_exact_pinned_recipe(pair, tmp_path, monkeypatch):
+    monkeypatch.setenv("FRAN_PIN", "a" * 40)
+    old, ws = pair
+    path = RECIPES / "cmake/package.py"
+    (old / path).write_bytes((ws / path).read_bytes().split(b"\n    def bootstrap_args")[0])
+    key = "cse_trials/packages/cmake"
+    for valid in (True, False):
+        retained, pinned = API["packages"](old), API["packages"](ws)
+        def run():
+            return API["select"](old, pinned, retained, tmp_path,
+                                 {"changed": [key], "candidate_only": [], "retained_only": []}, tmp_path, False)
+        if valid:
+            assert run()["decisions"][key]["action"] == "pinned"
+            (old / path).write_text("# site edit")
+        else:
+            with pytest.raises(ValueError, match="Unrecognized Fran overlays"):
+                run()

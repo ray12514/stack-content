@@ -32,6 +32,18 @@ def overlay_packages(workspace):
     return result
 
 
+CMAKE_KEY = "cse_trials/packages/cmake"
+CMAKE_BASE = "c31c93eb044d1ad47d2dc6545ebe83c389c3405934ffcc2dadf9a75f73c610d0"
+CMAKE_RAIDER = "2f4635a8e9aebd3356c04b97ba8f70bbf8a24b98caa1604adcbe7696af68778b"
+CMAKE_SHARED = "6eb5d65deffe355dd9b84496ce1c93a32d95f965269e2b326ef4b00838b1bc5e"
+
+
+def reviewed_cmake_update(retained, candidate):
+    """Admit only the exact CSE transition, including complete file membership."""
+    return (retained.get(CMAKE_KEY) in ({"package.py": CMAKE_BASE}, {"package.py": CMAKE_RAIDER})
+            and candidate.get(CMAKE_KEY) == {"package.py": CMAKE_SHARED})
+
+
 def overlay_delta(old, new):
     a, b = overlay_packages(old), overlay_packages(new)
     return {"retained_only": sorted(a.keys() - b.keys()),

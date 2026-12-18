@@ -1,5 +1,7 @@
 # Trial 002 fetch and builder handoff
 
+**Already prepared for Trial 002?** When the workspace is idle, use [Update both CMake versions](TRIAL-002-CMAKE.md#update-both-cmake-versions) before your next Core install. It works without a previous failure. Section 1 checks the original solve evidence and is not the reentry point after a recipe change.
+
 **Team builds on Blueback, Raider, Fran and Wheat** — With other writers stopped, the original owner runs the single Bash block in **1. Enable login and compute builds** from a clean login on each system with eight verified locks. Enter just the system name. The block admits a shared read-only checkout of the pinned builtin recipes before running the launcher. Keep the original checkout available for this first copy. See [Shared recipe repair](#shared-recipe-repair).
 
 **Fran owner stopped at Errno 13 in `.recipe-…/checkout/.git/objects/pack/pack-….rev`?** Stop other writers and use the single block in **1. Enable login and compute builds** from a clean login. Enter `fran`. Check for controls commit `d84ea6f`. No manual repair, new solve or forced refetch is needed. The .recipe directory was temporary. Leave the saved checkout, locks, permissions and source cache intact.
@@ -8,14 +10,14 @@
 
 **Builder handoff** — Every site produces a private, ready-to-copy email with the actual workspace path. Send only that message internally. Each builder uses their own login and the shared launcher. Wait for both receiving account checks and **2. Review the VCS archive warning** before authorizing installation. **3** gives a deeper access check.
 
-**All systems start at Section 1 once their eight locks are verified.** Run the same owner block on each system and enter its name. It checks the shared workspace, enables login and compute builds, corrects both Foundation views and checks source intake. It sets shared Spack as the default with no silent fallback to a personal checkout. It also handles the native CCE selector on Blueback and Fran automatically. No separate Cray block is needed.
+**First-time setup starts at Section 1 once the eight locks are verified.** Run the same owner block on each system and enter its name. It checks the shared workspace, enables login and compute builds, corrects both Foundation views and checks source intake. It sets shared Spack as the default with no silent fallback to a personal checkout. It also handles the native CCE selector on Blueback and Fran automatically. No separate Cray block is needed.
 
-| System | Last reported state | Next action |
+| System | Trial 002 CMake status | Next action |
 |---|---|---|
-| Blueback | Eight locks verified in the seed-recovery workspace. Fetch unconfirmed. | Run **1** with `blueback`. |
-| Raider | Eight locks verified. Fetch unconfirmed. | Run **1** with `raider`. |
-| Fran | Eight fetch receipts reported before the Foundation update. A cached VCS archive raised a warning. | Use **1** with `fran` for the confirmed personal checkout. Review **2** before installation. Use the email for handoff. |
-| Wheat | Access and a completed Trial 002 solve are unconfirmed. | Once access returns, verify the session, render evidence and eight current locks before running **1** with `wheat`. |
+| Raider | GCC Core diagnostic reported on CMake 3.31.12 | Update both versions when idle. Review the retry. |
+| Fran | GCC Core diagnostic also reported | Use the same update in Fran's workspace when idle. |
+| Blueback | Preventive coverage in the seed-recovery workspace | Leave an active build alone. Update when idle. |
+| Wheat | Preventive coverage once accessible | Complete initial setup, then check both versions before building. |
 
 **What changes on Fran.** Section 1 stages the merged Foundation settings and checks both Core views' configuration. It updates the native CCE MPI selector, enables login and compute builds and runs the permissions handoff. Installation generates restricted views and package modules. This step does not publish the compiler entrances, qualify MPI launchers or change the provider, package roster or lockfiles.
 
@@ -402,7 +404,7 @@ If login status reports a missing runtime, an inaccessible builtin repository or
 
 ## 4. Start or continue a build
 
-**Raider stopped on CMake 3.31.12 with a fortification diagnostic?** Start with [Raider GCC Core check](TRIAL-002-CMAKE.md#raider-gcc-core-check).
+**Before building Core on any system**, run [Update both CMake versions](TRIAL-002-CMAKE.md#update-both-cmake-versions) once after section 1. For a prepared workspace, go straight to that block when idle. Keep running builds in place.
 
 **Already building GCC?** Use [Check live GCC flags](#check-live-gcc-flags) from a second shell. Keep this launcher running.
 

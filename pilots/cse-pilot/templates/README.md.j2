@@ -44,6 +44,15 @@ Selected surfaces:
 - package-build CMake: `{{ data.roster.cmake.build_default }}`
 - second public CMake: `{{ data.roster.cmake.current }}`
 
+## CMake bootstrap
+
+The shared CSE recipe covers both CMake roots on Linux. When Spack requests
+`-D_FORTIFY_SOURCE=2` for C or C++, the recipe supplies `-O1` during bootstrap
+for that language if its flags have no optimization option. Explicit settings
+are preserved. Review any `-O0` or fortification diagnostic. Verify the bootstrap
+and final Release compilation separately on each compiler surface. The default
+does not propagate to packages that use CMake.
+
 ## Foundation and lane selection
 
 Foundation is one merged, root-only symlink view per compiler surface. The compiler entry prepends its include, library, executable, manual, pkg-config and CMake search paths. zlib, xz and zstd have no individual modules. Core and Common tools remain selectable. Choose exactly one of Serial and MPI before loading a payload. For a different compiler or lane, unload dependent packages first or start a clean shell.

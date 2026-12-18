@@ -117,3 +117,15 @@ def test_explicit_producer_and_no_build(tmp_path):
     subprocess.run(["bash", "-n", str(script)], check=True)
     commands = [line.split()[2] for line in script.read_text().splitlines() if line.startswith("./cse-build ")]
     assert commands == ["overlay","status","concretize","concretize","verify"]
+
+
+def test_exact_cmake_transition_only(tmp_path):
+    record, ws, cat = setup_case(tmp_path)
+    path = Path("package-repos/spack_repo/cse_trials/packages/cmake/package.py")
+    (ws / path).parent.mkdir(parents=True)
+    (ws / path).write_bytes((R["PILOT"] / "templates" / path).read_bytes().split(b"\n    def bootstrap_args")[0])
+    record["baseline"]["overlays"]["changed"].append("cse_trials/packages/cmake")
+    R["preflight"](tmp_path, record, ws, cat)
+    (ws / path).with_name("site.patch").write_text("extra")
+    with pytest.raises(ValueError, match="overlay differences"):
+        R["preflight"](tmp_path, record, ws, cat)
