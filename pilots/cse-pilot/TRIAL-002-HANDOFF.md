@@ -495,3 +495,22 @@ If any check fails, keep the logs. For missing sources return to **1** and **2**
 ## 6. After restricted validation
 
 Follow the [Trial 002 publication design and release checks](TRIAL-002-PUBLICATION.md). Retain the eight locks, recipe revision and reviewed overlays. Section 1 is for the build workspace only.
+
+## Check GitHub access
+
+Run on the login node from any directory. No activation, clone or local checkout is required. This checks the public branch directly without updating the workspace.
+
+```bash
+timeout 20s env GIT_TERMINAL_PROMPT=0 GIT_ASKPASS=false git -c credential.helper= ls-remote --exit-code https://github.com/ray12514/stack-content.git refs/heads/codex/cse-trial-closure-restart
+```
+
+A commit hash and branch name confirm that Git can read the remote reference. If it fails, check HTTPS separately.
+
+```bash
+curl -q -sSI --connect-timeout 5 --max-time 15 https://github.com/
+```
+
+- **Could not resolve host** — Check DNS on this login node. If the error names a proxy, check the approved proxy configuration.
+- **Timeout or failed connection** — Record the login node and time. Check site connectivity or proxy availability.
+- **Certificate error** — Check the approved CA configuration. Keep TLS verification enabled.
+- **HTTP response but Git fails** — The web endpoint responded. Check the Git error for proxy, URL rewrite, authentication or repository access issues. A successful remote check with a failing local checkout points to a separate local issue.
